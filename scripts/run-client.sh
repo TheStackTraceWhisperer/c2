@@ -47,8 +47,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-echo "=== Ensuring ${MODULE} and dependencies are compiled ==="
-./mvnw test-compile -pl "${MODULE}" -am -DskipTests -q
+echo "=== Ensuring ${MODULE} and dependencies are installed ==="
+./mvnw install -pl "${MODULE}" -am -DskipTests -q
 
 echo "=== Launching ${MAIN_CLASS} ${EXTRA_ARGS[*]:-} (module: ${MODULE}) ==="
 ./mvnw exec:exec -pl "${MODULE}" \

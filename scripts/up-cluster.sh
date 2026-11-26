@@ -22,6 +22,12 @@ deploy_platform_manifests
 echo "[k8s] Waiting for dynamic world and zone pods..."
 wait_for_pod "world-1"
 wait_for_pod "world-2"
+wait_for_pod "w1-inst-1-z230"
+wait_for_pod "w1-inst-2-z231"
+wait_for_pod "w1-inst-3-z234"
+wait_for_pod "w1-inst-4-z235"
+wait_for_pod "w1-inst-5-z238"
+wait_for_pod "w1-inst-6-z239"
 
 print_dashboard_banner
 echo "Cluster ready! Gateway listening on localhost:${GATEWAY_PORT} (UDP/QUIC)"

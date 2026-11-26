@@ -2,6 +2,7 @@
 set -euo pipefail
 
 CLUSTER_NAME="mmo-cluster"
+export PATH="${HOME}/.local/bin:${PATH}"
 
 echo "=== Tearing Down MMO Cluster ==="
 pkill -f "kubectl port-forward.*kubernetes-dashboard" || true

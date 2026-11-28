@@ -115,5 +115,11 @@ class ScreenshotCaptureTest {
         assertThat(reloaded).isNotNull();
         assertThat(reloaded.getWidth()).isEqualTo(4);
         assertThat(reloaded.getHeight()).isEqualTo(4);
+        for (int x = 0; x < width; x++) {
+            assertThat(reloaded.getRGB(x, 0)).as("glRow=3 GREEN becomes PNG top row y=0").isEqualTo(0xFF00FF00);
+            assertThat(reloaded.getRGB(x, 1)).as("glRow=2 BLUE becomes PNG row y=1").isEqualTo(0xFF0000FF);
+            assertThat(reloaded.getRGB(x, 2)).as("glRow=1 BLUE becomes PNG row y=2").isEqualTo(0xFF0000FF);
+            assertThat(reloaded.getRGB(x, 3)).as("glRow=0 RED becomes PNG bottom row y=3").isEqualTo(0xFFFF0000);
+        }
     }
 }

@@ -8,6 +8,8 @@ import com.example.common.protocol.MovementFlags;
 import com.example.lobby.dto.SelectCharacterRequest;
 import com.example.login.dto.LoginRequest;
 import com.example.login.dto.ReconnectRequest;
+import com.example.login.dto.ReconnectResponse;
+import com.example.server.entity.CharacterRecord;
 import com.example.support.BaseIntegrationTest;
 import com.example.world.dto.JoinWorldRequest;
 import com.example.zone.dto.PlayerMovementRequest;
@@ -66,7 +68,15 @@ public class GatewayRoutingIT extends BaseIntegrationTest {
     client.connect().sync();
     assertThat(client.isConnected()).isTrue();
 
+    CompletableFuture<ReconnectResponse> reconnectFuture = new CompletableFuture<>();
+    client.on(MessageType.RECONNECT_RESPONSE, (ctx, packet) ->
+      reconnectFuture.complete((ReconnectResponse) packet)
+    );
+
     client.send(new ReconnectRequest(authToken));
+    ReconnectResponse recResp = reconnectFuture.get(5, TimeUnit.SECONDS);
+    assertThat(recResp.success()).isTrue();
+    assertThat(recResp.accountId()).isEqualTo(TEST_ACCOUNT_ID);
     await().atMost(5, TimeUnit.SECONDS).until(() ->
       client.getState().getConnectionState() == ClientConnectionState.AUTHENTICATED
     );
@@ -86,10 +96,19 @@ public class GatewayRoutingIT extends BaseIntegrationTest {
       moveFuture.complete((PlayerMovementResponse) packet)
     );
 
-    client.send(new PlayerMovementRequest(66.1f, -1.0f, -40.0f, 2.0f, 0, 0, 180.0f, 0, MovementFlags.FORWARD, 1L));
+    CharacterRecord seeded = characterRepository.findById(1001L).orElseThrow();
+    client.send(new PlayerMovementRequest(
+      seeded.posX() + 0.1f, seeded.posY(), seeded.posZ(),
+      2.0f, 0f, 0f, seeded.rotYaw(), seeded.rotPitch(), MovementFlags.FORWARD, 1L
+    ));
 
     PlayerMovementResponse moveResp = moveFuture.get(5, TimeUnit.SECONDS);
     assertThat(moveResp).isNotNull();
-    assertThat(moveResp.x()).isCloseTo(66.2f, org.assertj.core.data.Offset.offset(0.01f));
+    assertThat(moveResp.characterId()).isEqualTo(1001L);
+    assertThat(moveResp.reconciled()).isFalse();
+    assertThat(moveResp.x()).isCloseTo(seeded.posX() + 0.2f, org.assertj.core.data.Offset.offset(0.01f));
+    assertThat(moveResp.y()).isEqualTo(seeded.posY());
+    assertThat(moveResp.z()).isEqualTo(seeded.posZ());
+    assertThat(moveResp.serverTick()).isGreaterThan(0L);
   }
 }

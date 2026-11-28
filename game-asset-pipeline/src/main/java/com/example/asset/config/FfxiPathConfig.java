@@ -8,6 +8,7 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
+import java.util.function.Function;
 
 /**
  * Authoritative path configuration for retail Final Fantasy XI installations.
@@ -28,26 +29,36 @@ public final class FfxiPathConfig {
      * Resolves the configured or default retail FFXI root directory.
      */
     public static Path resolveFfxiInstallDirectory() {
+        return resolveFfxiInstallDirectory(System::getProperty, System::getenv);
+    }
+
+    static Path resolveFfxiInstallDirectory(
+            Function<String, String> sysPropLookup,
+            Function<String, String> envLookup
+    ) {
         // 1. System property override
-        String sysProp = System.getProperty("ffxi.home");
+        String sysProp = sysPropLookup.apply("ffxi.home");
         if (sysProp == null || sysProp.isBlank()) {
-            sysProp = System.getProperty("c2.ffxi.dir");
+            sysProp = sysPropLookup.apply("c2.ffxi.dir");
         }
         if (sysProp != null && !sysProp.isBlank()) {
-            return Path.of(expandTilde(sysProp));
+            return Path.of(expandTilde(sysProp, sysPropLookup, envLookup));
         }
 
         // 2. Environment variable override
-        String env = System.getenv("FFXI_HOME");
+        String env = envLookup.apply("FFXI_HOME");
         if (env == null || env.isBlank()) {
-            env = System.getenv("FFXI_DIR");
+            env = envLookup.apply("FFXI_DIR");
         }
         if (env != null && !env.isBlank()) {
-            return Path.of(expandTilde(env));
+            return Path.of(expandTilde(env, sysPropLookup, envLookup));
         }
 
         // 3. Default Linux Lutris / Wine install path
-        String userHome = System.getProperty("user.home", System.getenv("HOME"));
+        String userHome = sysPropLookup.apply("user.home");
+        if (userHome == null || userHome.isBlank()) {
+            userHome = envLookup.apply("HOME");
+        }
         if (userHome == null || userHome.isBlank()) {
             userHome = ".";
         }
@@ -127,9 +138,16 @@ public final class FfxiPathConfig {
         return null;
     }
 
-    private static String expandTilde(String path) {
+    private static String expandTilde(
+            String path,
+            Function<String, String> sysPropLookup,
+            Function<String, String> envLookup
+    ) {
         if (path.startsWith("~" + File.separator)) {
-            String userHome = System.getProperty("user.home", System.getenv("HOME"));
+            String userHome = sysPropLookup.apply("user.home");
+            if (userHome == null || userHome.isBlank()) {
+                userHome = envLookup.apply("HOME");
+            }
             return userHome + path.substring(1);
         }
         return path;

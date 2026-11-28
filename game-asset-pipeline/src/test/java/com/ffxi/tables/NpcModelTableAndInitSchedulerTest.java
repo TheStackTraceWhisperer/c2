@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import com.example.asset.config.FfxiPathConfig;
+import static com.ffxi.DatTestBuilder.*;
 import com.ffxi.io.ByteReader;
 import com.ffxi.io.FileTableManager;
 import com.ffxi.model.DatResourceGraph;
@@ -507,46 +508,5 @@ class NpcModelTableAndInitSchedulerTest {
         le16(o, wepIndex & 0xFFFF);
         le16(o, 0);
         return o.toByteArray();
-    }
-
-    private static byte[] section(String id, int typeCode, byte[] payload) {
-        int paddedPayload = (payload.length + 0x0F) & ~0x0F;
-        int totalSize = 0x10 + paddedPayload;
-        int meta = (typeCode & 0x7F) | (((totalSize / 0x10) & 0xFFFFF) << 7);
-        ByteArrayOutputStream o = new ByteArrayOutputStream(totalSize);
-        fixedAscii(o, id, 4);
-        le32(o, meta);
-        le32(o, 0);
-        le32(o, 0);
-        o.writeBytes(payload);
-        while (o.size() < totalSize) {
-            o.write(0);
-        }
-        return o.toByteArray();
-    }
-
-    private static byte[] concat(byte[]... parts) {
-        ByteArrayOutputStream o = new ByteArrayOutputStream();
-        for (byte[] part : parts) {
-            o.writeBytes(part);
-        }
-        return o.toByteArray();
-    }
-
-    private static void le16(ByteArrayOutputStream o, int v) {
-        o.write(v & 0xFF);
-        o.write((v >>> 8) & 0xFF);
-    }
-
-    private static void le32(ByteArrayOutputStream o, int v) {
-        le16(o, v & 0xFFFF);
-        le16(o, v >>> 16);
-    }
-
-    private static void fixedAscii(ByteArrayOutputStream o, String s, int len) {
-        byte[] b = s.getBytes(StandardCharsets.ISO_8859_1);
-        for (int i = 0; i < len; i++) {
-            o.write(i < b.length ? b[i] : 0);
-        }
     }
 }

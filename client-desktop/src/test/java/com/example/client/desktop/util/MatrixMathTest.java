@@ -10,14 +10,37 @@ class MatrixMathTest {
 
     @Test
     void testPerspectiveMatrix() {
-        float[] p = MatrixMath.perspective(60.0f, 16.0f / 9.0f, 0.1f, 1000.0f);
+        float fovY = 60.0f;
+        float aspect = 16.0f / 9.0f;
+        float near = 0.1f;
+        float far = 1000.0f;
+        float[] p = MatrixMath.perspective(fovY, aspect, near, far);
         assertEquals(16, p.length);
 
-        // Aspect and fov should produce positive scaling on X and Y
-        assertTrue(p[0] > 0.0f);
-        assertTrue(p[5] > 0.0f);
-        assertEquals(-1.0f, p[11], EPSILON); // Standard OpenGL perspective term
+        float expectedF = 1.0f / (float) Math.tan(Math.toRadians(fovY) * 0.5);
+        assertEquals(expectedF / aspect, p[0], EPSILON);
+        assertEquals(expectedF, p[5], EPSILON);
+        assertEquals((far + near) / (near - far), p[10], EPSILON);
+        assertEquals(-1.0f, p[11], EPSILON);
+        assertEquals((2.0f * far * near) / (near - far), p[14], EPSILON);
         assertEquals(0.0f, p[15], EPSILON);
+    }
+
+    @Test
+    void testProjectToScreenCenterBehindAndOffscreen() {
+        float[] proj = MatrixMath.perspective(60.0f, 16.0f / 9.0f, 0.1f, 1000.0f);
+        float[] view = MatrixMath.lookAt(0f, 0f, 10f, 0f, 0f, 0f, 0f, 1f, 0f);
+
+        float[] center = MatrixMath.projectToScreen(0f, 0f, 0f, proj, view, 1280, 720);
+        assertNotNull(center);
+        assertEquals(640.0f, center[0], 0.1f);
+        assertEquals(360.0f, center[1], 0.1f);
+        assertEquals(10.0f, center[2], EPSILON);
+
+        assertNull(MatrixMath.projectToScreen(0f, 0f, 20f, proj, view, 1280, 720),
+                "Point behind camera must return null");
+        assertNull(MatrixMath.projectToScreen(500f, 0f, 0f, proj, view, 1280, 720),
+                "Point outside frustum must return null");
     }
 
     @Test

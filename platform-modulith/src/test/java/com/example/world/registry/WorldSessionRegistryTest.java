@@ -1,7 +1,6 @@
 package com.example.world.registry;
 
 import com.example.server.protocol.EndpointTarget;
-import io.netty.channel.embedded.EmbeddedChannel;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

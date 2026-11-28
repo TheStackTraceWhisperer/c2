@@ -122,7 +122,7 @@ public class GatewayInboundStreamHandler extends SimpleChannelInboundHandler<Cli
       retainedPayload
     );
 
-    QuicStreamChannel backendStream = (session != null) ? session.getBackendStreams().get(endpointKey) : null;
+    Channel backendStream = (session != null) ? session.getBackendStreams().get(endpointKey) : null;
 
     if (backendStream != null && backendStream.isActive()) {
       backendStream.writeAndFlush(backendEnvelope).addListener((ChannelFutureListener) future -> {
@@ -225,7 +225,7 @@ public class GatewayInboundStreamHandler extends SimpleChannelInboundHandler<Cli
     ChannelHandlerContext ctx,
     ClientSession session,
     EndpointKey endpointKey,
-    QuicStreamChannel ch) {
+    Channel ch) {
 
     if (!ctx.channel().isActive()) {
       connectingFlags.remove(endpointKey);
@@ -294,7 +294,7 @@ public class GatewayInboundStreamHandler extends SimpleChannelInboundHandler<Cli
     if (session != null) {
       boolean writable = clientStream.isWritable();
       boolean allBackendsWritable = true;
-      for (QuicStreamChannel stream : session.getBackendStreams().values()) {
+      for (Channel stream : session.getBackendStreams().values()) {
         if (stream.isActive()) {
           if (stream.eventLoop() != null && !stream.eventLoop().inEventLoop()) {
             stream.eventLoop().execute(() -> {

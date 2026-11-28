@@ -7,13 +7,9 @@ import com.example.common.protocol.MessageType;
 import com.example.common.protocol.MovementFlags;
 import com.example.common.protocol.ServiceType;
 import com.example.lobby.dto.CharacterListRequest;
-import com.example.lobby.dto.CharacterListResponse;
-import com.example.lobby.dto.SelectCharacterRequest;
 import com.example.login.dto.LoginRequest;
 import com.example.support.BaseIntegrationTest;
-import com.example.world.dto.JoinWorldRequest;
 import com.example.zone.dto.PlayerMovementRequest;
-import com.example.zone.dto.PlayerMovementResponse;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.DisplayName;
@@ -21,7 +17,6 @@ import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -94,6 +89,8 @@ public class GatewaySecurityIT extends BaseIntegrationTest {
     await().atMost(5, TimeUnit.SECONDS).until(errorFuture::isDone);
     GatewayErrorResponse error = errorFuture.join();
     assertThat(error.errorCode()).isEqualTo(GatewayErrorResponse.ERROR_RATE_LIMITED);
+    assertThat(error.rejectedServiceId()).isEqualTo(ServiceType.AUTH);
+    assertThat(error.rejectedMessageId()).isEqualTo(MessageType.PING);
 
     await().atMost(5, TimeUnit.SECONDS).until(() -> !client.isConnected());
     assertThat(client.isConnected()).isFalse();
@@ -102,21 +99,28 @@ public class GatewaySecurityIT extends BaseIntegrationTest {
   @Test
   @DisplayName("Safeguards: Gateway rejects and closes QuicChannel when receiving oversized frame")
   void testOversizedPayloadRejectedAtEdge() throws Exception {
+    CompletableFuture<GatewayErrorResponse> errorFuture = new CompletableFuture<>();
+    client.on(MessageType.GATEWAY_ERROR_RESPONSE, (ctx, packet) ->
+      errorFuture.complete((GatewayErrorResponse) packet)
+    );
+
     client.send(new LoginRequest(TEST_USERNAME, TEST_PASSWORD));
     await().atMost(LOGIN_TIMEOUT_SECONDS, TimeUnit.SECONDS).until(() ->
       client.getState().getConnectionState() == ClientConnectionState.AUTHENTICATED
     );
 
+    // QuicClient's pipeline installs LengthFieldPrepender(4); send raw body only without double-prepending length int
     byte[] hugePayload = new byte[20 * 1024];
-    ByteBuf rawFrame = Unpooled.buffer(4 + 4 + hugePayload.length);
+    ByteBuf rawBody = Unpooled.buffer(4 + hugePayload.length);
+    rawBody.writeShort(ServiceType.AUTH);
+    rawBody.writeShort(MessageType.PING);
+    rawBody.writeBytes(hugePayload);
 
-    int frameLength = 4 + hugePayload.length;
-    rawFrame.writeInt(frameLength);
-    rawFrame.writeShort(ServiceType.AUTH);
-    rawFrame.writeShort(MessageType.PING);
-    rawFrame.writeBytes(hugePayload);
+    client.sendRaw(rawBody);
 
-    client.sendRaw(rawFrame);
+    await().atMost(5, TimeUnit.SECONDS).until(errorFuture::isDone);
+    GatewayErrorResponse error = errorFuture.join();
+    assertThat(error.errorCode()).isEqualTo(GatewayErrorResponse.ERROR_MALFORMED_PAYLOAD);
 
     await().atMost(5, TimeUnit.SECONDS).until(() -> !client.isConnected());
     assertThat(client.isConnected()).isFalse();

@@ -6,8 +6,8 @@ import com.example.gateway.BackendConnectionManager;
 import com.example.gateway.session.ClientSession;
 import com.example.server.protocol.EndpointTarget;
 import com.example.server.protocol.SetSessionWorldControlMessage;
+import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
-import io.netty.incubator.codec.quic.QuicStreamChannel;
 import jakarta.inject.Singleton;
 import lombok.extern.slf4j.Slf4j;
 
@@ -31,7 +31,7 @@ public class SetSessionWorldHandler implements PacketHandler<SetSessionWorldCont
       if (oldEndpoint != null && (oldEndpoint.port() != msg.port() || !oldEndpoint.host().equals(msg.host()))) {
         BackendConnectionManager.EndpointKey oldKey =
           new BackendConnectionManager.EndpointKey(ServiceType.WORLD, oldEndpoint.host(), oldEndpoint.port());
-        QuicStreamChannel oldStream = session.getBackendStreams().remove(oldKey);
+        Channel oldStream = session.getBackendStreams().remove(oldKey);
         if (oldStream != null && oldStream.isActive()) {
           oldStream.close();
         }

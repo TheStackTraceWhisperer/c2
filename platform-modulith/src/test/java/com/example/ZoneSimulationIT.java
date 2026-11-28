@@ -52,7 +52,10 @@ public class ZoneSimulationIT extends BaseIntegrationTest {
     client.on(MessageType.PLAYER_MOVEMENT_RESPONSE, (ctx, packet) -> moveFuture.complete((PlayerMovementResponse) packet));
 
     client.send(new PlayerMovementRequest(66.5f, -1.0f, -40.0f, 1.0f, 0.0f, 0.0f, 180.0f, 0.0f, MovementFlags.FORWARD, 1L));
-    moveFuture.get(5, TimeUnit.SECONDS);
+    PlayerMovementResponse moveResp = moveFuture.get(5, TimeUnit.SECONDS);
+    assertThat(moveResp.characterId()).isEqualTo(1001L);
+    assertThat(moveResp.reconciled()).isFalse();
+    assertThat(moveResp.x()).isCloseTo(66.55f, org.assertj.core.data.Offset.offset(0.01f));
 
     client.close();
 
@@ -80,7 +83,9 @@ public class ZoneSimulationIT extends BaseIntegrationTest {
     CompletableFuture<PlayerMovementResponse> clientAMove1 = new CompletableFuture<>();
     client.on(MessageType.PLAYER_MOVEMENT_RESPONSE, (ctx, packet) -> clientAMove1.complete((PlayerMovementResponse) packet));
     client.send(new PlayerMovementRequest(66.0f, -1.0f, -40.0f, 0, 0, 0, 180.0f, 0, MovementFlags.IDLE, 1L));
-    clientAMove1.get(5, TimeUnit.SECONDS);
+    PlayerMovementResponse respA1 = clientAMove1.get(5, TimeUnit.SECONDS);
+    assertThat(respA1.characterId()).isEqualTo(1001L);
+    assertThat(respA1.reconciled()).isFalse();
 
     // 2. Client B (Account 2: player2, Character 1002: Tarutaru BLM at 68.0, -1.0, -40.0 - 2m away in same AoI cell)
     QuicClient clientB = beanContext.createBean(QuicClient.class);
@@ -98,17 +103,22 @@ public class ZoneSimulationIT extends BaseIntegrationTest {
       CompletableFuture<PlayerMovementResponse> clientBMove1 = new CompletableFuture<>();
       clientB.on(MessageType.PLAYER_MOVEMENT_RESPONSE, (ctx, packet) -> clientBMove1.complete((PlayerMovementResponse) packet));
       clientB.send(new PlayerMovementRequest(68.0f, -1.0f, -40.0f, 0, 0, 0, 0, 0, MovementFlags.IDLE, 1L));
-      clientBMove1.get(5, TimeUnit.SECONDS);
+      PlayerMovementResponse respB1 = clientBMove1.get(5, TimeUnit.SECONDS);
+      assertThat(respB1.characterId()).isEqualTo(1002L);
+      assertThat(respB1.reconciled()).isFalse();
 
       // 3. Client A moves slightly within Client B's AoI
       client.send(new PlayerMovementRequest(66.8f, -1.0f, -40.0f, 2.0f, 0.0f, 0.0f, 180.0f, 0.0f, MovementFlags.FORWARD, 2L));
 
-      // 4. Verify Client B receives AoI delta with Client A's state
+      // 4. Verify Client B receives AoI delta with Client A's updated coordinates & state
       await().atMost(5, TimeUnit.SECONDS).untilAsserted(() -> {
         assertThat(clientB.getState().getRemoteEntities()).containsKey(1001L);
         ClientState.RemoteEntityState warriorRemote = clientB.getState().getRemoteEntities().get(1001L);
         assertThat(warriorRemote.mainJobId()).isEqualTo((short) 1);
         assertThat(warriorRemote.name()).isEqualTo("ElvaanKnight");
+        assertThat(warriorRemote.x()).isCloseTo(66.9f, org.assertj.core.data.Offset.offset(0.02f));
+        assertThat(warriorRemote.y()).isEqualTo(-1.0f);
+        assertThat(warriorRemote.z()).isEqualTo(-40.0f);
       });
     } finally {
       clientB.close();

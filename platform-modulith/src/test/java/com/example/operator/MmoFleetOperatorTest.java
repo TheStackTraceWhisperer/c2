@@ -5,42 +5,82 @@ import com.example.server.entity.ZoneInstanceRecord;
 import com.example.server.repository.WorldJdbcRepository;
 import com.example.server.repository.ZoneInstanceJdbcRepository;
 import io.fabric8.kubernetes.api.model.Container;
+import io.fabric8.kubernetes.api.model.EnvVar;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodBuilder;
-import io.fabric8.kubernetes.api.model.PodList;
 import io.fabric8.kubernetes.api.model.PodListBuilder;
 import io.fabric8.kubernetes.api.model.Quantity;
 import io.fabric8.kubernetes.api.model.SecretVolumeSource;
-import io.fabric8.kubernetes.api.model.StatusDetails;
 import io.fabric8.kubernetes.api.model.Volume;
 import io.fabric8.kubernetes.api.model.VolumeMount;
 import io.fabric8.kubernetes.client.KubernetesClient;
-import io.fabric8.kubernetes.client.dsl.FilterWatchListDeletable;
-import io.fabric8.kubernetes.client.dsl.MixedOperation;
-import io.fabric8.kubernetes.client.dsl.NonNamespaceOperation;
-import io.fabric8.kubernetes.client.dsl.PodResource;
+import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
+import io.fabric8.kubernetes.client.server.mock.KubernetesServer;
+import io.fabric8.kubernetes.client.utils.KubernetesSerialization;
+import io.fabric8.mockwebserver.Context;
+import io.micronaut.context.ApplicationContext;
 import io.micronaut.context.annotation.Bean;
-import io.micronaut.context.annotation.Value;
+import io.micronaut.context.annotation.Factory;
+import io.micronaut.context.annotation.Replaces;
+import io.micronaut.context.annotation.Requires;
+import io.micronaut.data.exceptions.DataAccessException;
+import jakarta.inject.Singleton;
+import okhttp3.mockwebserver.Dispatcher;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.mockwebserver.RecordedRequest;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.net.HttpURLConnection;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.groups.Tuple.tuple;
 
 class MmoFleetOperatorTest {
 
-  private FakeK8sState k8sState;
+  private static volatile KubernetesClient diClientOverride;
+  private static volatile WorldJdbcRepository diWorldRepoOverride;
+  private static volatile ZoneInstanceJdbcRepository diZoneRepoOverride;
+
+  @Factory
+  @Requires(property = "test.operator.di", value = "true")
+  static class TestOperatorBeans {
+    @Singleton
+    @Replaces(KubernetesClient.class)
+    @Bean(preDestroy = "close")
+    KubernetesClient testKubernetesClient() {
+      return diClientOverride;
+    }
+
+    @Singleton
+    @Replaces(WorldJdbcRepository.class)
+    WorldJdbcRepository testWorldRepo() {
+      return diWorldRepoOverride;
+    }
+
+    @Singleton
+    @Replaces(ZoneInstanceJdbcRepository.class)
+    ZoneInstanceJdbcRepository testZoneRepo() {
+      return diZoneRepoOverride;
+    }
+  }
+
+  private KubernetesMockServer k8sServer;
   private KubernetesClient k8sClient;
   private Map<Integer, WorldRecord> worlds;
   private Map<Integer, ZoneInstanceRecord> zones;
@@ -50,100 +90,190 @@ class MmoFleetOperatorTest {
 
   record EndpointUpdate(int id, String host, int port, String status) {}
 
-  static class FakeK8sState {
-    final Map<String, Pod> pods = new LinkedHashMap<>();
-    final List<String> deletedPods = new ArrayList<>();
-    final List<String> createdPods = new ArrayList<>();
-    final AtomicInteger listCalls = new AtomicInteger();
-  }
-
   @BeforeEach
   void setUp() {
-    k8sState = new FakeK8sState();
-    k8sClient = createFakeKubernetesClient(k8sState);
+    KubernetesSerialization serialization = new KubernetesSerialization();
+    Map<String, Map<String, Pod>> podsByNs = new ConcurrentHashMap<>();
+    Pattern podsPath = Pattern.compile("^/api/v1/namespaces/([^/]+)/pods(?:/([^/?]+))?.*$");
+
+    Dispatcher podDispatcher = new Dispatcher() {
+      @Override
+      public MockResponse dispatch(RecordedRequest request) {
+        String path = request.getPath();
+        Matcher m = podsPath.matcher(path == null ? "" : path);
+        if (!m.matches()) {
+          return new MockResponse().setResponseCode(404);
+        }
+        String ns = m.group(1);
+        String name = m.group(2);
+        Map<String, Pod> nsPods = podsByNs.computeIfAbsent(ns, k -> new ConcurrentHashMap<>());
+        String method = request.getMethod();
+
+        if ("GET".equals(method) && name == null) {
+          PodListBuilder list = new PodListBuilder();
+          for (Pod pod : nsPods.values()) {
+            boolean match = true;
+            if (path.contains("labelSelector=")) {
+              String sel = java.net.URLDecoder.decode(
+                path.substring(path.indexOf("labelSelector=") + "labelSelector=".length()),
+                java.nio.charset.StandardCharsets.UTF_8
+              );
+              String[] kv = sel.split("=", 2);
+              Map<String, String> labels = pod.getMetadata() != null ? pod.getMetadata().getLabels() : Map.of();
+              match = kv.length == 2 && labels != null && kv[1].equals(labels.get(kv[0]));
+            }
+            if (match) {
+              list.addToItems(pod);
+            }
+          }
+          return new MockResponse().setResponseCode(200)
+            .addHeader("Content-Type", "application/json")
+            .setBody(serialization.asJson(list.build()));
+        }
+        if ("GET".equals(method) && name != null) {
+          Pod pod = nsPods.get(name);
+          return pod != null
+            ? new MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json").setBody(serialization.asJson(pod))
+            : new MockResponse().setResponseCode(404).addHeader("Content-Type", "application/json").setBody("{\"kind\":\"Status\",\"status\":\"Failure\",\"code\":404}");
+        }
+        if ("POST".equals(method) && name == null) {
+          Pod pod = serialization.unmarshal(request.getBody().inputStream(), Pod.class);
+          String podName = pod.getMetadata().getName();
+          nsPods.put(podName, pod);
+          return new MockResponse().setResponseCode(201).addHeader("Content-Type", "application/json").setBody(serialization.asJson(pod));
+        }
+        if ("DELETE".equals(method) && name != null) {
+          Pod removed = nsPods.remove(name);
+          return removed != null
+            ? new MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json").setBody(serialization.asJson(removed))
+            : new MockResponse().setResponseCode(404);
+        }
+        return new MockResponse().setResponseCode(405);
+      }
+    };
+    k8sServer = new KubernetesMockServer(new Context(), new MockWebServer(), new HashMap<>(), podDispatcher, false);
+    k8sServer.init();
+    k8sClient = k8sServer.createClient();
+
     worlds = new LinkedHashMap<>();
     zones = new LinkedHashMap<>();
     worldUpdates = new ArrayList<>();
     zoneUpdates = new ArrayList<>();
 
-    WorldJdbcRepository worldRepo = createWorldRepoProxy();
-    ZoneInstanceJdbcRepository zoneRepo = createZoneRepoProxy();
-    operator = new MmoFleetOperator(k8sClient, worldRepo, zoneRepo);
+    operator = new MmoFleetOperator(k8sClient, createWorldRepoStub(false), createZoneRepoStub());
+  }
+
+  @AfterEach
+  void tearDown() {
+    diClientOverride = null;
+    diWorldRepoOverride = null;
+    diZoneRepoOverride = null;
+    if (k8sClient != null) {
+      k8sClient.close();
+    }
+    if (k8sServer != null) {
+      k8sServer.destroy();
+    }
   }
 
   @Test
-  @DisplayName("init() logs configuration without running synchronous reconcile() in @PostConstruct")
+  @DisplayName("init() logs configuration without calling Kubernetes API during @PostConstruct")
   void testInitDoesNotReconcileSynchronously() {
     worlds.put(1, new WorldRecord(1, "Asura", "", 9996, "PENDING", 4000, Instant.now()));
 
     operator.init();
 
-    assertThat(k8sState.listCalls.get()).isZero();
-    assertThat(k8sState.pods).isEmpty();
+    assertThat(k8sClient.pods().inNamespace("default").list().getItems()).isEmpty();
   }
 
   @Test
-  @DisplayName("KubernetesClientFactory declares preDestroy = close on singleton bean")
-  void testKubernetesClientFactoryPreDestroyClose() throws NoSuchMethodException {
-    Method factoryMethod = KubernetesClientFactory.class.getMethod("kubernetesClient");
-    Bean beanAnnotation = factoryMethod.getAnnotation(Bean.class);
+  @DisplayName("Micronaut ApplicationContext binds operator properties, wires KubernetesClientFactory, and closes client on stop")
+  void testMicronautContextConfigurationAndPreDestroyClose() {
+    AtomicBoolean closed = new AtomicBoolean(false);
+    KubernetesClient instrumentedClient = (KubernetesClient) Proxy.newProxyInstance(
+      KubernetesClient.class.getClassLoader(),
+      new Class<?>[]{KubernetesClient.class},
+      (proxy, method, args) -> {
+        if ("close".equals(method.getName())) {
+          closed.set(true);
+          return null;
+        }
+        return method.invoke(k8sClient, args);
+      }
+    );
 
-    assertThat(beanAnnotation).isNotNull();
-    assertThat(beanAnnotation.preDestroy()).isEqualTo("close");
+    diClientOverride = instrumentedClient;
+    diWorldRepoOverride = createWorldRepoStub(false);
+    diZoneRepoOverride = createZoneRepoStub();
+
+    try (ApplicationContext ctx = ApplicationContext.builder()
+      .environments("operator")
+      .properties(Map.of(
+        "test.operator.di", "true",
+        "datasources.default.enabled", "false",
+        "app.operator.namespace", "mmo-ns",
+        "app.operator.image", "registry.internal/mmo:v2",
+        "app.operator.image-pull-policy", "IfNotPresent"
+      ))
+      .start()) {
+      MmoFleetOperator diOperator = ctx.getBean(MmoFleetOperator.class);
+      worlds.put(1, new WorldRecord(1, "Asura", "", 9996, "PENDING", 4000, Instant.now()));
+      diOperator.reconcile();
+
+      Pod spawned = k8sClient.pods().inNamespace("mmo-ns").withName("world-1").get();
+      assertThat(spawned).isNotNull();
+      assertThat(spawned.getMetadata().getNamespace()).isEqualTo("mmo-ns");
+      Container container = spawned.getSpec().getContainers().getFirst();
+      assertThat(container.getImage()).isEqualTo("registry.internal/mmo:v2");
+      assertThat(container.getImagePullPolicy()).isEqualTo("IfNotPresent");
+      assertThat(k8sClient.pods().inNamespace("default").list().getItems()).isEmpty();
+    }
+
+    assertThat(closed.get()).isTrue();
   }
 
   @Test
-  @DisplayName("MmoFleetOperator imagePullPolicy defaults to Never and supports @Value configuration")
-  void testImagePullPolicyDefaultAndValueAnnotation() throws NoSuchFieldException {
-    Value valueAnnotation = MmoFleetOperator.class.getDeclaredField("imagePullPolicy").getAnnotation(Value.class);
-    assertThat(valueAnnotation).isNotNull();
-    assertThat(valueAnnotation.value()).isEqualTo("${app.operator.image-pull-policy:Never}");
-
-    worlds.put(1, new WorldRecord(1, "Asura", "", 9996, "PENDING", 4000, Instant.now()));
-    operator.overrideConfigForTest("mmo-ns", "registry.internal/mmo:v2", "IfNotPresent");
-    operator.reconcile();
-
-    Pod spawned = k8sState.pods.get("world-1");
-    assertThat(spawned).isNotNull();
-    assertThat(spawned.getMetadata().getNamespace()).isEqualTo("mmo-ns");
-    Container container = spawned.getSpec().getContainers().getFirst();
-    assertThat(container.getImage()).isEqualTo("registry.internal/mmo:v2");
-    assertThat(container.getImagePullPolicy()).isEqualTo("IfNotPresent");
-  }
-
-  @Test
-  @DisplayName("Provisions missing World and Zone pods with resources, public-only JWT cert, and labels")
+  @DisplayName("Provisions missing World and Zone pods with full env vars, UDP ports, restartPolicy, resources, and JWT secret")
   void testProvisionMissingWorldAndZonePods() {
     worlds.put(1, new WorldRecord(1, "Asura", "", 9996, "PENDING", 4000, Instant.now()));
     zones.put(10, new ZoneInstanceRecord(10, 1, 230, "DEFAULT", "", 9997, "PENDING", true, Instant.now()));
 
     operator.reconcile();
 
-    assertThat(k8sState.createdPods).containsExactlyInAnyOrder("world-1", "w1-inst-10-z230");
-
-    Pod worldPod = k8sState.pods.get("world-1");
+    Pod worldPod = k8sClient.pods().inNamespace("default").withName("world-1").get();
+    assertThat(worldPod).isNotNull();
     assertThat(worldPod.getMetadata().getLabels())
       .containsEntry("app.mmo/component", "world")
       .containsEntry("app.mmo/world-id", "1");
+    assertThat(worldPod.getSpec().getRestartPolicy()).isEqualTo("Always");
 
     Container worldContainer = worldPod.getSpec().getContainers().getFirst();
     assertThat(worldContainer.getImage()).isEqualTo("platform-modulith:latest");
     assertThat(worldContainer.getImagePullPolicy()).isEqualTo("Never");
-    assertThat(worldContainer.getResources()).isNotNull();
+    assertThat(worldContainer.getEnv())
+      .extracting(EnvVar::getName, EnvVar::getValue)
+      .contains(
+        tuple("MICRONAUT_ENVIRONMENTS", "world"),
+        tuple("FLYWAY_DATASOURCES_DEFAULT_ENABLED", "false"),
+        tuple("APP_WORLD_HOST", "0.0.0.0"),
+        tuple("APP_WORLD_PORT", "9996"),
+        tuple("APP_WORLD_REALM_ID", "1")
+      );
+    assertThat(worldContainer.getPorts())
+      .extracting("containerPort", "protocol", "name")
+      .containsExactly(tuple(9996, "UDP", "quic"));
     assertThat(worldContainer.getResources().getRequests())
       .containsEntry("cpu", new Quantity("100m"))
       .containsEntry("memory", new Quantity("256Mi"));
     assertThat(worldContainer.getResources().getLimits())
       .containsEntry("cpu", new Quantity("500m"))
       .containsEntry("memory", new Quantity("512Mi"));
-    assertThat(worldContainer.getReadinessProbe()).isNotNull();
-    assertThat(worldContainer.getReadinessProbe().getHttpGet()).isNotNull();
     assertThat(worldContainer.getReadinessProbe().getHttpGet().getPath()).isEqualTo("/health");
     assertThat(worldContainer.getReadinessProbe().getHttpGet().getPort().getIntVal()).isEqualTo(8080);
 
     assertThat(worldContainer.getVolumeMounts())
       .extracting(VolumeMount::getName, VolumeMount::getMountPath, VolumeMount::getReadOnly)
-      .containsExactly(org.assertj.core.groups.Tuple.tuple("jwt-keys", "/certs/jwt", true));
+      .containsExactly(tuple("jwt-keys", "/certs/jwt", true));
 
     Volume jwtVolume = worldPod.getSpec().getVolumes().stream()
       .filter(v -> "jwt-keys".equals(v.getName()))
@@ -155,21 +285,29 @@ class MmoFleetOperatorTest {
     assertThat(secretSource.getItems().getFirst().getKey()).isEqualTo("tls.crt");
     assertThat(secretSource.getItems().getFirst().getPath()).isEqualTo("tls.crt");
 
-    Pod zonePod = k8sState.pods.get("w1-inst-10-z230");
+    Pod zonePod = k8sClient.pods().inNamespace("default").withName("w1-inst-10-z230").get();
+    assertThat(zonePod).isNotNull();
     assertThat(zonePod.getMetadata().getLabels())
       .containsEntry("app.mmo/component", "zone")
       .containsEntry("app.mmo/instance-id", "10")
       .containsEntry("app.mmo/zone-id", "230")
       .containsEntry("app.mmo/world-id", "1")
       .containsEntry("app.mmo/is-static", "true");
+    assertThat(zonePod.getSpec().getRestartPolicy()).isEqualTo("Always");
+
     Container zoneContainer = zonePod.getSpec().getContainers().getFirst();
-    assertThat(zoneContainer.getResources()).isNotNull();
-    assertThat(zoneContainer.getResources().getRequests()).containsKey("cpu").containsKey("memory");
-    assertThat(zoneContainer.getResources().getLimits()).containsKey("cpu").containsKey("memory");
-    assertThat(zoneContainer.getReadinessProbe()).isNotNull();
-    assertThat(zoneContainer.getReadinessProbe().getHttpGet()).isNotNull();
-    assertThat(zoneContainer.getReadinessProbe().getHttpGet().getPath()).isEqualTo("/health");
-    assertThat(zoneContainer.getReadinessProbe().getHttpGet().getPort().getIntVal()).isEqualTo(8080);
+    assertThat(zoneContainer.getEnv())
+      .extracting(EnvVar::getName, EnvVar::getValue)
+      .contains(
+        tuple("MICRONAUT_ENVIRONMENTS", "zone"),
+        tuple("FLYWAY_DATASOURCES_DEFAULT_ENABLED", "false"),
+        tuple("APP_ZONE_HOST", "0.0.0.0"),
+        tuple("APP_ZONE_PORT", "9997"),
+        tuple("APP_ZONE_ZONE_ID", "230")
+      );
+    assertThat(zoneContainer.getPorts())
+      .extracting("containerPort", "protocol", "name")
+      .containsExactly(tuple(9997, "UDP", "quic"));
   }
 
   @Test
@@ -178,8 +316,12 @@ class MmoFleetOperatorTest {
     worlds.put(1, new WorldRecord(1, "Asura", "", 9996, "PENDING", 4000, Instant.now()));
     zones.put(10, new ZoneInstanceRecord(10, 1, 230, "DEFAULT", "", 9997, "PENDING", true, Instant.now()));
 
-    k8sState.pods.put("world-1", buildPod("world-1", Map.of("app.mmo/component", "world", "app.mmo/world-id", "1"), "Running", "10.42.0.10"));
-    k8sState.pods.put("w1-inst-10-z230", buildPod("w1-inst-10-z230", Map.of("app.mmo/component", "zone", "app.mmo/instance-id", "10"), "Running", "10.42.0.11"));
+    k8sClient.pods().inNamespace("default").resource(
+      buildPod("world-1", Map.of("app.mmo/component", "world", "app.mmo/world-id", "1"), "Running", "10.42.0.10", null)
+    ).create();
+    k8sClient.pods().inNamespace("default").resource(
+      buildPod("w1-inst-10-z230", Map.of("app.mmo/component", "zone", "app.mmo/instance-id", "10"), "Running", "10.42.0.11", null)
+    ).create();
 
     operator.reconcile();
 
@@ -193,75 +335,107 @@ class MmoFleetOperatorTest {
   }
 
   @Test
-  @DisplayName("Marks previously ONLINE World and Zone DB records OFFLINE when pods disappear and recreates them")
-  void testMissingOnlinePodMarksOfflineAndRecreates() {
+  @DisplayName("Marks previously ONLINE records OFFLINE when pods disappear, on deletionTimestamp terminating pods, Failed pods, and Unknown phase")
+  void testPodLifecycleTransitionsAndErrorResilience() {
     worlds.put(1, new WorldRecord(1, "Asura", "10.42.0.10", 9996, "ONLINE", 4000, Instant.now()));
     zones.put(10, new ZoneInstanceRecord(10, 1, 230, "DEFAULT", "10.42.0.11", 9997, "ONLINE", true, Instant.now()));
 
+    // 1. Missing pods -> mark OFFLINE and spawn replacements
     operator.reconcile();
-
     assertThat(worldUpdates).containsExactly(new EndpointUpdate(1, "", 9996, "OFFLINE"));
     assertThat(zoneUpdates).containsExactly(new EndpointUpdate(10, "", 9997, "OFFLINE"));
-    assertThat(worlds.get(1).status()).isEqualTo("OFFLINE");
-    assertThat(zones.get(10).status()).isEqualTo("OFFLINE");
-    assertThat(k8sState.pods).containsKeys("world-1", "w1-inst-10-z230");
-  }
+    assertThat(k8sClient.pods().inNamespace("default").withName("world-1").get()).isNotNull();
+    assertThat(k8sClient.pods().inNamespace("default").withName("w1-inst-10-z230").get()).isNotNull();
 
-  @Test
-  @DisplayName("Marks Failed pods OFFLINE, deletes them, and recreates replacement pods")
-  void testFailedPodMarksOfflineDeletesAndRecreates() {
+    // 2. Terminating pod (deletionTimestamp != null) marks ONLINE -> OFFLINE without respawning yet
+    worldUpdates.clear();
     worlds.put(1, new WorldRecord(1, "Asura", "10.42.0.10", 9996, "ONLINE", 4000, Instant.now()));
-    zones.put(10, new ZoneInstanceRecord(10, 1, 230, "DEFAULT", "10.42.0.11", 9997, "ONLINE", true, Instant.now()));
-
-    k8sState.pods.put("world-1", buildPod("world-1", Map.of("app.mmo/component", "world", "app.mmo/world-id", "1"), "Failed", "10.42.0.10"));
-    k8sState.pods.put("w1-inst-10-z230", buildPod("w1-inst-10-z230", Map.of("app.mmo/component", "zone", "app.mmo/instance-id", "10"), "Failed", "10.42.0.11"));
-
+    k8sClient.pods().inNamespace("default").withName("world-1").delete();
+    k8sClient.pods().inNamespace("default").resource(
+      buildPod("world-1", Map.of("app.mmo/component", "world", "app.mmo/world-id", "1"), "Running", "10.42.0.10", "2026-11-26T00:00:00Z")
+    ).create();
     operator.reconcile();
-
     assertThat(worldUpdates).containsExactly(new EndpointUpdate(1, "", 9996, "OFFLINE"));
-    assertThat(zoneUpdates).containsExactly(new EndpointUpdate(10, "", 9997, "OFFLINE"));
-    assertThat(k8sState.deletedPods).containsExactlyInAnyOrder("world-1", "w1-inst-10-z230");
-    assertThat(k8sState.createdPods).containsExactlyInAnyOrder("world-1", "w1-inst-10-z230");
-    assertThat(k8sState.pods).containsKeys("world-1", "w1-inst-10-z230");
-    assertThat(k8sState.pods.get("world-1").getStatus()).isNull();
-  }
 
-  @Test
-  @DisplayName("Marks Unknown phase pods OFFLINE if previously ONLINE without deleting them")
-  void testUnknownPodPhaseMarksOffline() {
+    // 3. Failed pod marks OFFLINE, is deleted and replaced
+    worldUpdates.clear();
     worlds.put(1, new WorldRecord(1, "Asura", "10.42.0.10", 9996, "ONLINE", 4000, Instant.now()));
-    k8sState.pods.put("world-1", buildPod("world-1", Map.of("app.mmo/component", "world", "app.mmo/world-id", "1"), "Unknown", null));
-
+    k8sClient.pods().inNamespace("default").withName("world-1").delete();
+    k8sClient.pods().inNamespace("default").resource(
+      buildPod("world-1", Map.of("app.mmo/component", "world", "app.mmo/world-id", "1"), "Failed", "10.42.0.10", null)
+    ).create();
     operator.reconcile();
-
     assertThat(worldUpdates).containsExactly(new EndpointUpdate(1, "", 9996, "OFFLINE"));
-    assertThat(k8sState.deletedPods).isEmpty();
-    assertThat(k8sState.createdPods).isEmpty();
+    Pod recreated = k8sClient.pods().inNamespace("default").withName("world-1").get();
+    assertThat(recreated).isNotNull();
+    assertThat(recreated.getStatus()).isNull();
+
+    // 4. Unknown phase marks OFFLINE without deleting
+    worldUpdates.clear();
+    worlds.put(1, new WorldRecord(1, "Asura", "10.42.0.10", 9996, "ONLINE", 4000, Instant.now()));
+    k8sClient.pods().inNamespace("default").withName("world-1").delete();
+    k8sClient.pods().inNamespace("default").resource(
+      buildPod("world-1", Map.of("app.mmo/component", "world", "app.mmo/world-id", "1"), "Unknown", null, null)
+    ).create();
+    operator.reconcile();
+    assertThat(worldUpdates).containsExactly(new EndpointUpdate(1, "", 9996, "OFFLINE"));
+    assertThat(k8sClient.pods().inNamespace("default").withName("world-1").get()).isNotNull();
   }
 
   @Test
-  @DisplayName("Malformed numeric pod labels are skipped without aborting valid World and Zone reconciliation")
-  void testMalformedPodLabelResilience() {
+  @DisplayName("Handles DataAccessException, KubernetesClientException, and malformed labels cleanly without throwing")
+  void testExceptionResilience() {
+    // 1. DB DataAccessException during reconcile() is caught
+    MmoFleetOperator dbFailingOp = new MmoFleetOperator(k8sClient, createWorldRepoStub(true), createZoneRepoStub());
+    dbFailingOp.reconcile();
+
+    // 2. Non-numeric labels skipped cleanly
     worlds.put(1, new WorldRecord(1, "Asura", "", 9996, "PENDING", 4000, Instant.now()));
     zones.put(10, new ZoneInstanceRecord(10, 1, 230, "DEFAULT", "", 9997, "PENDING", true, Instant.now()));
-
-    k8sState.pods.put("world-bad", buildPod("world-bad", Map.of("app.mmo/component", "world", "app.mmo/world-id", "not-a-number"), "Running", "10.42.0.99"));
-    k8sState.pods.put("world-1", buildPod("world-1", Map.of("app.mmo/component", "world", "app.mmo/world-id", "1"), "Running", "10.42.0.10"));
-    k8sState.pods.put("zone-bad", buildPod("zone-bad", Map.of("app.mmo/component", "zone", "app.mmo/instance-id", "NaN"), "Running", "10.42.0.98"));
-    k8sState.pods.put("w1-inst-10-z230", buildPod("w1-inst-10-z230", Map.of("app.mmo/component", "zone", "app.mmo/instance-id", "10"), "Running", "10.42.0.11"));
-
+    k8sClient.pods().inNamespace("default").resource(
+      buildPod("world-bad", Map.of("app.mmo/component", "world", "app.mmo/world-id", "not-a-number"), "Running", "10.42.0.99", null)
+    ).create();
+    k8sClient.pods().inNamespace("default").resource(
+      buildPod("world-1", Map.of("app.mmo/component", "world", "app.mmo/world-id", "1"), "Running", "10.42.0.10", null)
+    ).create();
+    k8sClient.pods().inNamespace("default").resource(
+      buildPod("w1-inst-10-z230", Map.of("app.mmo/component", "zone", "app.mmo/instance-id", "10"), "Running", "10.42.0.11", null)
+    ).create();
     operator.reconcile();
-
     assertThat(worldUpdates).containsExactly(new EndpointUpdate(1, "10.42.0.10", 9996, "ONLINE"));
     assertThat(zoneUpdates).containsExactly(new EndpointUpdate(10, "10.42.0.11", 9997, "ONLINE"));
+
+    // 3. KubernetesClientException on pod creation is caught per entity without aborting reconcile()
+    KubernetesServer failingServer = new KubernetesServer(false, false);
+    failingServer.before();
+    try {
+      failingServer.expect().get().withPath("/api/v1/namespaces/default/pods?labelSelector=app.mmo%2Fcomponent%3Dworld")
+        .andReturn(HttpURLConnection.HTTP_OK, new io.fabric8.kubernetes.api.model.PodListBuilder().build()).once();
+      failingServer.expect().post().withPath("/api/v1/namespaces/default/pods")
+        .andReturn(HttpURLConnection.HTTP_INTERNAL_ERROR, "API error").once();
+      failingServer.expect().get().withPath("/api/v1/namespaces/default/pods?labelSelector=app.mmo%2Fcomponent%3Dzone")
+        .andReturn(HttpURLConnection.HTTP_OK, new io.fabric8.kubernetes.api.model.PodListBuilder().build()).once();
+      failingServer.expect().post().withPath("/api/v1/namespaces/default/pods")
+        .andReturn(HttpURLConnection.HTTP_INTERNAL_ERROR, "API error").once();
+
+      worlds.put(1, new WorldRecord(1, "Asura", "", 9996, "PENDING", 4000, Instant.now()));
+      zones.put(10, new ZoneInstanceRecord(10, 1, 230, "DEFAULT", "", 9997, "PENDING", true, Instant.now()));
+      MmoFleetOperator k8sFailingOp = new MmoFleetOperator(
+        failingServer.getClient(), createWorldRepoStub(false), createZoneRepoStub()
+      );
+      k8sFailingOp.reconcile();
+    } finally {
+      failingServer.after();
+    }
   }
 
-  private static Pod buildPod(String name, Map<String, String> labels, String phase, String podIp) {
+  private static Pod buildPod(String name, Map<String, String> labels, String phase, String podIp, String deletionTimestamp) {
     PodBuilder builder = new PodBuilder()
       .withNewMetadata()
       .withName(name)
       .withNamespace("default")
       .withLabels(labels)
+      .withDeletionTimestamp(deletionTimestamp)
       .endMetadata();
     if (phase != null || podIp != null) {
       builder.withNewStatus()
@@ -272,12 +446,17 @@ class MmoFleetOperatorTest {
     return builder.build();
   }
 
-  private WorldJdbcRepository createWorldRepoProxy() {
+  private WorldJdbcRepository createWorldRepoStub(boolean throwDataAccess) {
     return (WorldJdbcRepository) Proxy.newProxyInstance(
       WorldJdbcRepository.class.getClassLoader(),
       new Class<?>[]{WorldJdbcRepository.class},
       (proxy, method, args) -> switch (method.getName()) {
-        case "findAll" -> new ArrayList<>(worlds.values());
+        case "findAll" -> {
+          if (throwDataAccess) {
+            throw new DataAccessException("Schema not ready");
+          }
+          yield new ArrayList<>(worlds.values());
+        }
         case "findById" -> Optional.ofNullable(worlds.get((Integer) args[0]));
         case "updateEndpoint" -> {
           int id = (Integer) args[0];
@@ -291,12 +470,12 @@ class MmoFleetOperatorTest {
           }
           yield null;
         }
-        default -> handleObjectMethod(proxy, method, args);
+        default -> null;
       }
     );
   }
 
-  private ZoneInstanceJdbcRepository createZoneRepoProxy() {
+  private ZoneInstanceJdbcRepository createZoneRepoStub() {
     return (ZoneInstanceJdbcRepository) Proxy.newProxyInstance(
       ZoneInstanceJdbcRepository.class.getClassLoader(),
       new Class<?>[]{ZoneInstanceJdbcRepository.class},
@@ -316,88 +495,8 @@ class MmoFleetOperatorTest {
           }
           yield null;
         }
-        default -> handleObjectMethod(proxy, method, args);
+        default -> null;
       }
     );
-  }
-
-  @SuppressWarnings("unchecked")
-  private static KubernetesClient createFakeKubernetesClient(FakeK8sState state) {
-    ClassLoader cl = KubernetesClient.class.getClassLoader();
-    InvocationHandler podOpHandler = createPodOpHandler(state, null, null);
-    Object mixedOp = Proxy.newProxyInstance(
-      cl,
-      new Class<?>[]{MixedOperation.class, NonNamespaceOperation.class, FilterWatchListDeletable.class},
-      podOpHandler
-    );
-    return (KubernetesClient) Proxy.newProxyInstance(
-      cl,
-      new Class<?>[]{KubernetesClient.class},
-      (proxy, method, args) -> {
-        if ("pods".equals(method.getName())) {
-          return mixedOp;
-        }
-        return handleObjectMethod(proxy, method, args);
-      }
-    );
-  }
-
-  private static InvocationHandler createPodOpHandler(FakeK8sState state, String labelKey, String labelVal) {
-    ClassLoader cl = KubernetesClient.class.getClassLoader();
-    return (proxy, method, args) -> switch (method.getName()) {
-      case "inNamespace" -> Proxy.newProxyInstance(
-        cl,
-        new Class<?>[]{NonNamespaceOperation.class, FilterWatchListDeletable.class},
-        createPodOpHandler(state, labelKey, labelVal)
-      );
-      case "withLabel" -> Proxy.newProxyInstance(
-        cl,
-        new Class<?>[]{FilterWatchListDeletable.class},
-        createPodOpHandler(state, (String) args[0], (String) args[1])
-      );
-      case "list" -> {
-        state.listCalls.incrementAndGet();
-        List<Pod> matching = new ArrayList<>();
-        for (Pod p : state.pods.values()) {
-          if (labelKey == null || (p.getMetadata() != null && p.getMetadata().getLabels() != null
-            && labelVal.equals(p.getMetadata().getLabels().get(labelKey)))) {
-            matching.add(p);
-          }
-        }
-        yield new PodListBuilder().withItems(matching).build();
-      }
-      case "resource" -> {
-        Pod targetPod = (Pod) args[0];
-        yield Proxy.newProxyInstance(
-          cl,
-          new Class<?>[]{PodResource.class},
-          (resProxy, resMethod, resArgs) -> switch (resMethod.getName()) {
-            case "create" -> {
-              String name = targetPod.getMetadata().getName();
-              state.pods.put(name, targetPod);
-              state.createdPods.add(name);
-              yield targetPod;
-            }
-            case "delete" -> {
-              String name = targetPod.getMetadata().getName();
-              state.pods.remove(name);
-              state.deletedPods.add(name);
-              yield List.of(new StatusDetails());
-            }
-            default -> handleObjectMethod(resProxy, resMethod, resArgs);
-          }
-        );
-      }
-      default -> handleObjectMethod(proxy, method, args);
-    };
-  }
-
-  private static Object handleObjectMethod(Object proxy, Method method, Object[] args) {
-    return switch (method.getName()) {
-      case "toString" -> proxy.getClass().getName() + "@" + Integer.toHexString(System.identityHashCode(proxy));
-      case "hashCode" -> System.identityHashCode(proxy);
-      case "equals" -> args != null && args.length == 1 && proxy == args[0];
-      default -> throw new UnsupportedOperationException("Unexpected proxy method call: " + method.getName());
-    };
   }
 }

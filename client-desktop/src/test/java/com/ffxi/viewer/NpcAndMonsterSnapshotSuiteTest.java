@@ -115,6 +115,7 @@ public class NpcAndMonsterSnapshotSuiteTest {
 
             LoadedCharacter loaded = CharacterModelLoader.loadStandaloneDat(datFile);
             assertNotNull(loaded, "Loaded character must not be null for " + target.displayName());
+            assertNotNull(loaded.skeleton(), "Skeleton must exist for " + target.displayName());
             assertFalse(loaded.meshes().isEmpty(), "Mesh must contain submeshes for " + target.displayName());
 
             AuthenticCharacterInstance instance = new AuthenticCharacterInstance(loaded);
@@ -162,10 +163,11 @@ public class NpcAndMonsterSnapshotSuiteTest {
                     scale, centerX, centerY, centerZ, poseWidth, poseHeight, poseDepth, camera.getDistance());
 
             BufferedImage snapshot = worldScene.captureFrame(WIDTH, HEIGHT);
+            SnapshotAssertions.assertNoGlErrors(target.id());
+            SnapshotAssertions.assertNonUniformImage(snapshot, target.id());
             Path outPath = ScreenshotCapture.saveBufferedImage(snapshot, target.id());
 
-            assertTrue(Files.isRegularFile(outPath) && Files.size(outPath) > 0,
-                    "Snapshot file must be written for " + target.id());
+            SnapshotAssertions.assertValidSnapshotFile(outPath, 10_000);
             System.out.printf("[SNAPSHOT-SUITE] Saved snapshot -> %s (%,d bytes)%n",
                     outPath.getFileName(), Files.size(outPath));
         }

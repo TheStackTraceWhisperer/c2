@@ -39,6 +39,7 @@ import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.lwjgl.glfw.GLFW;
 
+import java.awt.image.BufferedImage;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -113,8 +114,16 @@ public class InGameState implements ApplicationState {
                 : new WorldScene();
     }
 
-    WorldScene getWorldScene() {
+    public WorldScene getWorldScene() {
         return worldScene;
+    }
+
+    public InGameHudOverlay getHudOverlay() {
+        return hudOverlay;
+    }
+
+    public void initOffscreenRenderers() {
+        initRenderers();
     }
 
     private boolean f1Pressed = false;
@@ -360,22 +369,7 @@ public class InGameState implements ApplicationState {
         int fbWidth = Math.max(1, width[0]);
         int fbHeight = Math.max(1, height[0]);
 
-        VanadielTime vTime = hudOverlay.resolveCurrentTime();
-
-        worldScene.setWeatherPreset(WeatherPreset.getById(hudOverlay.getCurrentWeather().getDatCode()));
-        worldScene.setManualTimeOverride(hudOverlay.isManualTimeOverride());
-        worldScene.setManualTimeHour(hudOverlay.getManualTimeHour());
-        worldScene.setShowVisualZone(showVisualZone);
-        worldScene.setShowCharacterModels(showCharacterModels);
-        worldScene.setShowCollisionMesh(wireframe);
-        worldScene.setShowCollisionMarkers(showCollisionCylinders);
-
-        if (worldScene.getCamera() != camera) {
-            worldScene.getCamera().setTarget(camera.getTargetX(), camera.getTargetY(), camera.getTargetZ());
-            worldScene.getCamera().setYaw(camera.getYaw());
-            worldScene.getCamera().setPitch(camera.getPitch());
-            worldScene.getCamera().setDistance(camera.getDistance());
-        }
+        VanadielTime vTime = prepareSceneForRender();
 
         if (pendingRenderDocCapture) {
             pendingRenderDocCapture = false;
@@ -385,23 +379,7 @@ public class InGameState implements ApplicationState {
         worldScene.update(dt, vTime);
         worldScene.render(fbWidth, fbHeight);
 
-        float aspect = (float) fbWidth / (float) fbHeight;
-        float[] proj = new float[16];
-        float[] view = new float[16];
-        worldScene.getCamera().getProjectionMatrix(aspect).get(proj);
-        worldScene.getCamera().getViewMatrix().get(view);
-        hudOverlay.renderNameplates(
-                clientState,
-                characterName,
-                proj,
-                view,
-                fbWidth,
-                fbHeight,
-                now,
-                worldScene,
-                worldScene.getFontMojiGlRenderer(),
-                activeZoneline
-        );
+        renderHudNameplatesToViewport(fbWidth, fbHeight, now);
 
         if (pendingScreenshotCapture) {
             pendingScreenshotCapture = false;
@@ -419,6 +397,59 @@ public class InGameState implements ApplicationState {
                     clientState.getRemoteEntities().values()
             );
         }
+    }
+
+    /**
+     * Steps the scene and renders both 3D world and in-scene HUD nameplates into an offscreen FBO.
+     */
+    public BufferedImage captureViewportFrame(int width, int height, float dt, long nowMs) {
+        VanadielTime vTime = prepareSceneForRender();
+        worldScene.update(dt, vTime);
+        return worldScene.captureFrame(
+                width,
+                height,
+                () -> renderHudNameplatesToViewport(width, height, nowMs)
+        );
+    }
+
+    private VanadielTime prepareSceneForRender() {
+        VanadielTime vTime = hudOverlay.resolveCurrentTime();
+
+        worldScene.setWeatherPreset(WeatherPreset.getById(hudOverlay.getCurrentWeather().getDatCode()));
+        worldScene.setManualTimeOverride(hudOverlay.isManualTimeOverride());
+        worldScene.setManualTimeHour(hudOverlay.getManualTimeHour());
+        worldScene.setShowVisualZone(showVisualZone);
+        worldScene.setShowCharacterModels(showCharacterModels);
+        worldScene.setShowCollisionMesh(wireframe);
+        worldScene.setShowCollisionMarkers(showCollisionCylinders);
+
+        if (worldScene.getCamera() != camera) {
+            worldScene.getCamera().setTarget(camera.getTargetX(), camera.getTargetY(), camera.getTargetZ());
+            worldScene.getCamera().setYaw(camera.getYaw());
+            worldScene.getCamera().setPitch(camera.getPitch());
+            worldScene.getCamera().setDistance(camera.getDistance());
+        }
+        return vTime;
+    }
+
+    private void renderHudNameplatesToViewport(int fbWidth, int fbHeight, long now) {
+        float aspect = (float) fbWidth / (float) fbHeight;
+        float[] proj = new float[16];
+        float[] view = new float[16];
+        worldScene.getCamera().getProjectionMatrix(aspect).get(proj);
+        worldScene.getCamera().getViewMatrix().get(view);
+        hudOverlay.renderNameplates(
+                clientState,
+                characterName,
+                proj,
+                view,
+                fbWidth,
+                fbHeight,
+                now,
+                worldScene,
+                worldScene.getFontMojiGlRenderer(),
+                activeZoneline
+        );
     }
 
     private void processPanelIntents() {

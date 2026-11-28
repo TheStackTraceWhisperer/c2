@@ -85,6 +85,18 @@ class NpcPatrolSimulationTest {
     sim.tick(0.05f, 2L, 230, entities, grid, null);
     assertThat(northWalker.getYaw()).isCloseTo(0.0f, offset(0.001f));
 
+    ZoneEntityState southWalker = ZoneEntityState.createNpc(105L, 230, "SouthWalker", 0.0f, 0.0f, 0.0f, 0.0f);
+    entities.put(105L, southWalker);
+    sim.registerPatrol(105L, new NpcPatrolRoute("south-route", List.of(new NpcPatrolWaypoint(0.0f, 0.0f, -10.0f)), false), 10.0f);
+    sim.tick(0.05f, 3L, 230, entities, grid, null);
+    assertThat(southWalker.getYaw()).isCloseTo(180.0f, offset(0.001f));
+
+    ZoneEntityState westWalker = ZoneEntityState.createNpc(106L, 230, "WestWalker", 0.0f, 0.0f, 0.0f, 90.0f);
+    entities.put(106L, westWalker);
+    sim.registerPatrol(106L, new NpcPatrolRoute("west-route", List.of(new NpcPatrolWaypoint(-10.0f, 0.0f, 0.0f)), false), 10.0f);
+    sim.tick(0.05f, 4L, 230, entities, grid, null);
+    assertThat(westWalker.getYaw()).isCloseTo(270.0f, offset(0.001f));
+
     // Verify NpcRecord.yawDegrees() maps LSB pos_rot byte (0=E, 64=S, 128=W, 192=N) to compass yawDegrees
     assertThat(sampleNpc((short) 0).yawDegrees()).isCloseTo(90.0f, offset(0.001f));
     assertThat(sampleNpc((short) 64).yawDegrees()).isCloseTo(180.0f, offset(0.001f));

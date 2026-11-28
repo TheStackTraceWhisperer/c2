@@ -12,7 +12,6 @@ import io.netty.channel.Channel;
 import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.SimpleChannelInboundHandler;
-import io.netty.incubator.codec.quic.QuicStreamChannel;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -95,7 +94,7 @@ public class GatewayBackendRelayHandler extends SimpleChannelInboundHandler<Back
     if (session == null) {
       return true;
     }
-    for (QuicStreamChannel stream : session.getBackendStreams().values()) {
+    for (Channel stream : session.getBackendStreams().values()) {
       if (stream.isActive() && !stream.isWritable()) {
         return false;
       }

@@ -2,6 +2,7 @@ package com.ffxi.viewer;
 
 import com.example.asset.config.FfxiPathConfig;
 import com.example.client.desktop.capture.ScreenshotCapture;
+import com.example.client.desktop.input.MovementInputHandler;
 import com.example.client.desktop.scene.CameraMode;
 import com.example.client.desktop.scene.SceneActor;
 import com.example.client.desktop.scene.SceneCamera;
@@ -15,10 +16,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.awt.image.BufferedImage;
-import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -66,12 +68,13 @@ public class ThirdPersonCameraSnapshotSuiteTest {
 
         worldScene.loadZone(FFXI_ROOT, 230);
         assertNotNull(worldScene.getLoadedZone(), "Zone 230 must load in WorldScene");
-        if (worldScene.getLoadedZone().collisionSystem() != null) {
-            float floorY = worldScene.getLoadedZone().collisionSystem().findFloorY(ANCHOR_X, ANCHOR_Z, -20.0f);
-            if (Float.isFinite(floorY)) {
-                anchorY = floorY;
-            }
-        }
+        var moveResult = new MovementInputHandler().compute(
+                true, false, false, false, false,
+                worldScene.getCamera(), ANCHOR_X, 0.0f, ANCHOR_Z,
+                0.0f, 0.0f, 0.05f, 100L,
+                worldScene.getLoadedZone().collisionSystem()
+        );
+        anchorY = moveResult.simY();
 
         localActor = new SceneActor(1L, "Adventurer", SceneActor.ActorType.PLAYER);
         localActor.setVisualModel(worldScene.createCharacterInstance(FFXI_ROOT, RaceGenderConfig.HumeM));
@@ -103,7 +106,7 @@ public class ThirdPersonCameraSnapshotSuiteTest {
         float camDist = 6.0f;
 
         SceneCamera cam = new SceneCamera();
-        cam.setMode(CameraMode.FREE_ORBIT);
+        cam.setMode(CameraMode.THIRD_PERSON);
         cam.setTarget(charX, charY, charZ);
         cam.setTargetOffsetY(0.90f);
         cam.setYaw(camYaw);
@@ -114,15 +117,12 @@ public class ThirdPersonCameraSnapshotSuiteTest {
         assertTrue(cam.getEyeZ() < charZ, "Camera eye must be South of player (-Z, behind player's back)");
         assertTrue(cam.getEyeY() < charY - 0.90f, "Camera eye must be elevated above player (-Y)");
 
-        File snapshot = renderAndSaveSnapshot(
+        renderAndSaveSnapshot(
                 charX, charY, charZ, charYaw,
                 camYaw, camPitch, camDist,
                 "XIM Third-Person Default State | Behind Player Facing Away",
-                "Default FFXI Chase Camera: Player Facing North (+Z) | Camera Positioned Behind (-Z)",
                 "camera_default_behind_facing_away.png"
         );
-
-        assertTrue(snapshot.exists() && snapshot.length() > 10000, "Default state snapshot must exist and be non-empty");
     }
 
     @Test
@@ -147,10 +147,11 @@ public class ThirdPersonCameraSnapshotSuiteTest {
         float charYaw = 0.0f;
         float camPitch = 22.0f;
         float camDist = 5.5f;
+        Map<Float, BufferedImage> shots = new HashMap<>();
 
         for (OrbitAngle orbit : orbitAngles) {
             SceneCamera cam = new SceneCamera();
-            cam.setMode(CameraMode.FREE_ORBIT);
+            cam.setMode(CameraMode.THIRD_PERSON);
             cam.setTarget(0.0f, 0.0f, 0.0f);
             cam.setTargetOffsetY(1.0f);
             cam.setYaw(orbit.yawDeg);
@@ -160,14 +161,13 @@ public class ThirdPersonCameraSnapshotSuiteTest {
             float expectedRadius = camDist * (float) Math.cos(Math.toRadians(camPitch));
             assertEquals(expectedRadius, Math.hypot(cam.getEyeX(), cam.getEyeZ()), 0.01f);
 
-            File snapshot = renderAndSaveSnapshot(
+            shots.put(orbit.yawDeg, renderAndSaveSnapshot(
                     0.0f, 0.0f, 0.0f, charYaw,
                     orbit.yawDeg, camPitch, camDist,
-                    orbit.title, orbit.description, orbit.filename
-            );
-
-            assertTrue(snapshot.exists() && snapshot.length() > 10000);
+                    orbit.title, orbit.filename
+            ));
         }
+        SnapshotAssertions.assertImagesDiffer(shots.get(0.0f), shots.get(180.0f), "orbit 0 vs 180 deg");
     }
 
     @Test
@@ -189,10 +189,11 @@ public class ThirdPersonCameraSnapshotSuiteTest {
         float charYaw = 0.0f;
         float camYaw = 35.0f;
         float camDist = 6.0f;
+        Map<Float, BufferedImage> shots = new HashMap<>();
 
         for (PitchAngle pa : pitchAngles) {
             SceneCamera cam = new SceneCamera();
-            cam.setMode(CameraMode.FREE_ORBIT);
+            cam.setMode(CameraMode.THIRD_PERSON);
             cam.setTarget(0.0f, 0.0f, 0.0f);
             cam.setTargetOffsetY(1.0f);
             cam.setYaw(camYaw);
@@ -202,14 +203,13 @@ public class ThirdPersonCameraSnapshotSuiteTest {
             float expectedEyeY = -1.0f - camDist * (float) Math.sin(Math.toRadians(pa.pitchDeg));
             assertEquals(expectedEyeY, cam.getEyeY(), 0.01f);
 
-            File snapshot = renderAndSaveSnapshot(
+            shots.put(pa.pitchDeg, renderAndSaveSnapshot(
                     0.0f, 0.0f, 0.0f, charYaw,
                     camYaw, pa.pitchDeg, camDist,
-                    pa.title, pa.description, pa.filename
-            );
-
-            assertTrue(snapshot.exists() && snapshot.length() > 10000);
+                    pa.title, pa.filename
+            ));
         }
+        SnapshotAssertions.assertImagesDiffer(shots.get(-15.0f), shots.get(75.0f), "pitch -15 vs 75 deg");
     }
 
     @Test
@@ -229,16 +229,16 @@ public class ThirdPersonCameraSnapshotSuiteTest {
         float charYaw = 0.0f;
         float camYaw = 25.0f;
         float camPitch = 20.0f;
+        Map<Float, BufferedImage> shots = new HashMap<>();
 
         for (ZoomDistance zd : zooms) {
-            File snapshot = renderAndSaveSnapshot(
+            shots.put(zd.dist, renderAndSaveSnapshot(
                     0.0f, 0.0f, 0.0f, charYaw,
                     camYaw, camPitch, zd.dist,
-                    zd.title, zd.description, zd.filename
-            );
-
-            assertTrue(snapshot.exists() && snapshot.length() > 10000);
+                    zd.title, zd.filename
+            ));
         }
+        SnapshotAssertions.assertImagesDiffer(shots.get(2.5f), shots.get(13.0f), "zoom 2.5m vs 13.0m");
     }
 
     @Test
@@ -258,16 +258,16 @@ public class ThirdPersonCameraSnapshotSuiteTest {
 
         float camPitch = 22.0f;
         float camDist = 6.0f;
+        Map<Float, BufferedImage> shots = new HashMap<>();
 
         for (CardinalChase cc : cardinals) {
-            File snapshot = renderAndSaveSnapshot(
+            shots.put(cc.facingDeg, renderAndSaveSnapshot(
                     0.0f, 0.0f, 0.0f, cc.facingDeg,
                     cc.facingDeg, camPitch, camDist,
-                    cc.title, cc.description, cc.filename
-            );
-
-            assertTrue(snapshot.exists() && snapshot.length() > 10000);
+                    cc.title, cc.filename
+            ));
         }
+        SnapshotAssertions.assertImagesDiffer(shots.get(0.0f), shots.get(180.0f), "chase north vs south");
     }
 
     @Test
@@ -290,22 +290,22 @@ public class ThirdPersonCameraSnapshotSuiteTest {
         float camYaw = 0.0f;
         float camPitch = 20.0f;
         float camDist = 5.5f;
+        Map<Float, BufferedImage> shots = new HashMap<>();
 
         for (TurnAngle ta : turnAngles) {
-            File snapshot = renderAndSaveSnapshot(
+            shots.put(ta.charYawDeg, renderAndSaveSnapshot(
                     0.0f, 0.0f, 0.0f, ta.charYawDeg,
                     camYaw, camPitch, camDist,
-                    ta.title, ta.description, ta.filename
-            );
-
-            assertTrue(snapshot.exists() && snapshot.length() > 10000);
+                    ta.title, ta.filename
+            ));
         }
+        SnapshotAssertions.assertImagesDiffer(shots.get(0.0f), shots.get(180.0f), "turn 0 vs 180 deg");
     }
 
-    private static File renderAndSaveSnapshot(
+    private static BufferedImage renderAndSaveSnapshot(
             float charX, float charY, float charZ, float charYaw,
             float camYaw, float camPitch, float camDist,
-            String title, String subtitle, String filename
+            String title, String filename
     ) throws Exception {
         float wx = ANCHOR_X + charX;
         float wy = anchorY + charY;
@@ -314,7 +314,7 @@ public class ThirdPersonCameraSnapshotSuiteTest {
         localActor.setRotation(charYaw);
 
         SceneCamera camera = worldScene.getCamera();
-        camera.setMode(CameraMode.FREE_ORBIT);
+        camera.setMode(CameraMode.THIRD_PERSON);
         camera.setFov(42.0f);
         camera.setNearPlane(0.1f);
         camera.setFarPlane(2000.0f);
@@ -327,9 +327,12 @@ public class ThirdPersonCameraSnapshotSuiteTest {
         worldScene.update(0.0f, VanadielTime.ofHour(12.0f));
 
         BufferedImage image = worldScene.captureFrame(WIDTH, HEIGHT);
+        SnapshotAssertions.assertNoGlErrors(filename);
+        SnapshotAssertions.assertNonUniformImage(image, filename);
         Path outPath = ScreenshotCapture.saveBufferedImage(image, filename);
+        SnapshotAssertions.assertValidSnapshotFile(outPath, 10_000);
         System.out.printf("[CAMERA-SUITE] Rendered GL4.6 '%s' -> %s (%,d bytes)%n",
                 title, outPath.getFileName(), Files.size(outPath));
-        return outPath.toFile();
+        return image;
     }
 }

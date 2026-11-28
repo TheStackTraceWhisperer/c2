@@ -19,7 +19,9 @@ import org.junit.jupiter.api.Test;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -133,6 +135,7 @@ public class CharacterAnimationSnapshotSuiteTest {
                 new AnimCapture("galka_run", "Galka - Heavy Sprint Run", RaceGenderConfig.Galka, "run0", "run1", 0.25, -25.0f)
         );
 
+        Map<String, BufferedImage> rendered = new HashMap<>();
         for (AnimCapture cap : captures) {
             System.out.printf("[ANIM-SUITE] Capturing GL4.6 '%s' for %s...%n", cap.label, cap.race.name());
             AuthenticCharacterInstance instance = worldScene.createCharacterInstance(FFXI_ROOT, cap.race);
@@ -170,16 +173,26 @@ public class CharacterAnimationSnapshotSuiteTest {
 
             worldScene.update(0.0f, VanadielTime.ofHour(12.0f));
             BufferedImage snapshot = worldScene.captureFrame(WIDTH, HEIGHT);
+            SnapshotAssertions.assertNoGlErrors(cap.id);
+            SnapshotAssertions.assertNonUniformImage(snapshot, cap.id);
             Path outPath = ScreenshotCapture.saveBufferedImage(snapshot, "character_anim_" + cap.id);
 
-            assertTrue(Files.isRegularFile(outPath) && Files.size(outPath) > 0, "Snapshot must be saved");
+            SnapshotAssertions.assertValidSnapshotFile(outPath, 10_000);
+            rendered.put(cap.id, snapshot);
             System.out.printf("[ANIM-SUITE] Successfully saved %s (%,d bytes)%n",
                     outPath.getFileName(), Files.size(outPath));
         }
+
+        SnapshotAssertions.assertImagesDiffer(
+                rendered.get("humem_idle"),
+                rendered.get("humem_run"),
+                "humem_idle vs humem_run"
+        );
     }
 
     private static CharacterAnimator createAnimator(LoadedCharacter character, String slot0Name, String slot1Name) {
         SkeletonAnimationResource s0 = findAnim(character.slot0Animations(), slot0Name);
+        assertNotNull(s0, "Slot0 animation not found: " + slot0Name);
         SkeletonAnimationResource s1 = slot1Name != null ? findAnim(character.slot1Animations(), slot1Name) : null;
         if (s1 == null && slot1Name != null) {
             s1 = findAnim(character.slot0Animations(), slot1Name);

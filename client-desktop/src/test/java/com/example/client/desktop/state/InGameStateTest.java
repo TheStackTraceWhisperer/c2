@@ -52,9 +52,16 @@ class InGameStateTest {
     }
 
     @Test
-    @DisplayName("InGameState processes ZoneTransferNotification updating zone and avatar spawn coordinates")
+    @DisplayName("InGameState processes ZoneTransferNotification updating zone, spawn coordinates, camera, and clearing remote actors")
     void testHandleZoneTransferNotification() {
-        InGameState state = createTestState(0L);
+        ClientState clientState = new ClientState();
+        clientState.addOrUpdateRemoteEntity(new com.example.zone.dto.EntitySpawnRecord(
+                999L, "OldEntity", (short) 1, (short) 0, 10, 1f, 0f, 1f, 0f, 0f, 0f, 0f, 0f,
+                com.example.zone.dto.ActorAppearance.forPlayer(1, 1, 0)
+        ));
+        MovementInputHandler movementHandler = new MovementInputHandler();
+        SceneCamera camera = new SceneCamera();
+        InGameState state = createTestState(0L, clientState, movementHandler, camera, Mockito.mock(DesktopKeepAliveService.class), Mockito.mock(DesktopNetworkAdapter.class));
         state.init(100L, 200L, "Aldo", 230, 5000L);
         state.onEnter();
 
@@ -65,17 +72,40 @@ class InGameStateTest {
         state.onHandlePacket(transfer);
 
         assertEquals(100, state.getCurrentZoneId());
+        assertEquals(15.5f, clientState.getX(), 1e-4f);
+        assertEquals(2.0f, clientState.getY(), 1e-4f);
+        assertEquals(-42.0f, clientState.getZ(), 1e-4f);
+        assertEquals(15.5f, movementHandler.getSimX(), 1e-4f);
+        assertEquals(2.0f, movementHandler.getSimY(), 1e-4f);
+        assertEquals(-42.0f, movementHandler.getSimZ(), 1e-4f);
+        assertEquals(15.5f, camera.getTargetX(), 1e-4f);
+        assertEquals(2.0f, camera.getTargetY(), 1e-4f);
+        assertEquals(-42.0f, camera.getTargetZ(), 1e-4f);
+        assertTrue(clientState.getRemoteEntities().isEmpty());
     }
 
     @Test
-    @DisplayName("InGameState safely updates headlessly without OpenGL exceptions when handle is 0")
+    @DisplayName("InGameState manages lifecycle side effects headlessly when handle is 0")
     void testHeadlessUpdateDoesNotThrow() {
-        InGameState state = createTestState(0L);
+        ClientState clientState = new ClientState();
+        clientState.setCurrentZoneId(230);
+        clientState.addOrUpdateRemoteEntity(new com.example.zone.dto.EntitySpawnRecord(
+                999L, "Npc", (short) 1, (short) 0, 1, 1f, 0f, 1f, 0f, 0f, 0f, 0f, 0f,
+                com.example.zone.dto.ActorAppearance.forPlayer(1, 1, 0)
+        ));
+        DesktopKeepAliveService keepAlive = Mockito.mock(DesktopKeepAliveService.class);
+        DesktopNetworkAdapter networkAdapter = Mockito.mock(DesktopNetworkAdapter.class);
+        InGameState state = createTestState(0L, clientState, new MovementInputHandler(), new SceneCamera(), keepAlive, networkAdapter);
         state.init(100L, 200L, "Aldo", 230, 5000L);
 
-        assertDoesNotThrow(state::onEnter);
-        assertDoesNotThrow(() -> state.onUpdate(0.016f));
-        assertDoesNotThrow(state::onExit);
+        state.onEnter();
+        Mockito.verify(keepAlive).start("200", 5000L);
+        Mockito.verify(networkAdapter).sendMovement(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, com.example.common.protocol.MovementFlags.IDLE, 0L);
+
+        state.onUpdate(0.016f);
+        state.onExit();
+        Mockito.verify(keepAlive).stop();
+        assertTrue(clientState.getRemoteEntities().isEmpty());
     }
 
     @Test
@@ -156,8 +186,8 @@ class InGameStateTest {
         state.init(100L, 200L, "Aldo", 230, 5000L);
         state.onEnter();
 
-        setPanelCaptureIntent(debugLog, "screenshotRequested");
-        setPanelCaptureIntent(debugLog, "renderDocCaptureRequested");
+        debugLog.requestScreenshot();
+        debugLog.requestRenderDocCapture();
         assertTrue(debugLog.isScreenshotRequested());
         assertTrue(debugLog.isRenderDocCaptureRequested());
 
@@ -172,30 +202,34 @@ class InGameStateTest {
         state.onExit();
     }
 
-    private static void setPanelCaptureIntent(DebugLogPanel panel, String fieldName) {
-        try {
-            var field = DebugLogPanel.class.getDeclaredField(fieldName);
-            field.setAccessible(true);
-            field.setBoolean(panel, true);
-        } catch (ReflectiveOperationException e) {
-            throw new AssertionError(e);
-        }
+    private InGameState createTestState(long windowHandle) {
+        return createTestState(
+                windowHandle,
+                new ClientState(),
+                new MovementInputHandler(),
+                new SceneCamera(),
+                Mockito.mock(DesktopKeepAliveService.class),
+                Mockito.mock(DesktopNetworkAdapter.class)
+        );
     }
 
     @SuppressWarnings("unchecked")
-    private InGameState createTestState(long windowHandle) {
+    private InGameState createTestState(
+            long windowHandle,
+            ClientState clientState,
+            MovementInputHandler movementHandler,
+            SceneCamera camera,
+            DesktopKeepAliveService keepAlive,
+            DesktopNetworkAdapter networkAdapter
+    ) {
         InGamePanel panel = Mockito.mock(InGamePanel.class);
+        Mockito.when(panel.getWarpRequestedZoneId()).thenReturn(-1);
         WorldRadarPanel radarPanel = Mockito.mock(WorldRadarPanel.class);
         Mockito.when(radarPanel.getConfig()).thenReturn(new com.example.client.desktop.ui.radar.RadarViewportConfig());
         DebugLogPanel debugLog = Mockito.mock(DebugLogPanel.class);
-        DesktopKeepAliveService keepAlive = Mockito.mock(DesktopKeepAliveService.class);
-        ClientState clientState = new ClientState();
-        DesktopNetworkAdapter networkAdapter = Mockito.mock(DesktopNetworkAdapter.class);
         ApplicationStateService stateService = Mockito.mock(ApplicationStateService.class);
         WindowService windowService = Mockito.mock(WindowService.class);
         Mockito.when(windowService.getHandle()).thenReturn(windowHandle);
-        MovementInputHandler movementHandler = new MovementInputHandler();
-        Camera camera = new SceneCamera();
         BeanProvider<UnauthenticatedState> unauthProvider = Mockito.mock(BeanProvider.class);
         BeanProvider<AuthenticatedState> authProvider = Mockito.mock(BeanProvider.class);
         BeanProvider<CharacterSelectedState> selectedProvider = Mockito.mock(BeanProvider.class);

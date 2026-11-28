@@ -13,25 +13,16 @@ public class DatabaseAvailableCondition implements ExecutionCondition {
     @Override
     public ConditionEvaluationResult evaluateExecutionCondition(ExtensionContext context) {
         String dbUrl = System.getProperty("datasources.default.url", "jdbc:postgresql://localhost:5432/mmo_platform");
-        String host = "localhost";
-        int port = 5432;
+        String host;
+        int port;
 
         try {
-            if (dbUrl.startsWith("jdbc:postgresql://")) {
-                String clean = dbUrl.substring("jdbc:postgresql://".length());
-                int slash = clean.indexOf('/');
-                if (slash > 0) {
-                    clean = clean.substring(0, slash);
-                }
-                int colon = clean.indexOf(':');
-                if (colon > 0) {
-                    host = clean.substring(0, colon);
-                    port = Integer.parseInt(clean.substring(colon + 1));
-                } else {
-                    host = clean;
-                }
-            }
-        } catch (Exception ignored) {
+            String stripped = dbUrl.startsWith("jdbc:") ? dbUrl.substring("jdbc:".length()) : dbUrl;
+            URI uri = URI.create(stripped);
+            host = (uri.getHost() != null && !uri.getHost().isBlank()) ? uri.getHost() : "localhost";
+            port = (uri.getPort() > 0) ? uri.getPort() : 5432;
+        } catch (IllegalArgumentException e) {
+            return ConditionEvaluationResult.disabled("Skipping integration test: invalid JDBC URL '" + dbUrl + "': " + e.getMessage());
         }
 
         try (Socket socket = new Socket()) {

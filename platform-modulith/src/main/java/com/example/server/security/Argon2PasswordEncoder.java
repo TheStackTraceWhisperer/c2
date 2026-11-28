@@ -26,18 +26,22 @@ public class Argon2PasswordEncoder {
   private final SecureRandom secureRandom = new SecureRandom();
 
   public String encode(String rawPassword) {
+    return encode(rawPassword, MEMORY_KB, ITERATIONS, PARALLELISM);
+  }
+
+  String encode(String rawPassword, int memoryKb, int iterations, int parallelism) {
     if (rawPassword == null) {
       throw new IllegalArgumentException("rawPassword must not be null");
     }
     byte[] salt = new byte[SALT_LENGTH];
     secureRandom.nextBytes(salt);
 
-    byte[] hash = generateHash(rawPassword, salt, MEMORY_KB, ITERATIONS, PARALLELISM, HASH_LENGTH);
+    byte[] hash = generateHash(rawPassword, salt, memoryKb, iterations, parallelism, HASH_LENGTH);
 
     return String.format("$argon2id$v=19$m=%d,t=%d,p=%d$%s$%s",
-      MEMORY_KB,
-      ITERATIONS,
-      PARALLELISM,
+      memoryKb,
+      iterations,
+      parallelism,
       Base64.getEncoder().withoutPadding().encodeToString(salt),
       Base64.getEncoder().withoutPadding().encodeToString(hash)
     );

@@ -7,12 +7,17 @@ import com.example.client.desktop.capture.ScreenshotCapture;
 import com.example.client.desktop.engine.services.imgui.ImGuiService;
 import com.example.client.desktop.scene.WorldScene;
 import com.example.client.desktop.ui.map.InGameMapPanel;
+import com.example.client.state.ClientState;
+import com.example.common.protocol.JobId;
+import com.example.common.protocol.RaceId;
+import com.example.zone.dto.ActorAppearance;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.opengl.GL11;
 
+import javax.imageio.ImageIO;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -111,13 +116,23 @@ public class ZoneIngameMapSnapshotSuiteTest {
                     ? ZoneInteractionParser.parseInteractions(zoneBytes)
                     : List.of();
 
+            List<ClientState.RemoteEntityState> sampleMarkers = List.of(
+                    new ClientState.RemoteEntityState(
+                            2001L, "Glenne", JobId.NPC, JobId.NONE, 75,
+                            25.0f, 0.0f, -10.0f,
+                            0.0f, 0.0f, 0.0f,
+                            90.0f, 0.0f, 0,
+                            ActorAppearance.forPlayer(RaceId.ELVAAN_FEMALE, 1, 1)
+                    )
+            );
+
             imGuiService.beginFrame(WIDTH, HEIGHT);
             mapPanel.render(
                     scenario.zoneId(),
                     scenario.subZoneId(),
-                    0.0f, 0.0f, 0.0f, 0.0f,
+                    12.0f, 0.0f, -18.0f, 45.0f,
                     interactions,
-                    List.of()
+                    sampleMarkers
             );
 
             assertTrue(mapPanel.hasLoadedTexture(scenario.zoneId(), scenario.subZoneId()),
@@ -130,8 +145,9 @@ public class ZoneIngameMapSnapshotSuiteTest {
                 imGuiService.postUpdate();
             });
 
-            assertTrue(Files.isRegularFile(outPath) && Files.size(outPath) > 10_000,
-                    "Map snapshot must be saved: " + outPath.getFileName());
+            SnapshotAssertions.assertNoGlErrors(scenario.snapshotId());
+            SnapshotAssertions.assertValidSnapshotFile(outPath, 10_000);
+            SnapshotAssertions.assertNonUniformImage(ImageIO.read(outPath.toFile()), scenario.snapshotId());
             System.out.printf("[MAP-SUITE] Rendered production InGameMapPanel zone %d (sub=%d, %d RID markers) -> %s (%,d bytes)%n",
                     scenario.zoneId(), scenario.subZoneId(), interactions.size(), outPath.getFileName(), Files.size(outPath));
         }

@@ -43,9 +43,9 @@ public class DebugLogPanel {
         ImGui.sameLine();
         if (ImGui.button("Clear")) lines.clear();
         ImGui.sameLine();
-        if (ImGui.button("Screenshot [F11]")) screenshotRequested = true;
+        if (ImGui.button("Screenshot [F11]")) requestScreenshot();
         ImGui.sameLine();
-        if (ImGui.button("RenderDoc [F12]")) renderDocCaptureRequested = true;
+        if (ImGui.button("RenderDoc [F12]")) requestRenderDocCapture();
         ImGui.separator();
         ImGui.beginChild("log-scroll");
         for (String line : lines) {
@@ -56,6 +56,14 @@ public class DebugLogPanel {
         }
         ImGui.endChild();
         ImGui.end();
+    }
+
+    public void requestScreenshot() {
+        screenshotRequested = true;
+    }
+
+    public void requestRenderDocCapture() {
+        renderDocCaptureRequested = true;
     }
 
     public void clearIntents() {

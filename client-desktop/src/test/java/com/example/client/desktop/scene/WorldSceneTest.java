@@ -21,88 +21,23 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 class WorldSceneTest {
 
     @Test
-    @DisplayName("SceneCamera computes authentic view and projection matrices in third-person mode (North=+Z, East=+X)")
-    void testSceneCameraThirdPerson() {
-        SceneCamera camera = new SceneCamera();
-        camera.setMode(CameraMode.THIRD_PERSON);
-        camera.setTarget(10.0f, 2.0f, -20.0f);
-        camera.setYaw(90.0f); // 90 deg = facing East (+X), so camera eye sits West (-X) of target
-        camera.setPitch(30.0f);
-        camera.setDistance(10.0f);
-
-        assertEquals(10.0f, camera.getTargetX());
-        assertEquals(2.0f, camera.getTargetY());
-        assertEquals(-20.0f, camera.getTargetZ());
-
-        Matrix4f proj = camera.getProjectionMatrix(16.0f / 9.0f);
-        Matrix4f view = camera.getViewMatrix();
-
-        assertNotNull(proj);
-        assertNotNull(view);
-        assertTrue(camera.getEyeX() < camera.getTargetX(),
-                "Eye should be behind target (West, eyeX < targetX) when yaw is 90 deg facing East (+X)");
-        assertEquals(1.0f, camera.getForwardX(), 1e-4f);
-        assertEquals(0.0f, camera.getForwardZ(), 1e-4f);
-    }
-
-    @Test
-    @DisplayName("WorldScene shares the injected SceneCamera instance and maintains native FFXI vector conventions")
+    @DisplayName("WorldScene shares injected SceneCamera and syncs target from localPlayerActor in THIRD_PERSON update()")
     void testWorldSceneSharedSceneCameraAndVectors() {
         SceneCamera sharedCamera = new SceneCamera();
+        sharedCamera.setMode(CameraMode.THIRD_PERSON);
         try (WorldScene scene = new WorldScene(sharedCamera)) {
             assertSame(sharedCamera, scene.getCamera());
 
-            float[] yaws = {0.0f, 45.0f, 90.0f, 135.0f, 180.0f, 225.0f, 270.0f, 315.0f};
-            float[] pitches = {-40.0f, 0.0f, 25.0f, 60.0f};
+            SceneActor player = new SceneActor(1L, "Aldo", SceneActor.ActorType.PLAYER);
+            player.setPosition(12.5f, -3.0f, 44.0f);
+            scene.setLocalPlayer(player);
 
-            for (float yaw : yaws) {
-                for (float pitch : pitches) {
-                    sharedCamera.setTarget(12.5f, -3.0f, 44.0f);
-                    sharedCamera.setTargetOffsetY(1.0f);
-                    sharedCamera.setDistance(14.0f);
-                    sharedCamera.setYaw(yaw);
-                    sharedCamera.setPitch(pitch);
+            scene.update(0.016f, com.example.common.time.VanadielTime.now());
 
-                    double yawRad = Math.toRadians(yaw);
-                    double pitchRad = Math.toRadians(pitch);
-                    float expectedFwdX = (float) Math.sin(yawRad);
-                    float expectedFwdZ = (float) Math.cos(yawRad);
-
-                    assertEquals(expectedFwdX, scene.getCamera().getForwardX(), 1e-4f);
-                    assertEquals(expectedFwdZ, scene.getCamera().getForwardZ(), 1e-4f);
-                    assertEquals(12.5f - 14.0f * (float) Math.cos(pitchRad) * expectedFwdX, scene.getCamera().getEyeX(), 1e-4f);
-                    assertEquals(-4.0f - 14.0f * (float) Math.sin(pitchRad), scene.getCamera().getEyeY(), 1e-4f);
-                    assertEquals(44.0f - 14.0f * (float) Math.cos(pitchRad) * expectedFwdZ, scene.getCamera().getEyeZ(), 1e-4f);
-                }
-            }
+            assertEquals(12.5f, scene.getCamera().getTargetX(), 1e-4f);
+            assertEquals(-3.0f, scene.getCamera().getTargetY(), 1e-4f);
+            assertEquals(44.0f, scene.getCamera().getTargetZ(), 1e-4f);
         }
-    }
-
-    @Test
-    @DisplayName("SceneCamera supports directed cutscene camera positioning and keyframe interpolation")
-    void testSceneCameraCutscene() {
-        SceneCamera camera = new SceneCamera();
-
-        Vector3f eyeA = new Vector3f(0f, -5f, -10f);
-        Vector3f targetA = new Vector3f(0f, -1f, 0f);
-        Vector3f up = new Vector3f(0f, -1f, 0f);
-        camera.setCutsceneCamera(eyeA, targetA, up, 45.0f);
-
-        assertEquals(CameraMode.CUTSCENE, camera.getMode());
-        assertEquals(45.0f, camera.getFov());
-        assertEquals(0f, camera.getEyeX());
-        assertEquals(-5f, camera.getEyeY());
-        assertEquals(-10f, camera.getEyeZ());
-
-        Vector3f eyeB = new Vector3f(10f, -8f, -20f);
-        Vector3f targetB = new Vector3f(2f, -1f, 2f);
-
-        camera.interpolateCutscene(eyeA, eyeB, targetA, targetB, 45.0f, 60.0f, 0.5f);
-
-        assertEquals(5.0f, camera.getEyeX(), 1e-4f);
-        assertEquals(-6.5f, camera.getEyeY(), 1e-4f);
-        assertEquals(-15.0f, camera.getEyeZ(), 1e-4f);
-        assertEquals(52.5f, camera.getFov(), 1e-4f);
     }
 
     @Test

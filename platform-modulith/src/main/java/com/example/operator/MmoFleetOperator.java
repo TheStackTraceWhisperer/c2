@@ -18,8 +18,8 @@ import io.micronaut.core.annotation.Nullable;
 import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.scheduling.annotation.Scheduled;
 import jakarta.annotation.PostConstruct;
+import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.HashMap;
@@ -30,7 +30,6 @@ import java.util.Map;
 @Singleton
 @Context
 @Requires(env = "operator")
-@RequiredArgsConstructor
 public class MmoFleetOperator {
 
   private static final String DEFAULT_NAMESPACE = "default";
@@ -40,16 +39,33 @@ public class MmoFleetOperator {
   private final KubernetesClient k8s;
   private final WorldJdbcRepository worldRepository;
   private final ZoneInstanceJdbcRepository zoneInstanceRepository;
-
-  @Value("${app.operator.namespace:default}")
-  private String namespace = DEFAULT_NAMESPACE;
-
+  private final String namespace;
   @Nullable
-  @Value("${app.operator.image}")
-  private String configuredImage;
+  private final String configuredImage;
+  private final String imagePullPolicy;
 
-  @Value("${app.operator.image-pull-policy:Never}")
-  private String imagePullPolicy = DEFAULT_IMAGE_PULL_POLICY;
+  public MmoFleetOperator(
+      KubernetesClient k8s,
+      WorldJdbcRepository worldRepository,
+      ZoneInstanceJdbcRepository zoneInstanceRepository) {
+    this(k8s, worldRepository, zoneInstanceRepository, DEFAULT_NAMESPACE, null, DEFAULT_IMAGE_PULL_POLICY);
+  }
+
+  @Inject
+  public MmoFleetOperator(
+      KubernetesClient k8s,
+      WorldJdbcRepository worldRepository,
+      ZoneInstanceJdbcRepository zoneInstanceRepository,
+      @Value("${app.operator.namespace:default}") String namespace,
+      @Nullable @Value("${app.operator.image}") String configuredImage,
+      @Value("${app.operator.image-pull-policy:Never}") String imagePullPolicy) {
+    this.k8s = k8s;
+    this.worldRepository = worldRepository;
+    this.zoneInstanceRepository = zoneInstanceRepository;
+    this.namespace = namespace;
+    this.configuredImage = configuredImage;
+    this.imagePullPolicy = imagePullPolicy;
+  }
 
   private String getNamespace() {
     return (namespace != null && !namespace.isBlank()) ? namespace : DEFAULT_NAMESPACE;
@@ -65,12 +81,6 @@ public class MmoFleetOperator {
     return (imagePullPolicy != null && !imagePullPolicy.isBlank())
       ? imagePullPolicy
       : DEFAULT_IMAGE_PULL_POLICY;
-  }
-
-  void overrideConfigForTest(String namespace, String configuredImage, String imagePullPolicy) {
-    this.namespace = namespace;
-    this.configuredImage = configuredImage;
-    this.imagePullPolicy = imagePullPolicy;
   }
 
   @PostConstruct

@@ -52,9 +52,19 @@ class VanadielTimeTest {
     @Test
     void testFormatting() {
         VanadielTime time = VanadielTime.ofUtcMillis(VanadielTime.EPOCH_UTC_MILLIS + (144000L * 1000L));
-        assertNotNull(time.formatClockSummary());
-        assertNotNull(time.formatDate());
-        assertNotNull(time.formatTime());
-        assertTrue(time.getHourFraction() >= 0.0f && time.getHourFraction() <= 24.0f);
+        assertEquals(886, time.getYear());
+        assertEquals(2, time.getMonth());
+        assertEquals(12, time.getDay());
+        assertEquals(16, time.getHour());
+        assertEquals(0, time.getMinute());
+        assertEquals(16.0f, time.getHourFraction(), 1e-4f);
+        assertTrue(time.isDaytime());
+        assertFalse(time.isNighttime());
+        assertEquals("Year 886, 2/12 (Earthsday)", time.formatDate());
+        assertEquals("16:00", time.formatTime());
+        assertEquals(
+                "[Earthsday] 16:00 | Moon: " + time.getMoonPhase().getDisplayName() + " (" + time.getMoonPercent() + "%) | Y886 2/12",
+                time.formatClockSummary()
+        );
     }
 }

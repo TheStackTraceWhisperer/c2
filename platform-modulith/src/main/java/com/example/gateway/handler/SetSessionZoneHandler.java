@@ -11,9 +11,9 @@ import com.example.server.protocol.EndpointTarget;
 import com.example.server.protocol.SessionDisconnectedEvent;
 import com.example.server.protocol.SetSessionZoneControlMessage;
 import io.netty.buffer.ByteBuf;
+import io.netty.channel.Channel;
 import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandlerContext;
-import io.netty.incubator.codec.quic.QuicStreamChannel;
 import jakarta.inject.Singleton;
 import lombok.extern.slf4j.Slf4j;
 
@@ -37,7 +37,7 @@ public class SetSessionZoneHandler implements PacketHandler<SetSessionZoneContro
       if (oldEndpoint != null) {
         BackendConnectionManager.EndpointKey oldKey =
           new BackendConnectionManager.EndpointKey(ServiceType.ZONE, oldEndpoint.host(), oldEndpoint.port());
-        QuicStreamChannel oldStream = session.getBackendStreams().remove(oldKey);
+        Channel oldStream = session.getBackendStreams().remove(oldKey);
         if (oldStream != null && oldStream.isActive()) {
           SessionDisconnectedEvent disconnectEvent =
             new SessionDisconnectedEvent(session.getSessionId(), System.currentTimeMillis(), true);

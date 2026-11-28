@@ -5,9 +5,13 @@ import com.example.client.state.ClientConnectionState;
 import com.example.common.protocol.JobId;
 import com.example.common.protocol.MessageType;
 import com.example.common.protocol.MovementFlags;
+import com.example.common.protocol.NationId;
+import com.example.common.protocol.RaceId;
+import com.example.lobby.NationStartingLocation;
 import com.example.lobby.dto.*;
 import com.example.login.dto.LoginRequest;
 import com.example.login.dto.LoginResponse;
+import com.example.server.entity.CharacterRecord;
 import com.example.support.BaseIntegrationTest;
 import com.example.world.dto.JoinWorldRequest;
 import com.example.zone.dto.PlayerMovementRequest;
@@ -75,10 +79,10 @@ public class PlayerJourneyIT extends BaseIntegrationTest {
       authToken,
       1, // World 1 (Asura)
       "MithraThief",
-      (short) 7, // Mithra
+      RaceId.MITHRA,
       (short) 1, // Female
       (short) 1, (short) 1, (short) 1,
-      (short) 2, // Federation of Windurst
+      NationId.WINDURST,
       JobId.THIEF
     ));
 
@@ -96,9 +100,9 @@ public class PlayerJourneyIT extends BaseIntegrationTest {
       .filter(c -> c.name().equals("MithraThief"))
       .findFirst().orElseThrow();
 
-    assertThat(created.nationId()).isEqualTo((short) 2);
+    assertThat(created.nationId()).isEqualTo(NationId.WINDURST);
     assertThat(created.mainJobId()).isEqualTo(JobId.THIEF);
-    assertThat(created.zoneId()).isEqualTo(238); // Windurst Waters
+    assertThat(created.zoneId()).isEqualTo(NationStartingLocation.WINDURST.zoneId);
   }
 
   @Test
@@ -124,13 +128,21 @@ public class PlayerJourneyIT extends BaseIntegrationTest {
     await().atMost(5, TimeUnit.SECONDS).until(() ->
       client.getState().getConnectionState() == ClientConnectionState.IN_ZONE
     );
-    assertThat(client.getState().getCurrentZoneId()).isEqualTo(230);
+    assertThat(client.getState().getCurrentZoneId()).isEqualTo(NationStartingLocation.SANDORIA.zoneId);
 
-    client.send(new PlayerMovementRequest(66.2f, -1.0f, -40.0f, 1.0f, 0.0f, 0.0f, 180.0f, 0.0f, MovementFlags.FORWARD, 1L));
+    CharacterRecord seeded = characterRepository.findById(1001L).orElseThrow();
+    client.send(new PlayerMovementRequest(
+      seeded.posX() + 0.2f, seeded.posY(), seeded.posZ(),
+      1.0f, 0.0f, 0.0f, seeded.rotYaw(), seeded.rotPitch(), MovementFlags.FORWARD, 1L
+    ));
 
     PlayerMovementResponse moveResp = movementFuture.get(5, TimeUnit.SECONDS);
     assertThat(moveResp).isNotNull();
-    assertThat(moveResp.x()).isCloseTo(66.25f, org.assertj.core.data.Offset.offset(0.01f));
+    assertThat(moveResp.characterId()).isEqualTo(1001L);
+    assertThat(moveResp.reconciled()).isFalse();
+    assertThat(moveResp.x()).isCloseTo(seeded.posX() + 0.25f, org.assertj.core.data.Offset.offset(0.01f));
+    assertThat(moveResp.y()).isEqualTo(seeded.posY());
+    assertThat(moveResp.z()).isEqualTo(seeded.posZ());
     assertThat(moveResp.serverTick()).isGreaterThan(0L);
   }
 }

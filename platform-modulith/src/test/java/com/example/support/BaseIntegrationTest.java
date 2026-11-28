@@ -6,13 +6,15 @@ import com.example.client.handler.*;
 import com.example.client.state.ClientState;
 import com.example.common.codec.ForySerializationProvider;
 import com.example.common.dto.PingMessage;
+import com.example.lobby.NationStartingLocation;
 import com.example.login.dto.LoginRequest;
 import com.example.login.dto.LoginResponse;
-import com.example.server.repository.AccountJdbcRepository;
+import com.example.server.entity.AccountRecord;
+import com.example.server.entity.CharacterRecord;
+import com.example.server.repository.AccountRepository;
 import com.example.server.repository.ActiveSessionJdbcRepository;
-import com.example.server.repository.CharacterJdbcRepository;
+import com.example.server.repository.CharacterRepository;
 import com.example.server.security.Argon2PasswordEncoder;
-import io.micronaut.context.annotation.Value;
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import io.micronaut.test.support.TestPropertyProvider;
 import jakarta.inject.Inject;
@@ -48,12 +50,6 @@ public abstract class BaseIntegrationTest implements TestPropertyProvider {
   /** Argon2id (64 MiB, t=3) login verification needs extra headroom on constrained 2-vCPU hosts. */
   protected static final long LOGIN_TIMEOUT_SECONDS = 15L;
 
-  @Value("${app.gateway.host:127.0.0.1}")
-  private String gatewayHost;
-
-  @Value("${app.gateway.port:8888}")
-  private int gatewayPort;
-
   @Override
   public Map<String, String> getProperties() {
     return Map.ofEntries(
@@ -72,16 +68,19 @@ public abstract class BaseIntegrationTest implements TestPropertyProvider {
   }
 
   @Inject
-  protected AccountJdbcRepository accountRepository;
+  protected AccountRepository accountRepository;
 
   @Inject
   protected ActiveSessionJdbcRepository activeSessionRepository;
 
   @Inject
-  protected CharacterJdbcRepository characterRepository;
+  protected CharacterRepository characterRepository;
 
   @Inject
   protected Argon2PasswordEncoder passwordEncoder;
+
+  @Inject
+  protected ClientConfiguration clientConfiguration;
 
   @Inject
   protected DataSource dataSource;
@@ -100,21 +99,14 @@ public abstract class BaseIntegrationTest implements TestPropertyProvider {
     }
     seedDatabase();
 
-    ClientConfiguration clientConfig = () -> new ClientConfiguration.GatewayEndpoint() {
-      @Override
-      public int getPort() {
-        return gatewayPort;
-      }
+    this.client = createIsolatedQuicClient();
+    client.connect().sync();
+  }
 
-      @Override
-      public String getHostname() {
-        return gatewayHost;
-      }
-    };
-
+  protected QuicClient createIsolatedQuicClient() {
     ClientState state = new ClientState();
-    this.client = new QuicClient(
-      clientConfig,
+    QuicClient qc = new QuicClient(
+      clientConfiguration,
       state,
       new LoginResponseHandler(state),
       new CharacterListResponseHandler(state),
@@ -128,8 +120,8 @@ public abstract class BaseIntegrationTest implements TestPropertyProvider {
       new ZoneStateDeltaHandler(state),
       new GatewayErrorResponseHandler(state)
     );
-
-    client.connect().sync();
+    qc.registerDefaultHandlers();
+    return qc;
   }
 
   protected void seedDatabase() {
@@ -144,55 +136,60 @@ public abstract class BaseIntegrationTest implements TestPropertyProvider {
     // Account 1: Admin
     if (accountRepository.findByUsername(TEST_USERNAME).isEmpty()) {
       String encodedHash = passwordEncoder.encode(TEST_PASSWORD);
-      accountRepository.insertWithId(
+      accountRepository.save(new AccountRecord(
         TEST_ACCOUNT_ID,
         TEST_USERNAME,
         TEST_USERNAME + "@ffxi.internal",
         encodedHash,
+        "ACTIVE",
         Instant.now(),
         Instant.now()
-      );
+      ));
     }
 
     // Account 2: Player2
     if (accountRepository.findByUsername(TEST_USERNAME_2).isEmpty()) {
       String encodedHash2 = passwordEncoder.encode(TEST_PASSWORD_2);
-      accountRepository.insertWithId(
+      accountRepository.save(new AccountRecord(
         TEST_ACCOUNT_ID_2,
         TEST_USERNAME_2,
         TEST_USERNAME_2 + "@ffxi.internal",
         encodedHash2,
+        "ACTIVE",
         Instant.now(),
         Instant.now()
-      );
+      ));
     }
 
+    NationStartingLocation sandoria = NationStartingLocation.SANDORIA;
+    NationStartingLocation bastok = NationStartingLocation.BASTOK;
+
     // Account 1 -> Character 1001: ElvaanKnight in S. San d'Oria (Zone 230)
-    characterRepository.insertWithId(
-      1001L, TEST_ACCOUNT_ID, 1, "ElvaanKnight",
-      (short) 3, (short) 0, (short) 1, (short) 1, (short) 1, (short) 0,
+    characterRepository.save(new CharacterRecord(
+      TEST_ACCOUNT_ID, 1001L, 1, "ElvaanKnight",
+      (short) 3, (short) 0, (short) 1, (short) 1, (short) 1, sandoria.nationId,
       (short) 1, (short) 45, (short) 0, (short) 0,
-      230, 66.0f, -1.0f, -40.0f, 180.0f, 0.0f,
-      230, 66.0f, -1.0f, -40.0f
-    );
+      sandoria.zoneId, sandoria.posX, sandoria.posY, sandoria.posZ, sandoria.rotYaw, sandoria.rotPitch,
+      sandoria.zoneId, sandoria.posX, sandoria.posY, sandoria.posZ, Instant.now()
+    ));
 
     // Account 2 -> Character 1002: TarutaruMage in S. San d'Oria (Zone 230)
-    characterRepository.insertWithId(
-      1002L, TEST_ACCOUNT_ID_2, 1, "TarutaruMage",
-      (short) 5, (short) 0, (short) 1, (short) 1, (short) 0, (short) 2,
+    characterRepository.save(new CharacterRecord(
+      TEST_ACCOUNT_ID_2, 1002L, 1, "TarutaruMage",
+      (short) 5, (short) 0, (short) 1, (short) 1, (short) 0, NationStartingLocation.WINDURST.nationId,
       (short) 4, (short) 50, (short) 3, (short) 25,
-      230, 68.0f, -1.0f, -40.0f, 0.0f, 0.0f,
-      230, 66.0f, -1.0f, -40.0f
-    );
+      sandoria.zoneId, sandoria.posX + 2.0f, sandoria.posY, sandoria.posZ, 0.0f, 0.0f,
+      sandoria.zoneId, sandoria.posX, sandoria.posY, sandoria.posZ, Instant.now()
+    ));
 
     // Account 1 -> Character 1003: HumeRanger in Bastok Mines (Zone 234, World 2)
-    characterRepository.insertWithId(
-      1003L, TEST_ACCOUNT_ID, 2, "HumeRanger",
-      (short) 1, (short) 0, (short) 1, (short) 1, (short) 1, (short) 1,
+    characterRepository.save(new CharacterRecord(
+      TEST_ACCOUNT_ID, 1003L, 2, "HumeRanger",
+      (short) 1, (short) 0, (short) 1, (short) 1, (short) 1, bastok.nationId,
       (short) 6, (short) 30, (short) 1, (short) 15,
-      234, 110.0f, 0.0f, -60.0f, 90.0f, 0.0f,
-      234, 110.0f, 0.0f, -60.0f
-    );
+      bastok.zoneId, bastok.posX, bastok.posY, bastok.posZ, bastok.rotYaw, bastok.rotPitch,
+      bastok.zoneId, bastok.posX, bastok.posY, bastok.posZ, Instant.now()
+    ));
   }
 
   @AfterEach

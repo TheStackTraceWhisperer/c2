@@ -88,18 +88,41 @@ class ServerForySyncTest {
       new ZoneStateDeltaMessage(2L, List.of(spawn), List.of(move), List.of(3L))
     );
 
+    java.util.Set<Class<?>> testedCommonClasses = new java.util.HashSet<>();
     for (Object dto : dtos) {
+      testedCommonClasses.add(dto.getClass());
       assertThat(backendFory.deserialize(clientFory.serialize(dto))).isEqualTo(dto);
       assertThat(clientFory.deserialize(backendFory.serialize(dto))).isEqualTo(dto);
     }
+    assertThat(testedCommonClasses)
+      .as("ServerForySyncTest must cover 100% of ForySerializationProvider registered classes")
+      .containsAll(ForySerializationProvider.registeredClasses().values());
 
-    SessionDisconnectedEvent internalEvent = new SessionDisconnectedEvent(1L, 2L, true);
-    assertThatThrownBy(() -> clientFory.serialize(internalEvent)).isInstanceOf(RuntimeException.class);
-
-    byte[] internalBytes = backendFory.serialize(internalEvent);
-    Object decoded = clientFory.deserialize(internalBytes);
-    assertThat(decoded)
-      .isNotInstanceOf(SessionDisconnectedEvent.class)
-      .isNotInstanceOf(PacketMessage.class);
+    List<Object> backendOnlyDtos = List.of(
+      new SetSessionAuthStateControlMessage(true, 10L),
+      new SetSessionCharacterControlMessage(1001L),
+      new SetSessionWorldControlMessage(1, "127.0.0.1", 9993),
+      new SetSessionZoneControlMessage(230, "127.0.0.1", 9995),
+      new SessionDisconnectedEvent(1L, 2L, true)
+    );
+    java.util.Set<Class<?>> testedBackendClasses = new java.util.HashSet<>();
+    for (Object ctrl : backendOnlyDtos) {
+      testedBackendClasses.add(ctrl.getClass());
+      assertThat(backendFory.deserialize(backendFory.serialize(ctrl))).isEqualTo(ctrl);
+      assertThatThrownBy(() -> clientFory.serialize(ctrl))
+        .as("Client Fory must reject backend-only class %s", ctrl.getClass().getSimpleName())
+        .isInstanceOf(RuntimeException.class);
+      byte[] wire = backendFory.serialize(ctrl);
+      try {
+        Object decoded = clientFory.deserialize(wire);
+        assertThat(decoded)
+          .as("Client Fory must never decode backend-only class %s", ctrl.getClass().getSimpleName())
+          .isNotInstanceOf(ctrl.getClass());
+      } catch (RuntimeException expected) {
+        // Rejected due to requireClassRegistration(true)
+      }
+    }
+    assertThat(testedBackendClasses)
+      .containsAll(BackendForySerializationProvider.registeredBackendOnlyClasses().values());
   }
 }

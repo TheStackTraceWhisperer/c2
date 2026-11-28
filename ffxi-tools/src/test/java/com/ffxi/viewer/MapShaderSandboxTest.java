@@ -2,8 +2,10 @@ package com.ffxi.viewer;
 
 import com.ffxi.viewer.environment.WeatherPreset;
 import com.ffxi.viewer.shader.NormalMapManager;
+import com.ffxi.viewer.shader.ShadowMapRenderer;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import org.joml.Vector4f;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -67,63 +69,51 @@ class MapShaderSandboxTest {
     }
 
     @Test
-    @DisplayName("Verify light space matrix calculation produces finite orthogonal projection")
+    @DisplayName("Verify ShadowMapRenderer.computeLightSpaceMatrix projects target and corners within NDC")
     void testLightSpaceMatrixComputation() {
-        Matrix4f lightView = new Matrix4f();
-        Matrix4f lightProj = new Matrix4f();
-        Matrix4f lightSpaceMatrix = new Matrix4f();
-
         Vector3f lightDir = new Vector3f(0.5f, -0.8f, 0.2f).normalize();
         Vector3f target = new Vector3f(100.0f, -15.0f, -50.0f);
         float boxSize = 1200.0f;
 
-        Vector3f eyePos = new Vector3f(target).add(new Vector3f(lightDir).mul(boxSize * 1.2f));
-        lightView.lookAt(eyePos, target, new Vector3f(0f, -1f, 0f));
-        lightProj.ortho(-boxSize, boxSize, -boxSize, boxSize, 10.0f, boxSize * 2.8f);
-        lightProj.mul(lightView, lightSpaceMatrix);
+        Matrix4f lightSpaceMatrix = ShadowMapRenderer.computeLightSpaceMatrix(
+                lightDir, target, boxSize, 10.0f, boxSize * 2.8f, new Matrix4f());
 
         float[] m = new float[16];
         lightSpaceMatrix.get(m);
         for (float val : m) {
             assertTrue(Float.isFinite(val), "Matrix elements must be finite numbers");
         }
+
+        Vector4f projectedTarget = new Vector4f(target, 1.0f).mul(lightSpaceMatrix);
+        assertEquals(0.0f, projectedTarget.x, 1e-4f);
+        assertEquals(0.0f, projectedTarget.y, 1e-4f);
+        assertTrue(projectedTarget.z >= -1.0f && projectedTarget.z <= 1.0f);
+
+        Vector4f edgeSample = new Vector4f(target.x + boxSize * 0.5f, target.y, target.z - boxSize * 0.5f, 1.0f)
+                .mul(lightSpaceMatrix);
+        assertTrue(Math.abs(edgeSample.x) <= 1.0f && Math.abs(edgeSample.y) <= 1.0f);
+
+        // Near-vertical fallback when |normLight.y| > 0.98f must remain non-degenerate
+        Matrix4f verticalMatrix = ShadowMapRenderer.computeLightSpaceMatrix(
+                new Vector3f(0.0f, -1.0f, 0.0f), target, boxSize, 10.0f, boxSize * 2.8f, new Matrix4f());
+        Vector4f verticalTarget = new Vector4f(target, 1.0f).mul(verticalMatrix);
+        assertTrue(Float.isFinite(verticalTarget.x) && Float.isFinite(verticalTarget.y) && Float.isFinite(verticalTarget.z));
+        assertEquals(0.0f, verticalTarget.x, 1e-4f);
+        assertEquals(0.0f, verticalTarget.y, 1e-4f);
     }
 
     @Test
-    @DisplayName("Verify procedural Sobel normal map math correctly calculates surface slopes")
+    @DisplayName("Verify NormalMapManager produces flat normals for uniform input and non-trivial slopes for gradients")
     void testSobelNormalMapMath() {
         int w = 4;
         int h = 4;
         byte[] flatRgba = new byte[w * h * 4];
-        // Flat grey texture
         for (int i = 0; i < w * h * 4; i += 4) {
-            flatRgba[i] = (byte) 128;     // R
-            flatRgba[i + 1] = (byte) 128; // G
-            flatRgba[i + 2] = (byte) 128; // B
-            flatRgba[i + 3] = (byte) 255; // A
+            flatRgba[i] = (byte) 128;
+            flatRgba[i + 1] = (byte) 128;
+            flatRgba[i + 2] = (byte) 128;
+            flatRgba[i + 3] = (byte) 255;
         }
-
-        // On a flat uniform texture, Sobel dX and dY should be 0, so normal is pointing directly up Z (0, 0, 1)
-        float lum = (0.299f * 128 + 0.587f * 128 + 0.114f * 128) / 255.0f;
-        float dX = 0.0f;
-        float dY = 0.0f;
-        float dZ = 1.0f / 1.0f;
-        float len = (float) Math.sqrt(dX * dX + dY * dY + dZ * dZ);
-        float nx = dX / len;
-        float ny = dY / len;
-        float nz = dZ / len;
-
-        assertEquals(0.0f, nx, 0.001f);
-        assertEquals(0.0f, ny, 0.001f);
-        assertEquals(1.0f, nz, 0.001f);
-
-        int rByte = Math.round((nx * 0.5f + 0.5f) * 255.0f);
-        int gByte = Math.round((ny * 0.5f + 0.5f) * 255.0f);
-        int bByte = Math.round((nz * 0.5f + 0.5f) * 255.0f);
-
-        assertEquals(128, rByte); // Flat normal map X = 128
-        assertEquals(128, gByte); // Flat normal map Y = 128
-        assertEquals(255, bByte); // Flat normal map Z = 255
 
         byte[] rgb = NormalMapManager.computeNormalMapRgbBytes(flatRgba, w, h, 1.0f);
         assertEquals(w * h * 3, rgb.length);
@@ -132,5 +122,26 @@ class MapShaderSandboxTest {
             assertEquals(128, rgb[i + 1] & 0xFF);
             assertEquals(255, rgb[i + 2] & 0xFF);
         }
+
+        // Sloped ramp (intensity increases left-to-right and top-to-bottom) must produce tilted X/Y normal components
+        byte[] slopedRgba = new byte[w * h * 4];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int v = Math.min(255, x * 64 + y * 32);
+                int idx = (y * w + x) * 4;
+                slopedRgba[idx] = (byte) v;
+                slopedRgba[idx + 1] = (byte) v;
+                slopedRgba[idx + 2] = (byte) v;
+                slopedRgba[idx + 3] = (byte) 255;
+            }
+        }
+        byte[] slopedNormals = NormalMapManager.computeNormalMapRgbBytes(slopedRgba, w, h, 2.0f);
+        int centerOffset = ((1 * w) + 1) * 3;
+        int nxByte = slopedNormals[centerOffset] & 0xFF;
+        int nyByte = slopedNormals[centerOffset + 1] & 0xFF;
+        int nzByte = slopedNormals[centerOffset + 2] & 0xFF;
+        assertNotEquals(128, nxByte, "Horizontal height gradient should produce non-neutral normal X");
+        assertNotEquals(128, nyByte, "Vertical height gradient should produce non-neutral normal Y");
+        assertTrue(nzByte > 128 && nzByte < 255, "Normal Z should tilt away from +1.0 on sloped surface");
     }
 }

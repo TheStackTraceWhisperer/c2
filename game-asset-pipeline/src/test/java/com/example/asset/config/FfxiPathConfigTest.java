@@ -7,6 +7,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -14,14 +15,49 @@ import static org.junit.jupiter.api.Assertions.*;
 class FfxiPathConfigTest {
 
     @Test
-    @DisplayName("FfxiPathConfig resolves default Linux Lutris/Wine path")
+    @DisplayName("FfxiPathConfig resolves default Linux Lutris/Wine path deterministically")
     void testDefaultLinuxInstallPath() {
-        Path installDir = FfxiPathConfig.resolveFfxiInstallDirectory();
+        Map<String, String> sysProps = Map.of("user.home", "/home/tester");
+        Map<String, String> env = Map.of("HOME", "/home/ignored", "FFXI_HOME", "", "FFXI_DIR", "");
+
+        Path installDir = FfxiPathConfig.resolveFfxiInstallDirectory(sysProps::get, env::get);
         assertNotNull(installDir);
 
-        String userHome = System.getProperty("user.home", System.getenv("HOME"));
-        Path expected = Path.of(userHome, "Games/final-fantasy-xi-online/drive_c/Program Files (x86)/PlayOnline/SquareEnix/FINAL FANTASY XI");
+        Path expected = Path.of("/home/tester", FfxiPathConfig.DEFAULT_LINUX_INSTALL_RELATIVE_PATH);
         assertEquals(expected.toAbsolutePath(), installDir.toAbsolutePath());
+    }
+
+    @Test
+    @DisplayName("FfxiPathConfig honors override precedence: ffxi.home > c2.ffxi.dir > FFXI_HOME > FFXI_DIR")
+    void testOverridePrecedence() {
+        assertEquals(
+                Path.of("/from-ffxi-home"),
+                FfxiPathConfig.resolveFfxiInstallDirectory(
+                        Map.of("ffxi.home", "/from-ffxi-home", "c2.ffxi.dir", "/from-c2-dir")::get,
+                        Map.of("FFXI_HOME", "/from-env-home", "FFXI_DIR", "/from-env-dir")::get
+                )
+        );
+        assertEquals(
+                Path.of("/from-c2-dir"),
+                FfxiPathConfig.resolveFfxiInstallDirectory(
+                        Map.of("c2.ffxi.dir", "/from-c2-dir")::get,
+                        Map.of("FFXI_HOME", "/from-env-home", "FFXI_DIR", "/from-env-dir")::get
+                )
+        );
+        assertEquals(
+                Path.of("/from-env-home"),
+                FfxiPathConfig.resolveFfxiInstallDirectory(
+                        k -> null,
+                        Map.of("FFXI_HOME", "/from-env-home", "FFXI_DIR", "/from-env-dir")::get
+                )
+        );
+        assertEquals(
+                Path.of("/from-env-dir"),
+                FfxiPathConfig.resolveFfxiInstallDirectory(
+                        k -> null,
+                        Map.of("FFXI_DIR", "/from-env-dir")::get
+                )
+        );
     }
 
     @Test

@@ -31,6 +31,7 @@ import java.util.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.fail;
 
 public class ForyRegistryTest {
 
@@ -83,6 +84,8 @@ public class ForyRegistryTest {
           assertThat(id).as("%s must be in World range [300, 399]", name).isBetween((short) 300, (short) 399);
         } else if (name.startsWith("PLAYER_MOVEMENT_") || name.startsWith("ENTITY_") || name.startsWith("ZONE_STATE_DELTA_")) {
           assertThat(id).as("%s must be in Zone range [400, 499]", name).isBetween((short) 400, (short) 499);
+        } else {
+          fail("Unrecognized MessageType domain prefix for %s (wireId=%d)", name, id);
         }
       }
     }
@@ -156,7 +159,9 @@ public class ForyRegistryTest {
       )
     );
 
+    Set<Class<?>> testedClasses = new HashSet<>();
     for (Object original : sampleMessages) {
+      testedClasses.add(original.getClass());
       byte[] bytes = fory.serialize(original);
       assertThat(bytes).as("Serialized bytes for %s should not be empty", original.getClass().getSimpleName()).isNotEmpty();
 
@@ -168,6 +173,10 @@ public class ForyRegistryTest {
         assertThat(packet.messageId()).as("PacketMessage %s messageId should be positive", original.getClass().getSimpleName()).isGreaterThan((short) 0);
       }
     }
+
+    assertThat(testedClasses)
+      .as("sampleMessages must exercise every class registered in ForySerializationProvider")
+      .containsAll(ForySerializationProvider.registeredClasses().values());
   }
 
   @Test

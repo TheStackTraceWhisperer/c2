@@ -80,6 +80,7 @@ public class CharacterSnapshotSuiteTest {
                 new RaceConfig(RaceGenderConfig.Galka, "galka")
         };
 
+        java.util.Map<String, BufferedImage> rendered = new java.util.HashMap<>();
         for (RaceConfig cfg : playableRaces) {
             System.out.println("[SNAPSHOT-TEST] Loading authentic character model: " + cfg.race.name());
             AuthenticCharacterInstance instance = worldScene.createCharacterInstance(FFXI_ROOT, cfg.race);
@@ -107,11 +108,20 @@ public class CharacterSnapshotSuiteTest {
 
             worldScene.update(0.0f, VanadielTime.ofHour(12.0f));
             BufferedImage snapshot = worldScene.captureFrame(WIDTH, HEIGHT);
+            SnapshotAssertions.assertNoGlErrors(cfg.snapshotKey);
+            SnapshotAssertions.assertNonUniformImage(snapshot, cfg.snapshotKey);
             Path outPath = ScreenshotCapture.saveBufferedImage(snapshot, "character_idle_" + cfg.snapshotKey);
 
-            assertTrue(Files.isRegularFile(outPath) && Files.size(outPath) > 0, "Snapshot file should be written");
+            SnapshotAssertions.assertValidSnapshotFile(outPath, 10_000);
+            rendered.put(cfg.snapshotKey, snapshot);
             System.out.printf("[SNAPSHOT-TEST] Saved GL4.6 %s to %s (%,d bytes)%n",
                     cfg.race.name(), outPath.getFileName(), Files.size(outPath));
         }
+
+        SnapshotAssertions.assertImagesDiffer(
+                rendered.get("humem"),
+                rendered.get("galka"),
+                "humem vs galka"
+        );
     }
 }

@@ -114,6 +114,33 @@ public final class ShadowMapRenderer implements AutoCloseable {
      * Calculates the directional light space matrix (orthographic projection * lookAt).
      */
     public Matrix4f computeLightSpaceMatrix(Vector3f lightDirection, Vector3f targetPos, float boxSize, float nearPlane, float farPlane) {
+        return computeLightSpaceMatrix(lightDirection, targetPos, boxSize, nearPlane, farPlane, lightView, lightProjection, lightSpaceMatrix);
+    }
+
+    /**
+     * Pure static light-space matrix calculation decoupled from OpenGL resource creation.
+     */
+    public static Matrix4f computeLightSpaceMatrix(
+            Vector3f lightDirection,
+            Vector3f targetPos,
+            float boxSize,
+            float nearPlane,
+            float farPlane,
+            Matrix4f dest
+    ) {
+        return computeLightSpaceMatrix(lightDirection, targetPos, boxSize, nearPlane, farPlane, new Matrix4f(), new Matrix4f(), dest);
+    }
+
+    private static Matrix4f computeLightSpaceMatrix(
+            Vector3f lightDirection,
+            Vector3f targetPos,
+            float boxSize,
+            float nearPlane,
+            float farPlane,
+            Matrix4f viewScratch,
+            Matrix4f projScratch,
+            Matrix4f dest
+    ) {
         Vector3f normLight = new Vector3f(lightDirection).normalize();
         Vector3f up = Math.abs(normLight.y) > 0.98f
                 ? new Vector3f(0f, 0f, 1f)
@@ -122,12 +149,12 @@ public final class ShadowMapRenderer implements AutoCloseable {
         float shadowDist = boxSize * 1.2f;
         Vector3f eyePos = new Vector3f(targetPos).add(new Vector3f(normLight).mul(shadowDist));
 
-        lightView.identity().lookAt(eyePos, targetPos, up);
-        lightProjection.identity().ortho(-boxSize, boxSize, -boxSize, boxSize, nearPlane, farPlane);
+        viewScratch.identity().lookAt(eyePos, targetPos, up);
+        projScratch.identity().ortho(-boxSize, boxSize, -boxSize, boxSize, nearPlane, farPlane);
 
-        lightSpaceMatrix.identity();
-        lightProjection.mul(lightView, lightSpaceMatrix);
-        return lightSpaceMatrix;
+        dest.identity();
+        projScratch.mul(viewScratch, dest);
+        return dest;
     }
 
     /**

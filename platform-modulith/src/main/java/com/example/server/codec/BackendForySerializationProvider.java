@@ -10,7 +10,25 @@ import org.apache.fory.Fory;
 import org.apache.fory.ThreadSafeFory;
 import org.apache.fory.config.CompatibleMode;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 public final class BackendForySerializationProvider {
+
+  private static final Map<Integer, Class<?>> BACKEND_ONLY_CLASSES;
+
+  static {
+    Map<Integer, Class<?>> map = new LinkedHashMap<>();
+    // Gateway Control Plane (1 - 49)
+    map.put(1, SetSessionAuthStateControlMessage.class);
+    map.put(2, SetSessionCharacterControlMessage.class);
+    map.put(3, SetSessionWorldControlMessage.class);
+    map.put(4, SetSessionZoneControlMessage.class);
+    // Backend-only events (50 - 99 range)
+    map.put(99, SessionDisconnectedEvent.class);
+    BACKEND_ONLY_CLASSES = Collections.unmodifiableMap(map);
+  }
 
   private static final ThreadSafeFory FORY = Fory.builder()
     .withXlang(true)
@@ -19,17 +37,14 @@ public final class BackendForySerializationProvider {
     .buildThreadSafeFory();
 
   static {
-    // Gateway Control Plane (1 - 49)
-    FORY.register(SetSessionAuthStateControlMessage.class, 1);
-    FORY.register(SetSessionCharacterControlMessage.class, 2);
-    FORY.register(SetSessionWorldControlMessage.class, 3);
-    FORY.register(SetSessionZoneControlMessage.class, 4);
+    BACKEND_ONLY_CLASSES.forEach((id, clazz) -> FORY.register(clazz, id));
 
     // Common DTOs and System Diagnostics (50 - 499)
     ForySerializationProvider.registerCommon(FORY);
+  }
 
-    // Backend-only events (50 - 99 range)
-    FORY.register(SessionDisconnectedEvent.class, 99);
+  public static Map<Integer, Class<?>> registeredBackendOnlyClasses() {
+    return BACKEND_ONLY_CLASSES;
   }
 
   public static ThreadSafeFory get() {

@@ -51,7 +51,7 @@ class ClientLifecycleAndCodecTest {
   void testQuicClientCloseAndFailedConnect() throws Exception {
     ClientConfiguration config = () -> new ClientConfiguration.GatewayEndpoint() {
       @Override public int getPort() { return 1; }
-      @Override public String getHostname() { return "127.0.0.1"; }
+      @Override public String getHostname() { return "nonexistent.invalid"; }
     };
 
     ClientState state = new ClientState();
@@ -74,12 +74,15 @@ class ClientLifecycleAndCodecTest {
     try {
       assertFalse(client.isConnected());
       var future = client.connect();
-      future.await(3, TimeUnit.SECONDS);
-      // Either failed fast or timed out; close must cleanly release and remain safe when called repeatedly
+      assertTrue(future.await(3, TimeUnit.SECONDS), "Connect attempt to unbound port should complete within timeout");
+      assertFalse(future.isSuccess(), "Connect to unbound port 1 should fail");
+
+      state.setConnectionState(ClientConnectionState.DISCONNECTED);
       client.close();
       client.close();
       assertFalse(client.isConnected());
       assertEquals(ClientConnectionState.DISCONNECTED, state.getConnectionState());
+      assertThrows(IllegalStateException.class, () -> client.send(new PingMessage(1L, "after-close")));
     } finally {
       client.close();
     }

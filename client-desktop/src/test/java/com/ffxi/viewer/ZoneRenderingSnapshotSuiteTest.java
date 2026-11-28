@@ -4,13 +4,9 @@ import com.example.asset.config.FfxiPathConfig;
 import com.example.client.desktop.capture.ScreenshotCapture;
 import com.example.client.desktop.scene.SceneCamera;
 import com.example.client.desktop.scene.WorldScene;
-import com.ffxi.model.ZoneMeshMath;
-import com.ffxi.model.ZoneMeshVertex;
 import com.ffxi.viewer.environment.WeatherPreset;
 import com.ffxi.viewer.model.LoadedZone;
-import org.joml.Matrix4f;
 import org.joml.Vector3f;
-import org.joml.Vector4f;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -19,7 +15,9 @@ import org.junit.jupiter.api.Test;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -335,6 +333,7 @@ public class ZoneRenderingSnapshotSuiteTest {
                 )
         );
 
+        Map<String, BufferedImage> captured = new HashMap<>();
         try {
             worldScene.setManualTimeOverride(true);
             worldScene.setWeatherPreset(WeatherPreset.FINE);
@@ -349,15 +348,22 @@ public class ZoneRenderingSnapshotSuiteTest {
                             anchor.fovDegrees()
                     );
                     worldScene.setManualTimeHour(stop.hour());
-                    renderSnapshotBatch(List.of(shot));
+                    List<BufferedImage> imgs = renderSnapshotBatch(List.of(shot));
+                    captured.put(shot.id(), imgs.getFirst());
                 }
             }
+            SnapshotAssertions.assertImagesDiffer(
+                    captured.get("diurnal_231_cathedral_moat_noon"),
+                    captured.get("diurnal_231_cathedral_moat_midnight"),
+                    "diurnal noon vs midnight"
+            );
         } finally {
             worldScene.setManualTimeHour(12.0f);
         }
     }
 
-    private static void renderSnapshotBatch(List<ZoneCamera> scenarios) throws Exception {
+    private static List<BufferedImage> renderSnapshotBatch(List<ZoneCamera> scenarios) throws Exception {
+        List<BufferedImage> images = new java.util.ArrayList<>();
         for (ZoneCamera cam : scenarios) {
             if (worldScene.getCurrentZoneId() != cam.zoneId()) {
                 worldScene.loadZone(FFXI_ROOT, cam.zoneId());
@@ -370,12 +376,16 @@ public class ZoneRenderingSnapshotSuiteTest {
                     cam.label(), zone.zoneName(), cam.zoneId(), zone.chunkInstances().size());
 
             BufferedImage snapshot = renderZoneSnapshot(zone, cam);
+            SnapshotAssertions.assertNoGlErrors(cam.id());
+            SnapshotAssertions.assertNonUniformImage(snapshot, cam.id());
             Path outPath = ScreenshotCapture.saveBufferedImage(snapshot, cam.id());
 
-            assertTrue(Files.isRegularFile(outPath) && Files.size(outPath) > 0, "Snapshot must be saved");
+            SnapshotAssertions.assertValidSnapshotFile(outPath, 10_000);
+            images.add(snapshot);
             System.out.printf("[ZONE-SUITE] Successfully saved %s (%,d bytes)%n",
                     outPath.getFileName(), Files.size(outPath));
         }
+        return images;
     }
 
     private static BufferedImage renderZoneSnapshot(LoadedZone zone, ZoneCamera cam) {
@@ -385,58 +395,6 @@ public class ZoneRenderingSnapshotSuiteTest {
             int width = 3840;
             int height = 2160;
             float orthoSize = cam.orthoSize();
-            float centerX = cam.eye().x();
-            float centerZ = cam.eye().z();
-            float altitude = cam.eye().y();
-
-            float halfW;
-            float halfH;
-            float far;
-
-            if (orthoSize <= 0.0f) {
-                float minX = Float.POSITIVE_INFINITY, maxX = Float.NEGATIVE_INFINITY;
-                float minY = Float.POSITIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY;
-                float minZ = Float.POSITIVE_INFINITY, maxZ = Float.NEGATIVE_INFINITY;
-
-                for (LoadedZone.ZoneChunkInstance inst : zone.chunkInstances()) {
-                    if (!ZoneMeshMath.hasValidVertices(inst.chunk())) continue;
-                    Matrix4f m = inst.modelMatrix();
-                    for (ZoneMeshVertex v : inst.chunk().vertices()) {
-                        Vector4f p = new Vector4f(
-                                ZoneMeshMath.sanitizeFinite(v.px()),
-                                ZoneMeshMath.sanitizeFinite(v.py()),
-                                ZoneMeshMath.sanitizeFinite(v.pz()),
-                                1.0f
-                        );
-                        m.transform(p);
-                        minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
-                        minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
-                        minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z);
-                    }
-                }
-
-                centerX = (minX + maxX) * 0.5f;
-                centerZ = (minZ + maxZ) * 0.5f;
-                float sizeX = maxX - minX;
-                float sizeZ = maxZ - minZ;
-
-                float margin = 1.06f;
-                float aspect = (float) width / (float) height;
-                float reqHalfW = (sizeX * 0.5f) * margin;
-                float reqHalfH = (sizeZ * 0.5f) * margin;
-
-                halfH = Math.max(reqHalfH, reqHalfW / aspect);
-                halfW = halfH * aspect;
-
-                altitude = minY - 200.0f;
-                far = Math.max(2000.0f, (maxY - minY) + 500.0f);
-                System.out.printf("[ZONE-ORTHO] %s (Zone %d) bounds: X=[%.1f, %.1f] (%.1fm), Z=[%.1f, %.1f] (%.1fm), Y=[%.1f, %.1f] -> View Extents: W=%.1fm x H=%.1fm%n",
-                        zone.zoneName(), zone.zoneId(), minX, maxX, sizeX, minZ, maxZ, sizeZ, minY, maxY, halfW * 2.0f, halfH * 2.0f);
-            } else {
-                halfW = orthoSize * 0.5f;
-                halfH = (orthoSize * height / (float) width) * 0.5f;
-                far = Math.max(1000.0f, Math.abs(altitude) + 1000.0f);
-            }
 
             worldScene.setShowSkyDome(false);
             worldScene.setEnableShadows(false);
@@ -445,15 +403,25 @@ public class ZoneRenderingSnapshotSuiteTest {
             worldScene.setEnableFog(false);
             worldScene.setClearColor(22.0f / 255.0f, 26.0f / 255.0f, 32.0f / 255.0f);
 
-            camera.setOrthographicCamera(
-                    new Vector3f(centerX, altitude, centerZ),
-                    new Vector3f(centerX, altitude + 100.0f, centerZ),
-                    cam.up(),
-                    halfW,
-                    halfH,
-                    1.0f,
-                    far
-            );
+            if (orthoSize <= 0.0f) {
+                camera.frameTopDownOrthographic(zone, (float) width / (float) height, 1.06f);
+            } else {
+                float centerX = cam.eye().x();
+                float centerZ = cam.eye().z();
+                float altitude = cam.eye().y();
+                float halfW = orthoSize * 0.5f;
+                float halfH = (orthoSize * height / (float) width) * 0.5f;
+                float far = Math.max(1000.0f, Math.abs(altitude) + 1000.0f);
+                camera.setOrthographicCamera(
+                        new Vector3f(centerX, altitude, centerZ),
+                        new Vector3f(centerX, altitude + 100.0f, centerZ),
+                        cam.up(),
+                        halfW,
+                        halfH,
+                        1.0f,
+                        far
+                );
+            }
             return worldScene.captureFrame(width, height);
         }
 

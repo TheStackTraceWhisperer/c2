@@ -147,11 +147,15 @@ class ZoneCollisionServiceTest {
             }
         }
         assertTrue(foundGround, "Expected valid floor raycast hit in West Ronfaure (Zone 100)");
+    }
 
-        if (FfxiPathConfig.resolveRomFile("ROM/0/113.DAT").isPresent()) {
-            Optional<CollisionMap> portSanDoriaOpt = collisionService.loadZoneCollision(232);
-            assertTrue(portSanDoriaOpt.isPresent(), "Zone 232 (Port San d'Oria) must resolve dynamically");
-            assertFalse(portSanDoriaOpt.get().allWorldSpaceTriangles().isEmpty());
-        }
+    @Test
+    @DisplayName("Dynamic Zone 232 (Port San d'Oria) resolves and builds collision map when ROM/0/113.DAT is present")
+    void testLoadZone232PortSanDoria() {
+        assumeTrue(FfxiPathConfig.resolveRomFile("ROM/0/113.DAT").isPresent(),
+                "Retail FFXI ROM/0/113.DAT not found");
+        Optional<CollisionMap> portSanDoriaOpt = collisionService.loadZoneCollision(232);
+        assertTrue(portSanDoriaOpt.isPresent(), "Zone 232 (Port San d'Oria) must resolve dynamically");
+        assertFalse(portSanDoriaOpt.get().allWorldSpaceTriangles().isEmpty());
     }
 }

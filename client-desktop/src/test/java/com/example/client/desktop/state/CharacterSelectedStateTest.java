@@ -1,5 +1,8 @@
 package com.example.client.desktop.state;
 
+import com.example.client.ClientConfiguration;
+import com.example.client.QuicClient;
+import com.example.client.desktop.concurrent.TaskScheduler;
 import com.example.client.desktop.engine.services.state.ApplicationState;
 import com.example.client.desktop.engine.services.state.ApplicationStateService;
 import com.example.client.desktop.net.DesktopNetworkAdapter;
@@ -24,6 +27,7 @@ class CharacterSelectedStateTest {
     private CharacterPanel panel;
     private DebugLogPanel debugLog;
     private ClientState clientState;
+    private QuicClient quicClient;
     private DesktopNetworkAdapter networkAdapter;
     private BeanProvider<UnauthenticatedState> unauthProvider;
     private BeanProvider<AuthenticatedState> authProvider;
@@ -40,7 +44,8 @@ class CharacterSelectedStateTest {
         panel = Mockito.mock(CharacterPanel.class);
         debugLog = Mockito.mock(DebugLogPanel.class);
         clientState = new ClientState();
-        networkAdapter = Mockito.mock(DesktopNetworkAdapter.class);
+        quicClient = Mockito.mock(QuicClient.class);
+        when(quicClient.isConnected()).thenReturn(true);
         unauthProvider = Mockito.mock(BeanProvider.class);
         authProvider = Mockito.mock(BeanProvider.class);
         inGameProvider = Mockito.mock(BeanProvider.class);
@@ -54,6 +59,13 @@ class CharacterSelectedStateTest {
 
         jakarta.inject.Provider<ApplicationState> initialProvider = () -> unauthState;
         stateService = new ApplicationStateService(initialProvider);
+        networkAdapter = new DesktopNetworkAdapter(
+                quicClient,
+                Mockito.mock(TaskScheduler.class),
+                clientState,
+                Mockito.mock(ClientConfiguration.class),
+                stateService
+        );
 
         clientState.setAccountId(100L);
         clientState.setAuthToken("token-123");
@@ -72,23 +84,23 @@ class CharacterSelectedStateTest {
     }
 
     @Test
-    @DisplayName("Sign Out transitions cleanly to UnauthenticatedState without overwriting with AuthenticatedState")
+    @DisplayName("Sign Out executes real DesktopNetworkAdapter.sendLogout() and transitions cleanly to UnauthenticatedState")
     void testSignOutTransitionsCleanlyToUnauthenticatedState() {
         when(panel.isSignOutRequested()).thenReturn(true);
-        doAnswer(inv -> {
-            clientState.reset();
-            return null;
-        }).when(networkAdapter).sendLogout();
+        try {
+            state.onUpdate(0.016f);
 
-        state.onUpdate(0.016f);
-
-        assertSame(unauthState, stateService.peek(),
-                "Active state must remain UnauthenticatedState after Sign Out");
-        verify(networkAdapter, times(1)).sendLogout();
-        verify(unauthProvider, times(1)).get();
-        verify(authProvider, never()).get();
-        verify(panel, times(1)).clearIntents();
-        assertEquals(ClientConnectionState.DISCONNECTED, clientState.getConnectionState());
+            assertSame(unauthState, stateService.peek(),
+                    "Active state must remain UnauthenticatedState after Sign Out");
+            verify(quicClient, timeout(1000).times(1)).close();
+            verify(unauthProvider, times(1)).get();
+            verify(authProvider, never()).get();
+            verify(panel, times(1)).clearIntents();
+            assertEquals(ClientConnectionState.DISCONNECTED, clientState.getConnectionState());
+            assertNull(clientState.getSelectedCharacterId());
+        } finally {
+            networkAdapter.shutdown();
+        }
     }
 
     @Test

@@ -1,12 +1,7 @@
 package com.example.server.security;
 
-import org.bouncycastle.crypto.generators.Argon2BytesGenerator;
-import org.bouncycastle.crypto.params.Argon2Parameters;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-
-import java.nio.charset.StandardCharsets;
-import java.util.Base64;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -31,24 +26,9 @@ class Argon2PasswordEncoderTest {
   @Test
   @DisplayName("Parses stored m=, t=, p= parameters dynamically when matching")
   void testParsesStoredCostParameters() {
-    byte[] salt = "0123456789abcdef".getBytes(StandardCharsets.UTF_8);
-    Argon2Parameters params = new Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
-      .withVersion(Argon2Parameters.ARGON2_VERSION_13)
-      .withMemoryAsKB(1024)
-      .withIterations(2)
-      .withParallelism(1)
-      .withSalt(salt)
-      .build();
-    Argon2BytesGenerator gen = new Argon2BytesGenerator();
-    gen.init(params);
-    byte[] hash = new byte[32];
-    gen.generateBytes("custom-params-pw".getBytes(StandardCharsets.UTF_8), hash);
+    String encoded = encoder.encode("custom-params-pw", 1024, 2, 1);
 
-    String encoded = String.format("$argon2id$v=19$m=1024,t=2,p=1$%s$%s",
-      Base64.getEncoder().withoutPadding().encodeToString(salt),
-      Base64.getEncoder().withoutPadding().encodeToString(hash)
-    );
-
+    assertThat(encoded).startsWith("$argon2id$v=19$m=1024,t=2,p=1$");
     assertThat(encoder.matches("custom-params-pw", encoded)).isTrue();
     assertThat(encoder.matches("wrong", encoded)).isFalse();
   }

@@ -13,7 +13,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.Test;
 
-class FTableAndKeyTablesConcurrencyTest {
+public class FTableAndKeyTablesConcurrencyTest {
 
     @Test
     void ftableConcurrentLookupsAreStatelessAndAccurate() throws Exception {

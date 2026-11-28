@@ -2,6 +2,7 @@ package com.example.client.desktop.scene;
 
 import com.example.client.desktop.camera.Camera;
 import com.ffxi.viewer.collision.ZoneCollisionSystem;
+import com.ffxi.viewer.model.LoadedZone;
 import imgui.ImGui;
 import jakarta.inject.Singleton;
 import lombok.Getter;
@@ -222,6 +223,46 @@ public class SceneCamera implements Camera {
                 this.rightZ = -this.forwardX;
             }
         }
+    }
+
+    /**
+     * Frames an entire loaded zone from top-down orthographic projection with margin.
+     */
+    public void frameTopDownOrthographic(LoadedZone zone, float aspect, float margin) {
+        LoadedZone.WorldBounds bounds = zone.computeWorldBounds();
+        if (!bounds.isValid()) {
+            setOrthographicCamera(
+                    new Vector3f(0f, -200f, 0f),
+                    new Vector3f(0f, 0f, 0f),
+                    new Vector3f(0f, 0f, 1f),
+                    200f * aspect,
+                    200f,
+                    1.0f,
+                    2000f
+            );
+            return;
+        }
+
+        float centerX = bounds.centerX();
+        float centerZ = bounds.centerZ();
+        float safeAspect = Math.max(0.01f, aspect);
+        float safeMargin = Math.max(1.0f, margin);
+        float reqHalfW = (bounds.sizeX() * 0.5f) * safeMargin;
+        float reqHalfH = (bounds.sizeZ() * 0.5f) * safeMargin;
+        float halfH = Math.max(reqHalfH, reqHalfW / safeAspect);
+        float halfW = halfH * safeAspect;
+        float altitude = bounds.minY() - 200.0f;
+        float far = Math.max(2000.0f, bounds.sizeY() + 500.0f);
+
+        setOrthographicCamera(
+                new Vector3f(centerX, altitude, centerZ),
+                new Vector3f(centerX, altitude + 100.0f, centerZ),
+                new Vector3f(0f, 0f, 1f),
+                halfW,
+                halfH,
+                1.0f,
+                far
+        );
     }
 
     /**

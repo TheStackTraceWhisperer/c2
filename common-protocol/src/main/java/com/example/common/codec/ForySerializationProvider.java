@@ -22,7 +22,51 @@ import org.apache.fory.Fory;
 import org.apache.fory.ThreadSafeFory;
 import org.apache.fory.config.CompatibleMode;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 public final class ForySerializationProvider {
+
+  private static final Map<Integer, Class<?>> REGISTERED_CLASSES;
+
+  static {
+    Map<Integer, Class<?>> map = new LinkedHashMap<>();
+    // System / Diagnostic DTOs (50 - 99)
+    map.put(50, PingMessage.class);
+    map.put(51, PongMessage.class);
+    map.put(52, GatewayErrorResponse.class);
+
+    // Auth Service (100 - 199)
+    map.put(100, LoginRequest.class);
+    map.put(101, LoginResponse.class);
+    map.put(102, ReconnectRequest.class);
+    map.put(103, ReconnectResponse.class);
+
+    // Lobby Service (200 - 299)
+    map.put(200, CharacterListRequest.class);
+    map.put(201, CharacterListResponse.class);
+    map.put(202, CharacterSummary.class);
+    map.put(203, SelectCharacterRequest.class);
+    map.put(204, SelectCharacterResponse.class);
+    map.put(205, CreateCharacterRequest.class);
+    map.put(206, CreateCharacterResponse.class);
+
+    // World Service / Realm Orchestration (300 - 399)
+    map.put(300, JoinWorldRequest.class);
+    map.put(301, JoinWorldResponse.class);
+    map.put(302, ZoneTransferNotification.class);
+
+    // Zone Service / Simulation (400 - 499)
+    map.put(400, PlayerMovementRequest.class);
+    map.put(401, PlayerMovementResponse.class);
+    map.put(402, EntitySpawnRecord.class);
+    map.put(403, EntityMovementUpdate.class);
+    map.put(404, ZoneStateDeltaMessage.class);
+    map.put(405, ActorAppearance.class);
+    map.put(406, ActorLookType.class);
+    REGISTERED_CLASSES = Collections.unmodifiableMap(map);
+  }
 
   private static final ThreadSafeFory FORY = Fory.builder()
     .withXlang(true)
@@ -35,39 +79,11 @@ public final class ForySerializationProvider {
   }
 
   public static void registerCommon(ThreadSafeFory fory) {
-    // System / Diagnostic DTOs (50 - 99)
-    fory.register(PingMessage.class, 50);
-    fory.register(PongMessage.class, 51);
-    fory.register(GatewayErrorResponse.class, 52);
+    REGISTERED_CLASSES.forEach((id, clazz) -> fory.register(clazz, id));
+  }
 
-    // Auth Service (100 - 199)
-    fory.register(LoginRequest.class, 100);
-    fory.register(LoginResponse.class, 101);
-    fory.register(ReconnectRequest.class, 102);
-    fory.register(ReconnectResponse.class, 103);
-
-    // Lobby Service (200 - 299)
-    fory.register(CharacterListRequest.class, 200);
-    fory.register(CharacterListResponse.class, 201);
-    fory.register(CharacterSummary.class, 202);
-    fory.register(SelectCharacterRequest.class, 203);
-    fory.register(SelectCharacterResponse.class, 204);
-    fory.register(CreateCharacterRequest.class, 205);
-    fory.register(CreateCharacterResponse.class, 206);
-
-    // World Service / Realm Orchestration (300 - 399)
-    fory.register(JoinWorldRequest.class, 300);
-    fory.register(JoinWorldResponse.class, 301);
-    fory.register(ZoneTransferNotification.class, 302);
-
-    // Zone Service / Simulation (400 - 499)
-    fory.register(PlayerMovementRequest.class, 400);
-    fory.register(PlayerMovementResponse.class, 401);
-    fory.register(EntitySpawnRecord.class, 402);
-    fory.register(EntityMovementUpdate.class, 403);
-    fory.register(ZoneStateDeltaMessage.class, 404);
-    fory.register(ActorAppearance.class, 405);
-    fory.register(ActorLookType.class, 406);
+  public static Map<Integer, Class<?>> registeredClasses() {
+    return REGISTERED_CLASSES;
   }
 
   public static ThreadSafeFory get() {

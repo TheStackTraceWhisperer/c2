@@ -1,13 +1,12 @@
 package com.ffxi.parser;
 
 import com.example.asset.config.FfxiPathConfig;
+import com.ffxi.DatTestBuilder;
 import com.ffxi.tables.FfxiModelIndex;
 import com.ffxi.tables.RaceGenderConfig;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import java.io.ByteArrayOutputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -37,10 +36,10 @@ class ModelInfoParserTest {
         payloadInfo[12] = 100;
         payloadInfo[13] = 106;
 
-        byte[] dat = concat(
-                section("moun", 0x45, payloadMoun),
-                section("info", 0x45, payloadInfo),
-                section("end ", 0x00, new byte[0])
+        byte[] dat = DatTestBuilder.concat(
+                DatTestBuilder.section("moun", 0x45, payloadMoun),
+                DatTestBuilder.section("info", 0x45, payloadInfo),
+                DatTestBuilder.section("end ", 0x00, new byte[0])
         );
 
         assertThat(ModelInfoParser.parseSizeInfo(dat))
@@ -97,39 +96,5 @@ class ModelInfoParserTest {
                 .containsExactly(95, 100, 105, 100);
         assertThat(ModelInfoParser.parseSizeInfo(Files.readAllBytes(Path.of(index.getNpcModelPath(64)))))
                 .containsExactly(0xFF, 0xFF, 0xFF, 0xFF);
-    }
-
-    private static byte[] section(String id, int typeCode, byte[] payload) {
-        int paddedPayload = (payload.length + 0x0F) & ~0x0F;
-        int totalSize = 0x10 + paddedPayload;
-        int meta = (typeCode & 0x7F) | (((totalSize / 0x10) & 0xFFFFF) << 7);
-        ByteArrayOutputStream o = new ByteArrayOutputStream(totalSize);
-        byte[] idBytes = id.getBytes(StandardCharsets.ISO_8859_1);
-        for (int i = 0; i < 4; i++) {
-            o.write(i < idBytes.length ? idBytes[i] : 0);
-        }
-        le32(o, meta);
-        le32(o, 0);
-        le32(o, 0);
-        o.writeBytes(payload);
-        while (o.size() < totalSize) {
-            o.write(0);
-        }
-        return o.toByteArray();
-    }
-
-    private static byte[] concat(byte[]... parts) {
-        ByteArrayOutputStream o = new ByteArrayOutputStream();
-        for (byte[] part : parts) {
-            o.writeBytes(part);
-        }
-        return o.toByteArray();
-    }
-
-    private static void le32(ByteArrayOutputStream o, int v) {
-        o.write(v & 0xFF);
-        o.write((v >>> 8) & 0xFF);
-        o.write((v >>> 16) & 0xFF);
-        o.write((v >>> 24) & 0xFF);
     }
 }

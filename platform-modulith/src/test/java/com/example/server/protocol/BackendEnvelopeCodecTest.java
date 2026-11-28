@@ -139,20 +139,19 @@ class BackendEnvelopeCodecTest {
       assertThat(channel.writeInbound(wirePing)).isTrue();
       assertThat((Object) channel.readInbound()).isEqualTo(ping);
 
-      // 2. Internal disconnect frame decodes via BackendForySerializationProvider
-      byte[] disconnectBytes = BackendForySerializationProvider.get()
-        .serialize(new SessionDisconnectedEvent(777L, 555L, true));
-      ByteBuf disconnectPayload = channel.alloc().buffer(disconnectBytes.length).writeBytes(disconnectBytes);
-      BackendEnvelope disconnectEnv = new BackendEnvelope(
-        777L, 888L, ServiceType.ZONE, MessageType.SESSION_DISCONNECTED, disconnectPayload
-      );
-      assertThat(channel.writeInbound(disconnectEnv)).isTrue();
+      // 2. Internal disconnect frame encoded via ServerMessageEncoder and decoded via BackendForySerializationProvider
+      SessionDisconnectedEvent disconnectEvent = new SessionDisconnectedEvent(777L, 555L, true);
+      assertThat(channel.writeOutbound(disconnectEvent)).isTrue();
+      ByteBuf wireDisconnect = channel.readOutbound();
+      assertThat(wireDisconnect).isNotNull();
+      assertThat(channel.writeInbound(wireDisconnect)).isTrue();
       Object decodedDisconnect = channel.readInbound();
-      assertThat(decodedDisconnect).isEqualTo(new SessionDisconnectedEvent(777L, 555L, true));
-      assertThat(disconnectPayload.refCnt()).isZero();
+      assertThat(decodedDisconnect).isEqualTo(disconnectEvent);
+      assertThat(wireDisconnect.refCnt()).isZero();
 
       // 3. Forged internal SessionDisconnectedEvent disguised under LOGIN_REQUEST fails Fory decode and leaks nothing
-      ByteBuf forgedPayload = channel.alloc().buffer(disconnectBytes.length).writeBytes(disconnectBytes);
+      byte[] forgedBytes = BackendForySerializationProvider.get().serialize(disconnectEvent);
+      ByteBuf forgedPayload = channel.alloc().buffer(forgedBytes.length).writeBytes(forgedBytes);
       BackendEnvelope forgedEnv = new BackendEnvelope(
         777L, 0L, ServiceType.AUTH, MessageType.LOGIN_REQUEST, forgedPayload
       );
@@ -160,15 +159,16 @@ class BackendEnvelopeCodecTest {
         .isInstanceOf(DecoderException.class);
       assertThat(forgedPayload.refCnt()).isZero();
 
-      // 4. Normal client LoginRequest decoded cleanly
-      byte[] loginBytes = ForySerializationProvider.get().serialize(new LoginRequest("alice", "pw"));
+      // 4. Normal client LoginRequest encoded with client Fory codec and decoded cleanly
+      LoginRequest loginReq = new LoginRequest("alice", "pw");
+      byte[] loginBytes = ForySerializationProvider.get().serialize(loginReq);
       ByteBuf loginPayload = channel.alloc().buffer(loginBytes.length).writeBytes(loginBytes);
       BackendEnvelope loginEnv = new BackendEnvelope(
         777L, 0L, ServiceType.AUTH, MessageType.LOGIN_REQUEST, loginPayload
       );
       assertThat(channel.writeInbound(loginEnv)).isTrue();
-      assertThat((Object) channel.readInbound()).isEqualTo(new LoginRequest("alice", "pw"));
-      assertThat(loginPayload.refCnt()).isZero();
+      assertThat((Object) channel.readInbound()).isEqualTo(loginReq);
+      assertThat(loginEnv.refCnt()).isZero();
     } finally {
       channel.finishAndReleaseAll();
     }

@@ -1,7 +1,8 @@
 package com.example.gateway;
 
-import com.example.common.codec.ForySerializationProvider;
 import com.example.common.dto.GatewayErrorResponse;
+import com.example.common.codec.ForySerializationProvider;
+import com.example.common.dto.PingMessage;
 import com.example.common.handler.IndexedPacketRouter;
 import com.example.common.protocol.*;
 import com.example.config.GatewayProperties;
@@ -9,6 +10,7 @@ import com.example.config.LobbyServerProperties;
 import com.example.config.LoginServerProperties;
 import com.example.gateway.handler.*;
 import com.example.gateway.session.ClientSession;
+import com.example.server.ServerEnvelopePayloadDecoder;
 import com.example.server.codec.BackendForySerializationProvider;
 import com.example.server.protocol.*;
 import io.netty.buffer.ByteBuf;
@@ -17,7 +19,6 @@ import io.netty.channel.*;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.incubator.codec.quic.QuicChannel;
 import io.netty.incubator.codec.quic.QuicStreamChannel;
-import io.netty.incubator.codec.quic.QuicStreamChannelConfig;
 import io.netty.util.ResourceLeakDetector;
 import io.netty.util.concurrent.Future;
 import io.netty.util.concurrent.Promise;
@@ -25,7 +26,6 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -75,45 +75,25 @@ class GatewayStreamHandlersTest {
     };
   }
 
-  private static QuicStreamChannel wrapEmbeddedAsQuicStream(EmbeddedChannel embedded) {
-    QuicStreamChannelConfig configProxy = (QuicStreamChannelConfig) Proxy.newProxyInstance(
-      QuicStreamChannelConfig.class.getClassLoader(),
-      new Class<?>[]{QuicStreamChannelConfig.class},
-      (proxy, method, args) -> {
-        Object res = ChannelConfig.class.getMethod(method.getName(), method.getParameterTypes())
-          .invoke(embedded.config(), args);
-        return (res == embedded.config()) ? proxy : res;
-      }
-    );
-
-    return (QuicStreamChannel) Proxy.newProxyInstance(
-      QuicStreamChannel.class.getClassLoader(),
-      new Class<?>[]{QuicStreamChannel.class},
-      (proxy, method, args) -> {
-        if ("config".equals(method.getName())) {
-          return configProxy;
-        }
-        try {
-          return EmbeddedChannel.class.getMethod(method.getName(), method.getParameterTypes()).invoke(embedded, args);
-        } catch (NoSuchMethodException e) {
-          if ("streamId".equals(method.getName())) return 1L;
-          throw e;
-        }
-      }
-    );
-  }
-
   private static GatewayErrorResponse decodeOutboundError(EmbeddedChannel clientChannel) {
     ByteBuf frame = clientChannel.readOutbound();
     assertThat(frame).isNotNull();
-    short svc = frame.readShort();
-    short msgId = frame.readShort();
-    assertThat(svc).isEqualTo(ServiceType.SYSTEM);
-    assertThat(msgId).isEqualTo(MessageType.GATEWAY_ERROR_RESPONSE);
-    byte[] bytes = new byte[frame.readableBytes()];
-    frame.readBytes(bytes);
-    frame.release();
-    return (GatewayErrorResponse) ForySerializationProvider.get().deserialize(bytes);
+    EmbeddedChannel decodeCh = new EmbeddedChannel(new ClientEnvelopeCodec());
+    try {
+      assertThat(decodeCh.writeInbound(frame)).isTrue();
+      ClientEnvelope env = decodeCh.readInbound();
+      assertThat(env).isNotNull();
+      assertThat(env.messageId()).isEqualTo(MessageType.GATEWAY_ERROR_RESPONSE);
+      byte[] bytes = new byte[env.payload().readableBytes()];
+      env.payload().readBytes(bytes);
+      GatewayErrorResponse err = (GatewayErrorResponse) ForySerializationProvider.get().deserialize(bytes);
+      assertThat(err).isNotNull();
+      assertThat(env.release()).isTrue();
+      assertThat(frame.refCnt()).isZero();
+      return err;
+    } finally {
+      decodeCh.finishAndReleaseAll();
+    }
   }
 
   @Test
@@ -186,6 +166,35 @@ class GatewayStreamHandlersTest {
   }
 
   @Test
+  @DisplayName("GatewayInboundStreamHandler flushes queued envelopes cleanly without leaks after stream failure recovery")
+  void testPendingQueueReleasedOnStreamCreationFailure() {
+    AtomicReference<Promise<QuicChannel>> pendingPromise = new AtomicReference<>();
+    QuicGateway gw = createGateway(createStubConnManager(pendingPromise, false));
+    EmbeddedChannel clientChannel = new EmbeddedChannel(new ClientEnvelopeCodec(), new GatewayInboundStreamHandler(gw));
+    ClientSession session = new ClientSession(105L, null, 100, 100);
+    clientChannel.attr(ClientSession.KEY).set(session);
+
+    ByteBuf p1 = clientChannel.alloc().buffer(4).writeInt(11);
+    ByteBuf p2 = clientChannel.alloc().buffer(4).writeInt(22);
+    try {
+      assertThat(clientChannel.writeInbound(new ClientEnvelope(ServiceType.AUTH, MessageType.PING, p1))).isFalse();
+      assertThat(clientChannel.writeInbound(new ClientEnvelope(ServiceType.AUTH, MessageType.PING, p2))).isFalse();
+      assertThat(p1.refCnt()).isEqualTo(1);
+      assertThat(p2.refCnt()).isEqualTo(1);
+
+      pendingPromise.get().setFailure(new IllegalStateException("Backend stream failed"));
+      clientChannel.runPendingTasks();
+
+      assertThat(p1.refCnt()).isZero();
+      assertThat(p2.refCnt()).isZero();
+      GatewayErrorResponse err = decodeOutboundError(clientChannel);
+      assertThat(err.errorCode()).isEqualTo(GatewayErrorResponse.ERROR_SERVICE_UNAVAILABLE);
+    } finally {
+      clientChannel.finishAndReleaseAll();
+    }
+  }
+
+  @Test
   @DisplayName("GatewayInboundStreamHandler sends ERROR_SERVICE_UNAVAILABLE and releases queued frames on connect failure")
   void testConnectFailureEmitsServiceUnavailableAndReleases() {
     QuicGateway gw = createGateway(createStubConnManager(null, true));
@@ -229,7 +238,7 @@ class GatewayStreamHandlersTest {
       assertThat(controlHandled.get()).isTrue();
       assertThat(ctrlBuf.refCnt()).isZero();
 
-      // 2. Normal pass-through relay
+      // 2. Normal pass-through relay decoded with production ClientEnvelopeCodec
       ByteBuf relayBuf = backendChannel.alloc().buffer(5).writeBytes("hello".getBytes(StandardCharsets.UTF_8));
       assertThat(backendChannel.writeInbound(
         new BackendEnvelope(200L, 1001L, ServiceType.ZONE, MessageType.ZONE_STATE_DELTA_BROADCAST, relayBuf)
@@ -238,10 +247,19 @@ class GatewayStreamHandlersTest {
 
       ByteBuf relayedOut = clientChannel.readOutbound();
       assertThat(relayedOut).isNotNull();
-      assertThat(relayedOut.readShort()).isEqualTo(ServiceType.ZONE);
-      assertThat(relayedOut.readShort()).isEqualTo(MessageType.ZONE_STATE_DELTA_BROADCAST);
-      assertThat(relayedOut.toString(StandardCharsets.UTF_8)).isEqualTo("hello");
-      relayedOut.release();
+      EmbeddedChannel clientDecoder = new EmbeddedChannel(new ClientEnvelopeCodec());
+      try {
+        assertThat(clientDecoder.writeInbound(relayedOut)).isTrue();
+        ClientEnvelope decodedEnvelope = clientDecoder.readInbound();
+        assertThat(decodedEnvelope).isNotNull();
+        assertThat(decodedEnvelope.serviceId()).isEqualTo(ServiceType.ZONE);
+        assertThat(decodedEnvelope.messageId()).isEqualTo(MessageType.ZONE_STATE_DELTA_BROADCAST);
+        assertThat(decodedEnvelope.payload().toString(StandardCharsets.UTF_8)).isEqualTo("hello");
+        decodedEnvelope.release();
+        assertThat(relayedOut.refCnt()).isZero();
+      } finally {
+        clientDecoder.finishAndReleaseAll();
+      }
 
       // 3. Downstream write failure before ClientEnvelopeCodec (no double release)
       EmbeddedChannel failingClient = new EmbeddedChannel(new ChannelOutboundHandlerAdapter() {
@@ -288,10 +306,8 @@ class GatewayStreamHandlersTest {
     backendEmb2.config().setWriteBufferWaterMark(new WriteBufferWaterMark(8, 16));
     clientChannel.config().setWriteBufferWaterMark(new WriteBufferWaterMark(8, 16));
 
-    session.getBackendStreams().put(new BackendConnectionManager.EndpointKey(ServiceType.AUTH, "127.0.0.1", 9991),
-      wrapEmbeddedAsQuicStream(backendEmb1));
-    session.getBackendStreams().put(new BackendConnectionManager.EndpointKey(ServiceType.ZONE, "127.0.0.1", 9995),
-      wrapEmbeddedAsQuicStream(backendEmb2));
+    session.getBackendStreams().put(new BackendConnectionManager.EndpointKey(ServiceType.AUTH, "127.0.0.1", 9991), backendEmb1);
+    session.getBackendStreams().put(new BackendConnectionManager.EndpointKey(ServiceType.ZONE, "127.0.0.1", 9995), backendEmb2);
 
     try {
       // Simulate both backend1 unwritable and clientChannel unwritable (the deadlock scenario)
@@ -333,7 +349,7 @@ class GatewayStreamHandlersTest {
     EmbeddedChannel oldZoneEmbedded = new EmbeddedChannel(new BackendEnvelopeCodec());
     session.getBackendStreams().put(
       new BackendConnectionManager.EndpointKey(ServiceType.ZONE, "127.0.0.1", 9995),
-      wrapEmbeddedAsQuicStream(oldZoneEmbedded)
+      oldZoneEmbedded
     );
 
     EmbeddedChannel ctxCh = new EmbeddedChannel();
@@ -350,22 +366,17 @@ class GatewayStreamHandlersTest {
 
       ByteBuf frame = oldZoneEmbedded.readOutbound();
       assertThat(frame).isNotNull();
-      long sid = frame.readLong();
-      long cid = frame.readLong();
-      short svc = frame.readShort();
-      short msgId = frame.readShort();
-      assertThat(sid).isEqualTo(400L);
-      assertThat(cid).isEqualTo(1001L);
-      assertThat(svc).isEqualTo(ServiceType.ZONE);
-      assertThat(msgId).isEqualTo(MessageType.SESSION_DISCONNECTED);
-
-      byte[] bytes = new byte[frame.readableBytes()];
-      frame.readBytes(bytes);
-      frame.release();
-
-      SessionDisconnectedEvent event = (SessionDisconnectedEvent) BackendForySerializationProvider.get().deserialize(bytes);
-      assertThat(event.sessionId()).isEqualTo(400L);
-      assertThat(event.zoneTransfer()).isTrue();
+      EmbeddedChannel serverDecoder = new EmbeddedChannel(new BackendEnvelopeCodec(), new ServerEnvelopePayloadDecoder());
+      try {
+        assertThat(serverDecoder.writeInbound(frame)).isTrue();
+        SessionDisconnectedEvent event = serverDecoder.readInbound();
+        assertThat(event).isNotNull();
+        assertThat(event.sessionId()).isEqualTo(400L);
+        assertThat(event.zoneTransfer()).isTrue();
+        assertThat(frame.refCnt()).isZero();
+      } finally {
+        serverDecoder.finishAndReleaseAll();
+      }
     } finally {
       oldZoneEmbedded.finishAndReleaseAll();
       ctxCh.finishAndReleaseAll();

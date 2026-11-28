@@ -333,4 +333,59 @@ class SceneCameraTest {
         assertEquals(-1.0f, camera.getEyeY(), 0.001f);
         assertEquals(-10.0f, camera.getEyeZ(), 0.001f);
     }
+
+    @Test
+    @DisplayName("SceneCamera computes view and projection matrices in third-person mode (North=+Z, East=+X)")
+    void testSceneCameraThirdPersonProjectionAndView() {
+        SceneCamera camera = new SceneCamera();
+        camera.setMode(CameraMode.THIRD_PERSON);
+        camera.setTarget(10.0f, 2.0f, -20.0f);
+        camera.setYaw(90.0f);
+        camera.setPitch(30.0f);
+        camera.setDistance(10.0f);
+
+        float aspect = 16.0f / 9.0f;
+        org.joml.Matrix4f proj = camera.getProjectionMatrix(aspect);
+        org.joml.Matrix4f view = camera.getViewMatrix();
+
+        float expectedF = 1.0f / (float) Math.tan(Math.toRadians(SceneCamera.DEFAULT_FOV) * 0.5);
+        assertEquals(expectedF / aspect, proj.m00(), 1e-4f);
+        assertEquals(expectedF, proj.m11(), 1e-4f);
+        assertEquals(-1.0f, proj.m23(), 1e-4f);
+
+        org.joml.Vector4f targetClip = new org.joml.Vector4f(10.0f, 2.0f - camera.getTargetOffsetY(), -20.0f, 1.0f)
+                .mul(view);
+        assertEquals(0.0f, targetClip.x, 1e-3f);
+        assertEquals(0.0f, targetClip.y, 1e-3f);
+        assertTrue(targetClip.z < 0.0f, "Target must sit in front of camera (-Z view space)");
+        assertTrue(camera.getEyeX() < camera.getTargetX());
+        assertEquals(1.0f, camera.getForwardX(), 1e-4f);
+        assertEquals(0.0f, camera.getForwardZ(), 1e-4f);
+    }
+
+    @Test
+    @DisplayName("SceneCamera supports directed cutscene camera positioning and keyframe interpolation")
+    void testSceneCameraCutsceneInterpolation() {
+        SceneCamera camera = new SceneCamera();
+
+        Vector3f eyeA = new Vector3f(0f, -5f, -10f);
+        Vector3f targetA = new Vector3f(0f, -1f, 0f);
+        Vector3f up = new Vector3f(0f, -1f, 0f);
+        camera.setCutsceneCamera(eyeA, targetA, up, 45.0f);
+
+        assertEquals(CameraMode.CUTSCENE, camera.getMode());
+        assertEquals(45.0f, camera.getFov());
+        assertEquals(0f, camera.getEyeX());
+        assertEquals(-5f, camera.getEyeY());
+        assertEquals(-10f, camera.getEyeZ());
+
+        Vector3f eyeB = new Vector3f(10f, -8f, -20f);
+        Vector3f targetB = new Vector3f(2f, -1f, 2f);
+        camera.interpolateCutscene(eyeA, eyeB, targetA, targetB, 45.0f, 60.0f, 0.5f);
+
+        assertEquals(5.0f, camera.getEyeX(), 1e-4f);
+        assertEquals(-6.5f, camera.getEyeY(), 1e-4f);
+        assertEquals(-15.0f, camera.getEyeZ(), 1e-4f);
+        assertEquals(52.5f, camera.getFov(), 1e-4f);
+    }
 }

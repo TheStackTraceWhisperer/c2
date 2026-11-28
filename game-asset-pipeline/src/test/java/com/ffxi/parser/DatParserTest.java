@@ -1,10 +1,13 @@
 package com.ffxi.parser;
 
+import static com.ffxi.DatTestBuilder.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
 import com.ffxi.crypto.KeyTables;
+import com.ffxi.crypto.ZoneDecryptor;
 import com.ffxi.io.ByteReader;
+import com.ffxi.io.FTableAndKeyTablesConcurrencyTest;
 import com.ffxi.model.DatResourceGraph;
 import com.ffxi.model.DirectoryResource;
 import com.ffxi.model.EndSectionResource;
@@ -27,63 +30,7 @@ class DatParserTest {
 
     @BeforeAll
     static void initKeys() {
-        byte[] dll = new byte[0x31000];
-        writeBe32(dll, 0x30100, 0xE2E506A9);
-        writeBe32(dll, 0x30400, (int) 0xB8C5F784L);
-        KeyTables.loadFromDll(new ByteReader(dll, "test.dll"));
-    }
-
-    private static void writeBe32(byte[] buf, int off, int v) {
-        buf[off] = (byte) ((v >>> 24) & 0xFF);
-        buf[off + 1] = (byte) ((v >>> 16) & 0xFF);
-        buf[off + 2] = (byte) ((v >>> 8) & 0xFF);
-        buf[off + 3] = (byte) (v & 0xFF);
-    }
-
-    private static void le16(ByteArrayOutputStream o, int v) {
-        o.write(v & 0xFF);
-        o.write((v >>> 8) & 0xFF);
-    }
-
-    private static void le32(ByteArrayOutputStream o, int v) {
-        le16(o, v & 0xFFFF);
-        le16(o, v >>> 16);
-    }
-
-    private static void leFloat(ByteArrayOutputStream o, float f) {
-        le32(o, Float.floatToRawIntBits(f));
-    }
-
-    private static void fixedAscii(ByteArrayOutputStream o, String s, int len) {
-        byte[] b = s.getBytes(StandardCharsets.US_ASCII);
-        for (int i = 0; i < len; i++) {
-            o.write(i < b.length ? b[i] : 0);
-        }
-    }
-
-    /** Wraps payload (padded to 0x10 boundary) in a section header with the given 4-char ID and 7-bit type code. */
-    private static byte[] section(String id, int typeCode, byte[] payload) {
-        int paddedPayload = (payload.length + 0x0F) & ~0x0F;
-        int totalSize = 0x10 + paddedPayload;
-        int meta = (typeCode & 0x7F) | (((totalSize / 0x10) & 0xFFFFF) << 7);
-        ByteArrayOutputStream o = new ByteArrayOutputStream(totalSize);
-        fixedAscii(o, id, 4);
-        le32(o, meta);
-        le32(o, 0);
-        le32(o, 0);
-        o.writeBytes(payload);
-        while (o.size() < totalSize) {
-            o.write(0);
-        }
-        return o.toByteArray();
-    }
-
-    private static byte[] concat(byte[]... parts) {
-        ByteArrayOutputStream o = new ByteArrayOutputStream();
-        for (byte[] p : parts) {
-            o.writeBytes(p);
-        }
-        return o.toByteArray();
+        KeyTables.loadFromDll(new ByteReader(FTableAndKeyTablesConcurrencyTest.syntheticDll(0x37), "test.dll"));
     }
 
     private static byte[] minimalTexturePayload(String name, int w, int h) {
@@ -327,10 +274,11 @@ class DatParserTest {
 
     @Test
     void singlePassZoneDecryptionDoesNotMutateInputAndIsDeterministic() {
-        // Valid S1C_ZoneDef (no cycle: childOffsets all 0) + valid hit-model S2E_ZoneMesh (meshCount0 == 0)
+        // Encrypted S1C_ZoneDef (mode 0x20 > 0x1A) + encrypted S2E_ZoneMesh (mode 0x07 >= 5, second-pass keyConfigData=0xFFFF)
         ByteArrayOutputStream zdef = new ByteArrayOutputStream();
-        le32(zdef, 0); // mode 0
-        le32(zdef, 0); // 0 objects
+        int zdefLen = 0x58; // bytes after decryptInfo covered by decryptLength
+        le32(zdef, (0x20 << 24) | zdefLen);
+        le32(zdef, (0x05 << 24) | 0); // keyIndex=5, nodeCount=0
         le32(zdef, 0); // no collision
         zdef.write(1);
         zdef.write(1);
@@ -349,11 +297,17 @@ class DatParserTest {
             le32(zdef, 0);
         }
         le32(zdef, 0); // lights terminator
+        byte[] zdefSec = section("ZDF0", SectionType.S1C_ZoneDef.getCode(), zdef.toByteArray());
+        // Encrypt zdefSec in-place using involution ZoneDecryptor.decryptZoneObjects
+        ByteReader encZdef = new ByteReader(zdefSec, "enc-zdef");
+        SectionHeader zdefHeader = DatParser.parseSections(encZdef).get(0);
+        ZoneDecryptor.decryptZoneObjects(zdefHeader, encZdef);
 
         // S2E_ZoneMesh: 0x20 header + 0x20 hit-model (meshCount0=0 + 6 floats + dataOffset=0x20) = 0x40 payload
         ByteArrayOutputStream zmesh = new ByteArrayOutputStream();
-        le32(zmesh, 0); // metadata: mode 0 (no decrypt)
-        le32(zmesh, 0); // keyConfigData
+        int totalMeshSize = 0x40;
+        le32(zmesh, (0x07 << 24) | totalMeshSize); // metadata: mode 0x07 >= 5 (first-pass decrypt)
+        le32(zmesh, (0x03 << 8) | 0xFFFF); // keyIndex=3 in byte 1, 0xFFFF triggers second pass
         fixedAscii(zmesh, "author", 8);
         fixedAscii(zmesh, "mesh0", 16);
         le32(zmesh, 0); // meshCount0 == 0
@@ -361,22 +315,25 @@ class DatParserTest {
             leFloat(zmesh, 0f);
         }
         le32(zmesh, 0x20);
+        byte[] zmeshSec = section("ZMS0", SectionType.S2E_ZoneMesh.getCode(), zmesh.toByteArray());
+        ByteReader encZmesh = new ByteReader(zmeshSec, "enc-zmesh");
+        SectionHeader zmeshHeader = DatParser.parseSections(encZmesh).get(0);
+        ZoneDecryptor.decryptZoneMesh(zmeshHeader, encZmesh, true);
 
-        byte[] dat = concat(
-                section("ZDF0", SectionType.S1C_ZoneDef.getCode(), zdef.toByteArray()),
-                section("ZMS0", SectionType.S2E_ZoneMesh.getCode(), zmesh.toByteArray()));
+        byte[] dat = concat(zdefSec, zmeshSec);
         byte[] snapshot = dat.clone();
 
         ByteReader reader = new ByteReader(dat, "zone.dat");
         DatResourceGraph g1 = DatParser.parseResourceGraph(reader);
         DatResourceGraph g2 = DatParser.parseResourceGraph(reader);
 
-        // Input array and reader position are untouched
+        // Input array and reader position are untouched, and decrypted meshName/children match deterministically
         assertThat(dat).isEqualTo(snapshot);
         assertThat(reader.getPosition()).isZero();
         assertThat(g1.rootDirectory().children()).hasSize(2);
         assertThat(g1.rootDirectory().children().get(0)).isInstanceOf(ZoneDefResource.class);
-        assertThat(g1.rootDirectory().children().get(1)).isInstanceOf(ZoneMeshResource.class);
+        ZoneMeshResource parsedMesh = (ZoneMeshResource) g1.rootDirectory().children().get(1);
+        assertThat(parsedMesh.meshName()).isEqualTo("mesh0");
         assertThat(g2.rootDirectory().children()).isEqualTo(g1.rootDirectory().children());
     }
 

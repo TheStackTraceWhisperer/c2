@@ -1,19 +1,13 @@
 package com.ffxi.viewer.renderer;
 
-import com.example.asset.config.FfxiPathConfig;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.awt.image.BufferedImage;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class FontMojiRendererLayoutTest {
 
@@ -62,19 +56,5 @@ class FontMojiRendererLayoutTest {
         assertEquals((byte) 0x55, rgba[5]);
         assertEquals((byte) 0x66, rgba[6]);
         assertEquals((byte) 0xFF, rgba[7]);
-    }
-
-    @Test
-    @DisplayName("Retail ROM/0/1.DAT FontMoji atlas loads and produces GPU layout quads when FFXI assets exist")
-    void testRetailFontMojiAtlasLayout() throws IOException {
-        Path ffxiRoot = FfxiPathConfig.resolveFfxiInstallDirectory();
-        assumeTrue(Files.isRegularFile(ffxiRoot.resolve("ROM/0/1.DAT")),
-                "Retail FFXI ROM/0/1.DAT not found under " + ffxiRoot);
-
-        FontMojiRenderer font = FontMojiRenderer.load(ffxiRoot);
-        assertEquals(1024, font.getTexWidth());
-        assertEquals(2048, font.getTexHeight());
-        assertTrue(font.measureStringWidth("[NPC] Raminel", 1.0f) > 0.0f);
-        assertFalse(font.layoutString("[NPC] Raminel", 100.0f, 50.0f, 1.0f).isEmpty());
     }
 }

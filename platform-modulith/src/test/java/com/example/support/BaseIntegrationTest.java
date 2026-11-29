@@ -20,9 +20,8 @@ import io.micronaut.test.support.TestPropertyProvider;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.TestInstance;
-
-import org.junit.jupiter.api.extension.ExtendWith;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
@@ -34,7 +33,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static java.util.Map.entry;
 
-@ExtendWith(DatabaseAvailableCondition.class)
+@Tag("requires-cluster")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @MicronautTest(environments = "test-driver")
 public abstract class BaseIntegrationTest implements TestPropertyProvider {

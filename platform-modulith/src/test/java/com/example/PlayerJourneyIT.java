@@ -16,8 +16,6 @@ import com.example.support.BaseIntegrationTest;
 import com.example.world.dto.JoinWorldRequest;
 import com.example.zone.dto.PlayerMovementRequest;
 import com.example.zone.dto.PlayerMovementResponse;
-import io.micronaut.context.BeanContext;
-import jakarta.inject.Inject;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -29,9 +27,6 @@ import static org.awaitility.Awaitility.await;
 
 public class PlayerJourneyIT extends BaseIntegrationTest {
 
-  @Inject
-  private BeanContext beanContext;
-
   @Test
   @DisplayName("Concurrency Guard: Concurrent login attempt with same account is rejected")
   void testConcurrentAccountLoginRejected() throws Exception {
@@ -40,8 +35,7 @@ public class PlayerJourneyIT extends BaseIntegrationTest {
       client.getState().getConnectionState() == ClientConnectionState.AUTHENTICATED
     );
 
-    QuicClient client2 = beanContext.createBean(QuicClient.class);
-    client2.registerDefaultHandlers();
+    QuicClient client2 = createIsolatedQuicClient();
     client2.connect().sync();
 
     try {

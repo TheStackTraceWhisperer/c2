@@ -34,11 +34,14 @@
     <archunit.version>1.4.1</archunit.version>
     <assertj.version>3.27.3</assertj.version>
     <awaitility.version>4.3.0</awaitility.version>
-    <testcontainers.version>1.20.4</testcontainers.version>
+    <testcontainers.version>1.21.4</testcontainers.version>
     <fabric8.version>6.13.4</fabric8.version>
     <lwjgl.version>3.4.2</lwjgl.version>
     <imgui.version>1.86.11</imgui.version>
     <exec.skip>true</exec.skip>
+    <exclude.requires-retail-assets>requires-retail-assets</exclude.requires-retail-assets>
+    <exclude.requires-docker>requires-docker</exclude.requires-docker>
+    <exclude.requires-cluster>requires-cluster</exclude.requires-cluster>
   </properties>
 
   <dependencyManagement>
@@ -195,6 +198,10 @@
           <artifactId>maven-surefire-plugin</artifactId>
           <configuration>
             <argLine>-Dio.netty.leakDetection.level=PARANOID -Djdk.tracePinnedThreads=full</argLine>
+            <excludes>
+              <exclude>**/*IT.java</exclude>
+            </excludes>
+            <excludedGroups>requires-retail-assets,requires-docker,requires-cluster</excludedGroups>
           </configuration>
         </plugin>
         <plugin>
@@ -202,9 +209,49 @@
           <artifactId>maven-failsafe-plugin</artifactId>
           <configuration>
             <argLine>-Dio.netty.leakDetection.level=PARANOID -Djdk.tracePinnedThreads=full</argLine>
+            <includes>
+              <include>**/*IT.java</include>
+            </includes>
+            <excludedGroups>${exclude.requires-retail-assets},${exclude.requires-docker},${exclude.requires-cluster}</excludedGroups>
           </configuration>
         </plugin>
       </plugins>
     </pluginManagement>
+
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-failsafe-plugin</artifactId>
+        <executions>
+          <execution>
+            <goals>
+              <goal>integration-test</goal>
+              <goal>verify</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
   </build>
+
+  <profiles>
+    <profile>
+      <id>requires-retail-assets</id>
+      <properties>
+        <exclude.requires-retail-assets>none</exclude.requires-retail-assets>
+      </properties>
+    </profile>
+    <profile>
+      <id>requires-docker</id>
+      <properties>
+        <exclude.requires-docker>none</exclude.requires-docker>
+      </properties>
+    </profile>
+    <profile>
+      <id>requires-cluster</id>
+      <properties>
+        <exclude.requires-cluster>none</exclude.requires-cluster>
+      </properties>
+    </profile>
+  </profiles>
 </project>

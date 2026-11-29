@@ -75,9 +75,8 @@ wait_for_tcp_port 127.0.0.1 "${DB_PORT}"
 
 # Run Integration Test Suite against live k3d endpoints
 echo "[test] Executing Integration Test Suite (IT) against live k3d cluster..."
-./mvnw test -pl platform-modulith -am \
-  -Dtest="com.example.**.*IT" \
-  -Dsurefire.failIfNoSpecifiedTests=false \
+./mvnw test-compile failsafe:integration-test failsafe:verify -pl platform-modulith -am \
+  -Prequires-cluster \
   -Dapp.gateway.host=127.0.0.1 \
   -Dapp.gateway.port=${GATEWAY_PORT} \
   -Ddatasources.default.url="jdbc:postgresql://localhost:${DB_PORT}/mmo_platform" \

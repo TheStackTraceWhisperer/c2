@@ -10,6 +10,7 @@ import com.example.server.repository.CharacterRepository;
 import com.example.server.repository.NpcJdbcRepository;
 import io.micronaut.context.ApplicationContext;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -26,7 +27,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Verifies Flyway database migrations (V1..V5) and PostgreSQL JDBC repositories against a real PostgreSQL container.
  */
-@Testcontainers(disabledWithoutDocker = true)
+@Tag("requires-docker")
+@Testcontainers
 class NpcMigrationIT {
 
   @Container

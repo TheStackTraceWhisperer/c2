@@ -12,8 +12,6 @@ import com.example.support.BaseIntegrationTest;
 import com.example.world.dto.JoinWorldRequest;
 import com.example.zone.dto.PlayerMovementRequest;
 import com.example.zone.dto.PlayerMovementResponse;
-import io.micronaut.context.BeanContext;
-import jakarta.inject.Inject;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -25,9 +23,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 public class ZoneSimulationIT extends BaseIntegrationTest {
-
-  @Inject
-  private BeanContext beanContext;
 
   @Test
   @DisplayName("Persistence Checkpoint: Moving in S. San d'Oria (230) persists dirty state to PostgreSQL")
@@ -88,8 +83,7 @@ public class ZoneSimulationIT extends BaseIntegrationTest {
     assertThat(respA1.reconciled()).isFalse();
 
     // 2. Client B (Account 2: player2, Character 1002: Tarutaru BLM at 68.0, -1.0, -40.0 - 2m away in same AoI cell)
-    QuicClient clientB = beanContext.createBean(QuicClient.class);
-    clientB.registerDefaultHandlers();
+    QuicClient clientB = createIsolatedQuicClient();
     clientB.connect().sync();
 
     try {
@@ -137,8 +131,7 @@ public class ZoneSimulationIT extends BaseIntegrationTest {
     await().atMost(5, TimeUnit.SECONDS).until(() -> client.getState().getConnectionState() == ClientConnectionState.IN_ZONE);
 
     // 2. Setup Session B (Account 2 -> Character 1002)
-    QuicClient clientB = beanContext.createBean(QuicClient.class);
-    clientB.registerDefaultHandlers();
+    QuicClient clientB = createIsolatedQuicClient();
     clientB.connect().sync();
 
     try {

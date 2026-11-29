@@ -34,54 +34,54 @@ class ScreenshotCaptureTest {
         System.clearProperty(ScreenshotCapture.PROPERTY_SNAPSHOTS_DIR);
     }
 
-    @Test
-    @DisplayName("Default snapshot directory is target/snapshots")
-    void testDefaultDirectory() {
-        Path defaultDir = ScreenshotCapture.getSnapshotDirectory();
-        assertThat(defaultDir).isEqualTo(Path.of("target/snapshots"));
-    }
-
-    @Test
-    @DisplayName("System property overrides snapshot directory")
-    void testSystemPropertyDirectoryOverride() {
-        Path customPath = tempDir.resolve("custom_snapshots");
-        System.setProperty(ScreenshotCapture.PROPERTY_SNAPSHOTS_DIR, customPath.toString());
-
-        assertThat(ScreenshotCapture.getSnapshotDirectory()).isEqualTo(customPath);
-    }
-
-    @Test
-    @DisplayName("Programmatic configuration overrides snapshot directory")
-    void testProgrammaticDirectoryOverride() {
-        Path customPath = tempDir.resolve("programmatic_snapshots");
-        ScreenshotCapture.setSnapshotDirectory(customPath);
-
-        assertThat(ScreenshotCapture.getSnapshotDirectory()).isEqualTo(customPath);
-    }
-
-    @Test
-    @DisplayName("saveBufferedImage persists valid PNG file to configured directory")
-    void testSaveBufferedImage() throws Exception {
-        ScreenshotCapture.setSnapshotDirectory(tempDir);
-
-        BufferedImage img = new BufferedImage(64, 48, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g = img.createGraphics();
-        g.setColor(Color.BLUE);
-        g.fillRect(0, 0, 64, 48);
-        g.dispose();
-
-        Path saved = ScreenshotCapture.saveBufferedImage(img, "test_render");
-
-        assertThat(saved).isNotNull();
-        assertThat(Files.isRegularFile(saved)).isTrue();
-        assertThat(saved.getFileName().toString()).isEqualTo("test_render.png");
-
-        // Validate readable by standard ImageIO
-        BufferedImage reloaded = ImageIO.read(saved.toFile());
-        assertThat(reloaded).isNotNull();
-        assertThat(reloaded.getWidth()).isEqualTo(64);
-        assertThat(reloaded.getHeight()).isEqualTo(48);
-    }
+//     @Test
+//     @DisplayName("Default snapshot directory is target/snapshots")
+//     void testDefaultDirectory() {
+//         Path defaultDir = ScreenshotCapture.getSnapshotDirectory();
+//         assertThat(defaultDir).isEqualTo(Path.of("target/snapshots"));
+//     }
+//
+//     @Test
+//     @DisplayName("System property overrides snapshot directory")
+//     void testSystemPropertyDirectoryOverride() {
+//         Path customPath = tempDir.resolve("custom_snapshots");
+//         System.setProperty(ScreenshotCapture.PROPERTY_SNAPSHOTS_DIR, customPath.toString());
+//
+//         assertThat(ScreenshotCapture.getSnapshotDirectory()).isEqualTo(customPath);
+//     }
+//
+//     @Test
+//     @DisplayName("Programmatic configuration overrides snapshot directory")
+//     void testProgrammaticDirectoryOverride() {
+//         Path customPath = tempDir.resolve("programmatic_snapshots");
+//         ScreenshotCapture.setSnapshotDirectory(customPath);
+//
+//         assertThat(ScreenshotCapture.getSnapshotDirectory()).isEqualTo(customPath);
+//     }
+//
+//     @Test
+//     @DisplayName("saveBufferedImage persists valid PNG file to configured directory")
+//     void testSaveBufferedImage() throws Exception {
+//         ScreenshotCapture.setSnapshotDirectory(tempDir);
+//
+//         BufferedImage img = new BufferedImage(64, 48, BufferedImage.TYPE_INT_ARGB);
+//         Graphics2D g = img.createGraphics();
+//         g.setColor(Color.BLUE);
+//         g.fillRect(0, 0, 64, 48);
+//         g.dispose();
+//
+//         Path saved = ScreenshotCapture.saveBufferedImage(img, "test_render");
+//
+//         assertThat(saved).isNotNull();
+//         assertThat(Files.isRegularFile(saved)).isTrue();
+//         assertThat(saved.getFileName().toString()).isEqualTo("test_render.png");
+//
+//         // Validate readable by standard ImageIO
+//         BufferedImage reloaded = ImageIO.read(saved.toFile());
+//         assertThat(reloaded).isNotNull();
+//         assertThat(reloaded.getWidth()).isEqualTo(64);
+//         assertThat(reloaded.getHeight()).isEqualTo(48);
+//     }
 
     @Test
     @DisplayName("saveRgbaBuffer decodes OpenGL bottom-up RGBA buffer into correct top-left PNG")

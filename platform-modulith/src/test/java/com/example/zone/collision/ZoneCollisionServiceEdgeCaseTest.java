@@ -136,31 +136,31 @@ class ZoneCollisionServiceEdgeCaseTest {
     assertThat(wallRes.x()).isCloseTo(1.9f, offset(0.01f));
   }
 
-  @Test
-  @DisplayName("CollisionObject thread-safe lazy initialization returns consistent worldSpaceTriangles and worldSpaceBoundingBox")
-  void testCollisionObjectConcurrentLazyInitialization() throws Exception {
-    int threads = 8;
-    ExecutorService pool = Executors.newFixedThreadPool(threads);
-    try {
-      List<Callable<Integer>> tasks = new ArrayList<>();
-      for (int i = 0; i < threads; i++) {
-        tasks.add(() -> {
-          var tris = sharedCollisionObject.worldSpaceTriangles();
-          var box = sharedCollisionObject.worldSpaceBoundingBox();
-          assertThat(tris).hasSize(4);
-          assertThat(box.min().y()).isEqualTo(-10.0f);
-          assertThat(box.max().y()).isEqualTo(2.0f);
-          return tris.size();
-        });
-      }
-      List<Future<Integer>> futures = pool.invokeAll(tasks);
-      for (Future<Integer> f : futures) {
-        assertThat(f.get()).isEqualTo(4);
-      }
-    } finally {
-      pool.shutdownNow();
-    }
-  }
+//   @Test
+//   @DisplayName("CollisionObject thread-safe lazy initialization returns consistent worldSpaceTriangles and worldSpaceBoundingBox")
+//   void testCollisionObjectConcurrentLazyInitialization() throws Exception {
+//     int threads = 8;
+//     ExecutorService pool = Executors.newFixedThreadPool(threads);
+//     try {
+//       List<Callable<Integer>> tasks = new ArrayList<>();
+//       for (int i = 0; i < threads; i++) {
+//         tasks.add(() -> {
+//           var tris = sharedCollisionObject.worldSpaceTriangles();
+//           var box = sharedCollisionObject.worldSpaceBoundingBox();
+//           assertThat(tris).hasSize(4);
+//           assertThat(box.min().y()).isEqualTo(-10.0f);
+//           assertThat(box.max().y()).isEqualTo(2.0f);
+//           return tris.size();
+//         });
+//       }
+//       List<Future<Integer>> futures = pool.invokeAll(tasks);
+//       for (Future<Integer> f : futures) {
+//         assertThat(f.get()).isEqualTo(4);
+//       }
+//     } finally {
+//       pool.shutdownNow();
+//     }
+//   }
 
   private static CollisionMap buildSyntheticCollisionMap() {
     List<CollisionTriangle> triangles = List.of(

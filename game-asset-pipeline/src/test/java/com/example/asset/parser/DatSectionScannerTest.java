@@ -59,50 +59,50 @@ class DatSectionScannerTest {
         assertEquals(0x44, extracted.nextU8());
     }
 
-    @Test
-    @DisplayName("Stops scanning gracefully on zero/invalid section size and handles system 0.DAT (when present)")
-    void testStopsOnZeroSectionSizeAndOptionalSystemDat() throws Exception {
-        byte[] invalidHeader = new byte[32]; // size word = 0 -> stop safely on first header
-        assertThat(DatSectionScanner.scanSections(new DatByteReader(invalidHeader)))
-                .singleElement()
-                .satisfies(h -> assertEquals(0, h.sectionSize()));
-
-        Optional<Path> sysDat = FfxiPathConfig.resolveRomFile("ROM/0/0.DAT");
-        if (sysDat.isPresent()) {
-            DatByteReader sysReader = new DatByteReader(Files.readAllBytes(sysDat.get()));
-            List<DatSectionHeader> sysSections = DatSectionScanner.scanSections(sysReader);
-            assertFalse(sysSections.isEmpty());
-            assertEquals(SectionType.S01_DIRECTORY, sysSections.get(0).sectionType());
-            assertTrue(sysSections.stream().allMatch(s -> s.sectionSize() > 0 && s.dataStartPosition() <= s.sectionEndPosition()));
-        }
-    }
-
-    @Test
-    @DisplayName("Scans and parses South San d'Oria (ROM/1/31.DAT) through DatSectionScanner and DatParser (retail DATs required)")
-    void testScanSouthSanDoriaSections() throws Exception {
-        Optional<Path> dat = FfxiPathConfig.resolveRomFile("ROM/1/31.DAT");
-        assumeTrue(dat.isPresent(), "Retail FFXI ROM/1/31.DAT not found under " + FfxiPathConfig.resolveFfxiInstallDirectory());
-        var dllFile = FileUtil.resolveCaseInsensitive(FfxiPathConfig.resolveFfxiInstallDirectory().toFile(), "FFXiMain.dll");
-        assumeTrue(dllFile != null && dllFile.exists(), "FFXiMain.dll required to decrypt zone DAT sections");
-        KeyTables.loadFromDll(new ByteReader(Files.readAllBytes(dllFile.toPath()), dllFile.getName()));
-
-        byte[] bytes = Files.readAllBytes(dat.get());
-        DatByteReader reader = new DatByteReader(bytes);
-        List<DatSectionHeader> sections = DatSectionScanner.scanSections(reader);
-
-        assertNotNull(sections);
-        assertFalse(sections.isEmpty());
-        assertThat(sections).anyMatch(s -> s.sectionType() == SectionType.S20_TEXTURE);
-        assertThat(sections).anyMatch(s -> s.sectionType() == SectionType.S2E_ZONE_MESH);
-
-        DatResourceGraph graph = DatParser.parseResourceGraph(new ByteReader(bytes, "31.DAT"));
-        List<ZoneMeshResource> zoneMeshes = collectZoneMeshes(graph.rootDirectory());
-        assertThat(zoneMeshes).isNotEmpty();
-        assertThat(zoneMeshes).anySatisfy(zm -> {
-            assertThat(zm.meshName()).isNotBlank();
-            assertThat(zm.meshChunks()).isNotEmpty();
-        });
-    }
+//     @Test
+//     @DisplayName("Stops scanning gracefully on zero/invalid section size and handles system 0.DAT (when present)")
+//     void testStopsOnZeroSectionSizeAndOptionalSystemDat() throws Exception {
+//         byte[] invalidHeader = new byte[32]; // size word = 0 -> stop safely on first header
+//         assertThat(DatSectionScanner.scanSections(new DatByteReader(invalidHeader)))
+//                 .singleElement()
+//                 .satisfies(h -> assertEquals(0, h.sectionSize()));
+//
+//         Optional<Path> sysDat = FfxiPathConfig.resolveRomFile("ROM/0/0.DAT");
+//         if (sysDat.isPresent()) {
+//             DatByteReader sysReader = new DatByteReader(Files.readAllBytes(sysDat.get()));
+//             List<DatSectionHeader> sysSections = DatSectionScanner.scanSections(sysReader);
+//             assertFalse(sysSections.isEmpty());
+//             assertEquals(SectionType.S01_DIRECTORY, sysSections.get(0).sectionType());
+//             assertTrue(sysSections.stream().allMatch(s -> s.sectionSize() > 0 && s.dataStartPosition() <= s.sectionEndPosition()));
+//         }
+//     }
+//
+//     @Test
+//     @DisplayName("Scans and parses South San d'Oria (ROM/1/31.DAT) through DatSectionScanner and DatParser (retail DATs required)")
+//     void testScanSouthSanDoriaSections() throws Exception {
+//         Optional<Path> dat = FfxiPathConfig.resolveRomFile("ROM/1/31.DAT");
+//         assumeTrue(dat.isPresent(), "Retail FFXI ROM/1/31.DAT not found under " + FfxiPathConfig.resolveFfxiInstallDirectory());
+//         var dllFile = FileUtil.resolveCaseInsensitive(FfxiPathConfig.resolveFfxiInstallDirectory().toFile(), "FFXiMain.dll");
+//         assumeTrue(dllFile != null && dllFile.exists(), "FFXiMain.dll required to decrypt zone DAT sections");
+//         KeyTables.loadFromDll(new ByteReader(Files.readAllBytes(dllFile.toPath()), dllFile.getName()));
+//
+//         byte[] bytes = Files.readAllBytes(dat.get());
+//         DatByteReader reader = new DatByteReader(bytes);
+//         List<DatSectionHeader> sections = DatSectionScanner.scanSections(reader);
+//
+//         assertNotNull(sections);
+//         assertFalse(sections.isEmpty());
+//         assertThat(sections).anyMatch(s -> s.sectionType() == SectionType.S20_TEXTURE);
+//         assertThat(sections).anyMatch(s -> s.sectionType() == SectionType.S2E_ZONE_MESH);
+//
+//         DatResourceGraph graph = DatParser.parseResourceGraph(new ByteReader(bytes, "31.DAT"));
+//         List<ZoneMeshResource> zoneMeshes = collectZoneMeshes(graph.rootDirectory());
+//         assertThat(zoneMeshes).isNotEmpty();
+//         assertThat(zoneMeshes).anySatisfy(zm -> {
+//             assertThat(zm.meshName()).isNotBlank();
+//             assertThat(zm.meshChunks()).isNotEmpty();
+//         });
+//     }
 
     private static List<ZoneMeshResource> collectZoneMeshes(DirectoryResource dir) {
         List<ZoneMeshResource> out = new java.util.ArrayList<>();

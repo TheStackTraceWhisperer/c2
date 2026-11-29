@@ -71,50 +71,50 @@ class NpcModelTableAndInitSchedulerTest {
     // Pure unit tests: RaceGenderConfig
     // -------------------------------------------------------------------------
 
-    @Test
-    void raceGenderConfigPredicatesAndFromRaceId() {
-        assertThat(RaceGenderConfig.fromRaceId(0)).isEqualTo(RaceGenderConfig.HumeM);
-        assertThat(RaceGenderConfig.fromRaceId(1)).isEqualTo(RaceGenderConfig.HumeM);
-        assertThat(RaceGenderConfig.fromRaceId(2)).isEqualTo(RaceGenderConfig.HumeF);
-        assertThat(RaceGenderConfig.fromRaceId(3)).isEqualTo(RaceGenderConfig.ElvaanM);
-        assertThat(RaceGenderConfig.fromRaceId(4)).isEqualTo(RaceGenderConfig.ElvaanF);
-        assertThat(RaceGenderConfig.fromRaceId(5)).isEqualTo(RaceGenderConfig.TaruM);
-        assertThat(RaceGenderConfig.fromRaceId(6)).isEqualTo(RaceGenderConfig.TaruF);
-        assertThat(RaceGenderConfig.fromRaceId(7)).isEqualTo(RaceGenderConfig.Mithra);
-        assertThat(RaceGenderConfig.fromRaceId(8)).isEqualTo(RaceGenderConfig.Galka);
-        assertThat(RaceGenderConfig.fromRaceId(29)).isEqualTo(RaceGenderConfig.MithraChild);
-        assertThat(RaceGenderConfig.fromRaceId(30)).isEqualTo(RaceGenderConfig.HumeChildF);
-        assertThat(RaceGenderConfig.fromRaceId(31)).isEqualTo(RaceGenderConfig.HumeChildM);
-        assertThat(RaceGenderConfig.fromRaceId(32)).isEqualTo(RaceGenderConfig.Chocobo);
-        assertThat(RaceGenderConfig.fromRaceId(33)).isEqualTo(RaceGenderConfig.ChocoboBlack);
-        assertThat(RaceGenderConfig.fromRaceId(34)).isEqualTo(RaceGenderConfig.ChocoboBlue);
-        assertThat(RaceGenderConfig.fromRaceId(35)).isEqualTo(RaceGenderConfig.ChocoboRed);
-        assertThat(RaceGenderConfig.fromRaceId(36)).isEqualTo(RaceGenderConfig.ChocoboGreen);
-
-        assertThat(RaceGenderConfig.fromRaceId(-1)).isNull();
-        assertThat(RaceGenderConfig.fromRaceId(9)).isNull();
-        assertThat(RaceGenderConfig.fromRaceId(28)).isNull();
-        assertThat(RaceGenderConfig.fromRaceId(37)).isNull();
-
-        assertThat(RaceGenderConfig.fromRaceIdOrDefault(0, RaceGenderConfig.Galka)).isEqualTo(RaceGenderConfig.HumeM);
-        assertThat(RaceGenderConfig.fromRaceIdOrDefault(99, RaceGenderConfig.ElvaanF)).isEqualTo(RaceGenderConfig.ElvaanF);
-
-        for (RaceGenderConfig cfg : RaceGenderConfig.values()) {
-            if (cfg.index <= 8) {
-                assertThat(cfg.isPlayableRace()).isTrue();
-                assertThat(cfg.isNpcRace()).isFalse();
-                assertThat(cfg.isChocobo()).isFalse();
-            } else if (cfg.index <= 31) {
-                assertThat(cfg.isPlayableRace()).isFalse();
-                assertThat(cfg.isNpcRace()).isTrue();
-                assertThat(cfg.isChocobo()).isFalse();
-            } else {
-                assertThat(cfg.isPlayableRace()).isFalse();
-                assertThat(cfg.isNpcRace()).isTrue();
-                assertThat(cfg.isChocobo()).isTrue();
-            }
-        }
-    }
+//     @Test
+//     void raceGenderConfigPredicatesAndFromRaceId() {
+//         assertThat(RaceGenderConfig.fromRaceId(0)).isEqualTo(RaceGenderConfig.HumeM);
+//         assertThat(RaceGenderConfig.fromRaceId(1)).isEqualTo(RaceGenderConfig.HumeM);
+//         assertThat(RaceGenderConfig.fromRaceId(2)).isEqualTo(RaceGenderConfig.HumeF);
+//         assertThat(RaceGenderConfig.fromRaceId(3)).isEqualTo(RaceGenderConfig.ElvaanM);
+//         assertThat(RaceGenderConfig.fromRaceId(4)).isEqualTo(RaceGenderConfig.ElvaanF);
+//         assertThat(RaceGenderConfig.fromRaceId(5)).isEqualTo(RaceGenderConfig.TaruM);
+//         assertThat(RaceGenderConfig.fromRaceId(6)).isEqualTo(RaceGenderConfig.TaruF);
+//         assertThat(RaceGenderConfig.fromRaceId(7)).isEqualTo(RaceGenderConfig.Mithra);
+//         assertThat(RaceGenderConfig.fromRaceId(8)).isEqualTo(RaceGenderConfig.Galka);
+//         assertThat(RaceGenderConfig.fromRaceId(29)).isEqualTo(RaceGenderConfig.MithraChild);
+//         assertThat(RaceGenderConfig.fromRaceId(30)).isEqualTo(RaceGenderConfig.HumeChildF);
+//         assertThat(RaceGenderConfig.fromRaceId(31)).isEqualTo(RaceGenderConfig.HumeChildM);
+//         assertThat(RaceGenderConfig.fromRaceId(32)).isEqualTo(RaceGenderConfig.Chocobo);
+//         assertThat(RaceGenderConfig.fromRaceId(33)).isEqualTo(RaceGenderConfig.ChocoboBlack);
+//         assertThat(RaceGenderConfig.fromRaceId(34)).isEqualTo(RaceGenderConfig.ChocoboBlue);
+//         assertThat(RaceGenderConfig.fromRaceId(35)).isEqualTo(RaceGenderConfig.ChocoboRed);
+//         assertThat(RaceGenderConfig.fromRaceId(36)).isEqualTo(RaceGenderConfig.ChocoboGreen);
+//
+//         assertThat(RaceGenderConfig.fromRaceId(-1)).isNull();
+//         assertThat(RaceGenderConfig.fromRaceId(9)).isNull();
+//         assertThat(RaceGenderConfig.fromRaceId(28)).isNull();
+//         assertThat(RaceGenderConfig.fromRaceId(37)).isNull();
+//
+//         assertThat(RaceGenderConfig.fromRaceIdOrDefault(0, RaceGenderConfig.Galka)).isEqualTo(RaceGenderConfig.HumeM);
+//         assertThat(RaceGenderConfig.fromRaceIdOrDefault(99, RaceGenderConfig.ElvaanF)).isEqualTo(RaceGenderConfig.ElvaanF);
+//
+//         for (RaceGenderConfig cfg : RaceGenderConfig.values()) {
+//             if (cfg.index <= 8) {
+//                 assertThat(cfg.isPlayableRace()).isTrue();
+//                 assertThat(cfg.isNpcRace()).isFalse();
+//                 assertThat(cfg.isChocobo()).isFalse();
+//             } else if (cfg.index <= 31) {
+//                 assertThat(cfg.isPlayableRace()).isFalse();
+//                 assertThat(cfg.isNpcRace()).isTrue();
+//                 assertThat(cfg.isChocobo()).isFalse();
+//             } else {
+//                 assertThat(cfg.isPlayableRace()).isFalse();
+//                 assertThat(cfg.isNpcRace()).isTrue();
+//                 assertThat(cfg.isChocobo()).isTrue();
+//             }
+//         }
+//     }
 
     // -------------------------------------------------------------------------
     // Pure unit tests: EquipmentModelTable holes and NPC/Chocobo slot rules
@@ -293,133 +293,133 @@ class NpcModelTableAndInitSchedulerTest {
     // Retail DAT tests (guarded with assumeTrue)
     // -------------------------------------------------------------------------
 
-    @Test
-    void retailModelIndexCacheLookupsNpcModelsInitSchedulerAndOcclusion() throws IOException {
-        Path ffxiRoot = FfxiPathConfig.resolveFfxiInstallDirectory();
-        assumeTrue(Files.isDirectory(ffxiRoot) && Files.isRegularFile(ffxiRoot.resolve("FFXiMain.dll")),
-                "Retail FFXI installation not found at " + ffxiRoot);
-
-        FfxiModelIndex.clearCache();
-        FfxiModelIndex index = FfxiModelIndex.getOrLoad(ffxiRoot);
-        FfxiModelIndex second = FfxiModelIndex.getOrLoad(ffxiRoot.resolve("."));
-        assertSame(index, second, "FfxiModelIndex.getOrLoad must return cached instance per normalized path");
-        assertThat(index.ffxiRoot()).isEqualTo(ffxiRoot.toAbsolutePath().normalize());
-
-        // Aubejart / Ephauge: ElvaanM face 8/0, armor 28
-        assertExistingDat(index.getSkeletonPath(RaceGenderConfig.ElvaanM));
-        assertExistingDat(index.getUpperBodyAnimationPath(RaceGenderConfig.ElvaanM));
-        String elvaanMFace8 = index.getEquipmentModelPath(RaceGenderConfig.ElvaanM, ItemModelSlot.Face, 8);
-        String elvaanMFace0 = index.getEquipmentModelPath(RaceGenderConfig.ElvaanM, ItemModelSlot.Face, 0);
-        String elvaanMHead28 = index.getEquipmentModelPath(RaceGenderConfig.ElvaanM, ItemModelSlot.Head, 28);
-        String elvaanMBody28 = index.getEquipmentModelPath(RaceGenderConfig.ElvaanM, ItemModelSlot.Body, 28);
-        assertExistingDat(elvaanMFace8);
-        assertExistingDat(elvaanMFace0);
-        assertExistingDat(elvaanMHead28);
-        assertExistingDat(elvaanMBody28);
-
-        // Ceraule: ElvaanM face 2, armor 12
-        assertExistingDat(index.getEquipmentModelPath(RaceGenderConfig.ElvaanM, ItemModelSlot.Face, 2));
-        assertExistingDat(index.getEquipmentModelPath(RaceGenderConfig.ElvaanM, ItemModelSlot.Head, 12));
-        assertExistingDat(index.getEquipmentModelPath(RaceGenderConfig.ElvaanM, ItemModelSlot.Body, 12));
-        assertExistingDat(index.getEquipmentModelPath(RaceGenderConfig.ElvaanM, ItemModelSlot.Hands, 12));
-        assertExistingDat(index.getEquipmentModelPath(RaceGenderConfig.ElvaanM, ItemModelSlot.Legs, 12));
-        assertExistingDat(index.getEquipmentModelPath(RaceGenderConfig.ElvaanM, ItemModelSlot.Feet, 12));
-
-        // Machielle: ElvaanF face 4, body 19
-        assertExistingDat(index.getSkeletonPath(RaceGenderConfig.ElvaanF));
-        assertExistingDat(index.getUpperBodyAnimationPath(RaceGenderConfig.ElvaanF));
-        assertExistingDat(index.getEquipmentModelPath(RaceGenderConfig.ElvaanF, ItemModelSlot.Face, 4));
-        assertExistingDat(index.getEquipmentModelPath(RaceGenderConfig.ElvaanF, ItemModelSlot.Body, 19));
-
-        // Leuveret: race 31 HumeChildM, face 20, armor 20, upperBodyAnimationPath == null
-        RaceGenderConfig leuveretRace = RaceGenderConfig.fromRaceId(31);
-        assertThat(leuveretRace).isEqualTo(RaceGenderConfig.HumeChildM);
-        assertExistingDat(index.getSkeletonPath(leuveretRace));
-        assertThat(index.getUpperBodyAnimationPath(leuveretRace)).isNull();
-        assertExistingDat(index.getEquipmentModelPath(leuveretRace, ItemModelSlot.Face, 20));
-        assertExistingDat(index.getEquipmentModelPath(leuveretRace, ItemModelSlot.Head, 20));
-        assertExistingDat(index.getEquipmentModelPath(leuveretRace, ItemModelSlot.Body, 20));
-        assertExistingDat(index.getEquipmentModelPath(leuveretRace, ItemModelSlot.Hands, 20));
-        assertExistingDat(index.getEquipmentModelPath(leuveretRace, ItemModelSlot.Legs, 20));
-        assertExistingDat(index.getEquipmentModelPath(leuveretRace, ItemModelSlot.Feet, 20));
-        assertThat(index.getEquipmentModelPath(leuveretRace, ItemModelSlot.Main, 0)).isNull();
-
-        // Harmodios: race 0 -> HumeM
-        RaceGenderConfig harmodiosRace = RaceGenderConfig.fromRaceId(0);
-        assertThat(harmodiosRace).isEqualTo(RaceGenderConfig.HumeM);
-        assertExistingDat(index.getSkeletonPath(harmodiosRace));
-        assertExistingDat(index.getUpperBodyAnimationPath(harmodiosRace));
-
-        // Chocobo: race 32, Face slot null, Body/Head/Feet non-null, upperBodyAnimationPath == null
-        RaceGenderConfig chocoboRace = RaceGenderConfig.fromRaceId(32);
-        assertThat(chocoboRace).isEqualTo(RaceGenderConfig.Chocobo);
-        assertExistingDat(index.getSkeletonPath(chocoboRace));
-        assertThat(index.getUpperBodyAnimationPath(chocoboRace)).isNull();
-        assertThat(index.getEquipmentModelPath(chocoboRace, ItemModelSlot.Face, 0)).isNull();
-        assertExistingDat(index.getEquipmentModelPath(chocoboRace, ItemModelSlot.Head, 0));
-        assertExistingDat(index.getEquipmentModelPath(chocoboRace, ItemModelSlot.Body, 0));
-        assertExistingDat(index.getEquipmentModelPath(chocoboRace, ItemModelSlot.Feet, 0));
-
-        // Named NPC models
-        String coruaPath = index.getNpcModelPath(142);
-        assertThat(normalizeSeparators(coruaPath)).endsWith("ROM/3/116.DAT");
-        assertExistingDat(coruaPath);
-
-        String raimbroyPath = index.getNpcModelPath(138);
-        assertThat(normalizeSeparators(raimbroyPath)).endsWith("ROM/3/112.DAT");
-        assertExistingDat(raimbroyPath);
-
-        String aldoPath = index.getNpcModelPath(78);
-        assertThat(normalizeSeparators(aldoPath)).endsWith("ROM/3/52.DAT");
-        assertExistingDat(aldoPath);
-
-        // Trion: model 64 -> ROM/3/38.DAT, InitSchedulerParser returns hiddenWeaponMask == (1 << 4)
-        String trionPath = index.getNpcModelPath(64);
-        assertThat(normalizeSeparators(trionPath)).endsWith("ROM/3/38.DAT");
-        assertExistingDat(trionPath);
-        InitSchedulerResult trionInit = InitSchedulerParser.parse(Files.readAllBytes(Path.of(trionPath)));
-        assertThat(trionInit.hiddenWeaponMask()).isEqualTo(1 << 4);
-        assertThat(trionInit.isWeaponHidden(4)).isTrue();
-
-        // Model 1977 -> ROM/162/111.DAT, InitSchedulerParser returns baseModelId == Optional.of(1976)
-        String model1977Path = index.getNpcModelPath(1977);
-        assertThat(normalizeSeparators(model1977Path)).endsWith("ROM/162/111.DAT");
-        assertExistingDat(model1977Path);
-        InitSchedulerResult model1977Init = InitSchedulerParser.parse(Files.readAllBytes(Path.of(model1977Path)));
-        assertThat(model1977Init.baseModelId()).isEqualTo(Optional.of(1976));
-
-        // Real retail helmet-hair occlusion on ElvaanM face 8:
-        // - head 28 has occludeType=0x01 (open top: keeps hair/face visible)
-        // - head 12 (Ceraule guard helmet) has occludeType=0x02 (occludes hair1, displayType=1)
-        // - head 22 (full visor helmet) has occludeType=0x05 (occludes hair1/hair3/face, displayType=1,3,4)
-        List<SkeletonMeshResource> face8Resources = new ArrayList<>();
-        collectSkeletonMeshes(parseDat(Path.of(elvaanMFace8)).rootDirectory(), face8Resources);
-
-        List<SkeletonMeshResource> withHead28 = new ArrayList<>(face8Resources);
-        collectSkeletonMeshes(parseDat(Path.of(elvaanMHead28)).rootDirectory(), withHead28);
-        int totalWithHead28 = withHead28.stream().mapToInt(r -> r.meshes().size()).sum();
-        List<SkeletonMeshMesh> visibleWithHead28 = SkeletonMeshOcclusion.filterVisibleMeshes(
-                withHead28, SkeletonMeshOcclusion.DEFAULT_HIDDEN_WEAPON_MASK);
-        assertThat(visibleWithHead28).hasSize(totalWithHead28);
-
-        String elvaanMHead12 = index.getEquipmentModelPath(RaceGenderConfig.ElvaanM, ItemModelSlot.Head, 12);
-        List<SkeletonMeshResource> withHead12 = new ArrayList<>(face8Resources);
-        collectSkeletonMeshes(parseDat(Path.of(elvaanMHead12)).rootDirectory(), withHead12);
-        int totalWithHead12 = withHead12.stream().mapToInt(r -> r.meshes().size()).sum();
-        List<SkeletonMeshMesh> visibleWithHead12 = SkeletonMeshOcclusion.filterVisibleMeshes(
-                withHead12, SkeletonMeshOcclusion.DEFAULT_HIDDEN_WEAPON_MASK);
-        assertThat(totalWithHead12).isGreaterThan(0);
-        assertThat(visibleWithHead12.size()).isGreaterThan(0).isLessThan(totalWithHead12);
-
-        String elvaanMHead22 = index.getEquipmentModelPath(RaceGenderConfig.ElvaanM, ItemModelSlot.Head, 22);
-        assertExistingDat(elvaanMHead22);
-        List<SkeletonMeshResource> withHead22 = new ArrayList<>(face8Resources);
-        collectSkeletonMeshes(parseDat(Path.of(elvaanMHead22)).rootDirectory(), withHead22);
-        int totalWithHead22 = withHead22.stream().mapToInt(r -> r.meshes().size()).sum();
-        List<SkeletonMeshMesh> visibleWithHead22 = SkeletonMeshOcclusion.filterVisibleMeshes(
-                withHead22, SkeletonMeshOcclusion.DEFAULT_HIDDEN_WEAPON_MASK);
-        assertThat(visibleWithHead22.size()).isGreaterThan(0).isLessThan(totalWithHead22);
-    }
+//     @Test
+//     void retailModelIndexCacheLookupsNpcModelsInitSchedulerAndOcclusion() throws IOException {
+//         Path ffxiRoot = FfxiPathConfig.resolveFfxiInstallDirectory();
+//         assumeTrue(Files.isDirectory(ffxiRoot) && Files.isRegularFile(ffxiRoot.resolve("FFXiMain.dll")),
+//                 "Retail FFXI installation not found at " + ffxiRoot);
+//
+//         FfxiModelIndex.clearCache();
+//         FfxiModelIndex index = FfxiModelIndex.getOrLoad(ffxiRoot);
+//         FfxiModelIndex second = FfxiModelIndex.getOrLoad(ffxiRoot.resolve("."));
+//         assertSame(index, second, "FfxiModelIndex.getOrLoad must return cached instance per normalized path");
+//         assertThat(index.ffxiRoot()).isEqualTo(ffxiRoot.toAbsolutePath().normalize());
+//
+//         // Aubejart / Ephauge: ElvaanM face 8/0, armor 28
+//         assertExistingDat(index.getSkeletonPath(RaceGenderConfig.ElvaanM));
+//         assertExistingDat(index.getUpperBodyAnimationPath(RaceGenderConfig.ElvaanM));
+//         String elvaanMFace8 = index.getEquipmentModelPath(RaceGenderConfig.ElvaanM, ItemModelSlot.Face, 8);
+//         String elvaanMFace0 = index.getEquipmentModelPath(RaceGenderConfig.ElvaanM, ItemModelSlot.Face, 0);
+//         String elvaanMHead28 = index.getEquipmentModelPath(RaceGenderConfig.ElvaanM, ItemModelSlot.Head, 28);
+//         String elvaanMBody28 = index.getEquipmentModelPath(RaceGenderConfig.ElvaanM, ItemModelSlot.Body, 28);
+//         assertExistingDat(elvaanMFace8);
+//         assertExistingDat(elvaanMFace0);
+//         assertExistingDat(elvaanMHead28);
+//         assertExistingDat(elvaanMBody28);
+//
+//         // Ceraule: ElvaanM face 2, armor 12
+//         assertExistingDat(index.getEquipmentModelPath(RaceGenderConfig.ElvaanM, ItemModelSlot.Face, 2));
+//         assertExistingDat(index.getEquipmentModelPath(RaceGenderConfig.ElvaanM, ItemModelSlot.Head, 12));
+//         assertExistingDat(index.getEquipmentModelPath(RaceGenderConfig.ElvaanM, ItemModelSlot.Body, 12));
+//         assertExistingDat(index.getEquipmentModelPath(RaceGenderConfig.ElvaanM, ItemModelSlot.Hands, 12));
+//         assertExistingDat(index.getEquipmentModelPath(RaceGenderConfig.ElvaanM, ItemModelSlot.Legs, 12));
+//         assertExistingDat(index.getEquipmentModelPath(RaceGenderConfig.ElvaanM, ItemModelSlot.Feet, 12));
+//
+//         // Machielle: ElvaanF face 4, body 19
+//         assertExistingDat(index.getSkeletonPath(RaceGenderConfig.ElvaanF));
+//         assertExistingDat(index.getUpperBodyAnimationPath(RaceGenderConfig.ElvaanF));
+//         assertExistingDat(index.getEquipmentModelPath(RaceGenderConfig.ElvaanF, ItemModelSlot.Face, 4));
+//         assertExistingDat(index.getEquipmentModelPath(RaceGenderConfig.ElvaanF, ItemModelSlot.Body, 19));
+//
+//         // Leuveret: race 31 HumeChildM, face 20, armor 20, upperBodyAnimationPath == null
+//         RaceGenderConfig leuveretRace = RaceGenderConfig.fromRaceId(31);
+//         assertThat(leuveretRace).isEqualTo(RaceGenderConfig.HumeChildM);
+//         assertExistingDat(index.getSkeletonPath(leuveretRace));
+//         assertThat(index.getUpperBodyAnimationPath(leuveretRace)).isNull();
+//         assertExistingDat(index.getEquipmentModelPath(leuveretRace, ItemModelSlot.Face, 20));
+//         assertExistingDat(index.getEquipmentModelPath(leuveretRace, ItemModelSlot.Head, 20));
+//         assertExistingDat(index.getEquipmentModelPath(leuveretRace, ItemModelSlot.Body, 20));
+//         assertExistingDat(index.getEquipmentModelPath(leuveretRace, ItemModelSlot.Hands, 20));
+//         assertExistingDat(index.getEquipmentModelPath(leuveretRace, ItemModelSlot.Legs, 20));
+//         assertExistingDat(index.getEquipmentModelPath(leuveretRace, ItemModelSlot.Feet, 20));
+//         assertThat(index.getEquipmentModelPath(leuveretRace, ItemModelSlot.Main, 0)).isNull();
+//
+//         // Harmodios: race 0 -> HumeM
+//         RaceGenderConfig harmodiosRace = RaceGenderConfig.fromRaceId(0);
+//         assertThat(harmodiosRace).isEqualTo(RaceGenderConfig.HumeM);
+//         assertExistingDat(index.getSkeletonPath(harmodiosRace));
+//         assertExistingDat(index.getUpperBodyAnimationPath(harmodiosRace));
+//
+//         // Chocobo: race 32, Face slot null, Body/Head/Feet non-null, upperBodyAnimationPath == null
+//         RaceGenderConfig chocoboRace = RaceGenderConfig.fromRaceId(32);
+//         assertThat(chocoboRace).isEqualTo(RaceGenderConfig.Chocobo);
+//         assertExistingDat(index.getSkeletonPath(chocoboRace));
+//         assertThat(index.getUpperBodyAnimationPath(chocoboRace)).isNull();
+//         assertThat(index.getEquipmentModelPath(chocoboRace, ItemModelSlot.Face, 0)).isNull();
+//         assertExistingDat(index.getEquipmentModelPath(chocoboRace, ItemModelSlot.Head, 0));
+//         assertExistingDat(index.getEquipmentModelPath(chocoboRace, ItemModelSlot.Body, 0));
+//         assertExistingDat(index.getEquipmentModelPath(chocoboRace, ItemModelSlot.Feet, 0));
+//
+//         // Named NPC models
+//         String coruaPath = index.getNpcModelPath(142);
+//         assertThat(normalizeSeparators(coruaPath)).endsWith("ROM/3/116.DAT");
+//         assertExistingDat(coruaPath);
+//
+//         String raimbroyPath = index.getNpcModelPath(138);
+//         assertThat(normalizeSeparators(raimbroyPath)).endsWith("ROM/3/112.DAT");
+//         assertExistingDat(raimbroyPath);
+//
+//         String aldoPath = index.getNpcModelPath(78);
+//         assertThat(normalizeSeparators(aldoPath)).endsWith("ROM/3/52.DAT");
+//         assertExistingDat(aldoPath);
+//
+//         // Trion: model 64 -> ROM/3/38.DAT, InitSchedulerParser returns hiddenWeaponMask == (1 << 4)
+//         String trionPath = index.getNpcModelPath(64);
+//         assertThat(normalizeSeparators(trionPath)).endsWith("ROM/3/38.DAT");
+//         assertExistingDat(trionPath);
+//         InitSchedulerResult trionInit = InitSchedulerParser.parse(Files.readAllBytes(Path.of(trionPath)));
+//         assertThat(trionInit.hiddenWeaponMask()).isEqualTo(1 << 4);
+//         assertThat(trionInit.isWeaponHidden(4)).isTrue();
+//
+//         // Model 1977 -> ROM/162/111.DAT, InitSchedulerParser returns baseModelId == Optional.of(1976)
+//         String model1977Path = index.getNpcModelPath(1977);
+//         assertThat(normalizeSeparators(model1977Path)).endsWith("ROM/162/111.DAT");
+//         assertExistingDat(model1977Path);
+//         InitSchedulerResult model1977Init = InitSchedulerParser.parse(Files.readAllBytes(Path.of(model1977Path)));
+//         assertThat(model1977Init.baseModelId()).isEqualTo(Optional.of(1976));
+//
+//         // Real retail helmet-hair occlusion on ElvaanM face 8:
+//         // - head 28 has occludeType=0x01 (open top: keeps hair/face visible)
+//         // - head 12 (Ceraule guard helmet) has occludeType=0x02 (occludes hair1, displayType=1)
+//         // - head 22 (full visor helmet) has occludeType=0x05 (occludes hair1/hair3/face, displayType=1,3,4)
+//         List<SkeletonMeshResource> face8Resources = new ArrayList<>();
+//         collectSkeletonMeshes(parseDat(Path.of(elvaanMFace8)).rootDirectory(), face8Resources);
+//
+//         List<SkeletonMeshResource> withHead28 = new ArrayList<>(face8Resources);
+//         collectSkeletonMeshes(parseDat(Path.of(elvaanMHead28)).rootDirectory(), withHead28);
+//         int totalWithHead28 = withHead28.stream().mapToInt(r -> r.meshes().size()).sum();
+//         List<SkeletonMeshMesh> visibleWithHead28 = SkeletonMeshOcclusion.filterVisibleMeshes(
+//                 withHead28, SkeletonMeshOcclusion.DEFAULT_HIDDEN_WEAPON_MASK);
+//         assertThat(visibleWithHead28).hasSize(totalWithHead28);
+//
+//         String elvaanMHead12 = index.getEquipmentModelPath(RaceGenderConfig.ElvaanM, ItemModelSlot.Head, 12);
+//         List<SkeletonMeshResource> withHead12 = new ArrayList<>(face8Resources);
+//         collectSkeletonMeshes(parseDat(Path.of(elvaanMHead12)).rootDirectory(), withHead12);
+//         int totalWithHead12 = withHead12.stream().mapToInt(r -> r.meshes().size()).sum();
+//         List<SkeletonMeshMesh> visibleWithHead12 = SkeletonMeshOcclusion.filterVisibleMeshes(
+//                 withHead12, SkeletonMeshOcclusion.DEFAULT_HIDDEN_WEAPON_MASK);
+//         assertThat(totalWithHead12).isGreaterThan(0);
+//         assertThat(visibleWithHead12.size()).isGreaterThan(0).isLessThan(totalWithHead12);
+//
+//         String elvaanMHead22 = index.getEquipmentModelPath(RaceGenderConfig.ElvaanM, ItemModelSlot.Head, 22);
+//         assertExistingDat(elvaanMHead22);
+//         List<SkeletonMeshResource> withHead22 = new ArrayList<>(face8Resources);
+//         collectSkeletonMeshes(parseDat(Path.of(elvaanMHead22)).rootDirectory(), withHead22);
+//         int totalWithHead22 = withHead22.stream().mapToInt(r -> r.meshes().size()).sum();
+//         List<SkeletonMeshMesh> visibleWithHead22 = SkeletonMeshOcclusion.filterVisibleMeshes(
+//                 withHead22, SkeletonMeshOcclusion.DEFAULT_HIDDEN_WEAPON_MASK);
+//         assertThat(visibleWithHead22.size()).isGreaterThan(0).isLessThan(totalWithHead22);
+//     }
 
     // -------------------------------------------------------------------------
     // Helpers

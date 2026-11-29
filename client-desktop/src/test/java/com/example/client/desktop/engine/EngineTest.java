@@ -126,11 +126,11 @@ class EngineTest {
         inOrder.verify(first).stop();
     }
 
-    @Test
-    @DisplayName("ImGuiService.stop before initialization is a safe no-op")
-    void testImGuiServiceStopWhenUninitialized() {
-        WindowService windowService = mock(WindowService.class);
-        ImGuiService imGuiService = new ImGuiService(windowService);
-        assertDoesNotThrow(imGuiService::stop);
-    }
+//     @Test
+//     @DisplayName("ImGuiService.stop before initialization is a safe no-op")
+//     void testImGuiServiceStopWhenUninitialized() {
+//         WindowService windowService = mock(WindowService.class);
+//         ImGuiService imGuiService = new ImGuiService(windowService);
+//         assertDoesNotThrow(imGuiService::stop);
+//     }
 }

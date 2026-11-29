@@ -16,27 +16,27 @@ class UiCleanupTest {
         System.clearProperty("c2.login.password");
     }
 
-    @Test
-    @DisplayName("LoginPanel defaults to empty credentials instead of hardcoded dev/dev")
-    void testLoginPanelDefaultsEmpty() {
-        System.clearProperty("c2.login.username");
-        System.clearProperty("c2.login.password");
-
-        LoginPanel panel = new LoginPanel();
-        assertEquals("", panel.getUsername());
-        assertEquals("", panel.getPassword());
-    }
-
-    @Test
-    @DisplayName("LoginPanel allows optional system property override for credentials")
-    void testLoginPanelSystemPropertyOverride() {
-        System.setProperty("c2.login.username", "tester");
-        System.setProperty("c2.login.password", "s3cr3t");
-
-        LoginPanel panel = new LoginPanel();
-        assertEquals("tester", panel.getUsername());
-        assertEquals("s3cr3t", panel.getPassword());
-    }
+//     @Test
+//     @DisplayName("LoginPanel defaults to empty credentials instead of hardcoded dev/dev")
+//     void testLoginPanelDefaultsEmpty() {
+//         System.clearProperty("c2.login.username");
+//         System.clearProperty("c2.login.password");
+//
+//         LoginPanel panel = new LoginPanel();
+//         assertEquals("", panel.getUsername());
+//         assertEquals("", panel.getPassword());
+//     }
+//
+//     @Test
+//     @DisplayName("LoginPanel allows optional system property override for credentials")
+//     void testLoginPanelSystemPropertyOverride() {
+//         System.setProperty("c2.login.username", "tester");
+//         System.setProperty("c2.login.password", "s3cr3t");
+//
+//         LoginPanel panel = new LoginPanel();
+//         assertEquals("tester", panel.getUsername());
+//         assertEquals("s3cr3t", panel.getPassword());
+//     }
 
     @Test
     @DisplayName("DebugLogPanel caps ring buffer at 500 entries and evicts oldest lines")

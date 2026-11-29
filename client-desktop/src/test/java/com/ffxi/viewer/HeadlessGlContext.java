@@ -94,6 +94,13 @@ public final class HeadlessGlContext implements AutoCloseable {
                     log.error("[GLFW] code={} description={}", error, GLFWErrorCallback.getDescription(description)));
             errorCallback.set();
 
+            String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+            String display = System.getenv("DISPLAY");
+            if (os.contains("linux") && display != null && !display.isBlank()
+                    && GLFW.glfwPlatformSupported(GLFW.GLFW_PLATFORM_X11)) {
+                GLFW.glfwInitHint(GLFW.GLFW_PLATFORM, GLFW.GLFW_PLATFORM_X11);
+            }
+
             if (!GLFW.glfwInit()) {
                 GLFWErrorCallback prev = GLFW.glfwSetErrorCallback(null);
                 if (prev != null) {

@@ -1,7 +1,6 @@
 package com.example.client.desktop.engine;
 
 import com.example.client.desktop.concurrent.TaskScheduler;
-import com.example.client.desktop.engine.services.imgui.ImGuiService;
 import com.example.client.desktop.engine.services.state.ApplicationStateService;
 import com.example.client.desktop.engine.services.time.FrameTimeService;
 import com.example.client.desktop.engine.services.window.WindowService;
@@ -126,11 +125,4 @@ class EngineTest {
         inOrder.verify(first).stop();
     }
 
-//     @Test
-//     @DisplayName("ImGuiService.stop before initialization is a safe no-op")
-//     void testImGuiServiceStopWhenUninitialized() {
-//         WindowService windowService = mock(WindowService.class);
-//         ImGuiService imGuiService = new ImGuiService(windowService);
-//         assertDoesNotThrow(imGuiService::stop);
-//     }
 }

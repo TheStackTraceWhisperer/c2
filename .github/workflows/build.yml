@@ -1,4 +1,4 @@
-name: Java CI Build & Visual Test Artifacts
+name: Java CI Build & Test
 
 # Automatic triggers temporarily disabled per user request while running builds locally
 on:
@@ -14,7 +14,7 @@ on:
 
 jobs:
   build-and-test:
-    name: Build & Test with Visual Snapshot Artifacts
+    name: Build & Test
     runs-on: ubuntu-latest
 
     steps:
@@ -34,19 +34,7 @@ jobs:
       - name: Build and Run Tests
         run: ./mvnw -B test -Dsurefire.failIfNoSpecifiedTests=false
         env:
-          C2_SNAPSHOTS_DIR: target/snapshots
           C2_RENDERDOC_DIR: target/renderdoc
-
-      - name: Upload Scene Visual Snapshots & RenderDoc Captures
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: scene-visual-snapshots
-          path: |
-            **/target/snapshots/*.png
-            **/target/renderdoc/*.rdc
-          if-no-files-found: ignore
-          retention-days: 14
 
       - name: Upload Surefire Test Reports on Failure
         uses: actions/upload-artifact@v4

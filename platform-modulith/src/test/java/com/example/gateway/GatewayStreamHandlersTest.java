@@ -165,34 +165,6 @@ class GatewayStreamHandlersTest {
     }
   }
 
-//   @Test
-//   @DisplayName("GatewayInboundStreamHandler flushes queued envelopes cleanly without leaks after stream failure recovery")
-//   void testPendingQueueReleasedOnStreamCreationFailure() {
-//     AtomicReference<Promise<QuicChannel>> pendingPromise = new AtomicReference<>();
-//     QuicGateway gw = createGateway(createStubConnManager(pendingPromise, false));
-//     EmbeddedChannel clientChannel = new EmbeddedChannel(new ClientEnvelopeCodec(), new GatewayInboundStreamHandler(gw));
-//     ClientSession session = new ClientSession(105L, null, 100, 100);
-//     clientChannel.attr(ClientSession.KEY).set(session);
-//
-//     ByteBuf p1 = clientChannel.alloc().buffer(4).writeInt(11);
-//     ByteBuf p2 = clientChannel.alloc().buffer(4).writeInt(22);
-//     try {
-//       assertThat(clientChannel.writeInbound(new ClientEnvelope(ServiceType.AUTH, MessageType.PING, p1))).isFalse();
-//       assertThat(clientChannel.writeInbound(new ClientEnvelope(ServiceType.AUTH, MessageType.PING, p2))).isFalse();
-//       assertThat(p1.refCnt()).isEqualTo(1);
-//       assertThat(p2.refCnt()).isEqualTo(1);
-//
-//       pendingPromise.get().setFailure(new IllegalStateException("Backend stream failed"));
-//       clientChannel.runPendingTasks();
-//
-//       assertThat(p1.refCnt()).isZero();
-//       assertThat(p2.refCnt()).isZero();
-//       GatewayErrorResponse err = decodeOutboundError(clientChannel);
-//       assertThat(err.errorCode()).isEqualTo(GatewayErrorResponse.ERROR_SERVICE_UNAVAILABLE);
-//     } finally {
-//       clientChannel.finishAndReleaseAll();
-//     }
-//   }
 
   @Test
   @DisplayName("GatewayInboundStreamHandler sends ERROR_SERVICE_UNAVAILABLE and releases queued frames on connect failure")

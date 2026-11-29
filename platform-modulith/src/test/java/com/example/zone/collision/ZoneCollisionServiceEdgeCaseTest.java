@@ -17,12 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.data.Offset.offset;
@@ -30,7 +25,6 @@ import static org.assertj.core.data.Offset.offset;
 class ZoneCollisionServiceEdgeCaseTest {
 
   private ZoneCollisionService collisionService;
-  private CollisionObject sharedCollisionObject;
 
   @BeforeEach
   void setUp() {
@@ -45,7 +39,6 @@ class ZoneCollisionServiceEdgeCaseTest {
     collisionService = new ZoneCollisionService(props);
     CollisionMap syntheticMap = buildSyntheticCollisionMap();
     collisionService.registerCollisionMap(230, syntheticMap);
-    sharedCollisionObject = syntheticMap.getGroup(0, 0).collisionObjects().get(0);
   }
 
   @Test
@@ -136,31 +129,6 @@ class ZoneCollisionServiceEdgeCaseTest {
     assertThat(wallRes.x()).isCloseTo(1.9f, offset(0.01f));
   }
 
-//   @Test
-//   @DisplayName("CollisionObject thread-safe lazy initialization returns consistent worldSpaceTriangles and worldSpaceBoundingBox")
-//   void testCollisionObjectConcurrentLazyInitialization() throws Exception {
-//     int threads = 8;
-//     ExecutorService pool = Executors.newFixedThreadPool(threads);
-//     try {
-//       List<Callable<Integer>> tasks = new ArrayList<>();
-//       for (int i = 0; i < threads; i++) {
-//         tasks.add(() -> {
-//           var tris = sharedCollisionObject.worldSpaceTriangles();
-//           var box = sharedCollisionObject.worldSpaceBoundingBox();
-//           assertThat(tris).hasSize(4);
-//           assertThat(box.min().y()).isEqualTo(-10.0f);
-//           assertThat(box.max().y()).isEqualTo(2.0f);
-//           return tris.size();
-//         });
-//       }
-//       List<Future<Integer>> futures = pool.invokeAll(tasks);
-//       for (Future<Integer> f : futures) {
-//         assertThat(f.get()).isEqualTo(4);
-//       }
-//     } finally {
-//       pool.shutdownNow();
-//     }
-//   }
 
   private static CollisionMap buildSyntheticCollisionMap() {
     List<CollisionTriangle> triangles = List.of(

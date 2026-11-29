@@ -9,16 +9,12 @@ import com.example.server.concurrent.VirtualThreadTaskDispatcher;
 import com.example.server.entity.CharacterRecord;
 import com.example.server.entity.CharacterStateSnapshot;
 import com.example.server.entity.NpcRecord;
-import com.example.server.entity.ZoneInstanceRecord;
 import com.example.server.entity.ZoneLineRecord;
-import com.example.server.protocol.SetSessionZoneControlMessage;
 import com.example.server.repository.CharacterRepository;
 import com.example.server.repository.NpcJdbcRepository;
-import com.example.server.repository.ZoneInstanceJdbcRepository;
 import com.example.server.repository.ZoneLineJdbcRepository;
 import com.example.support.SyntheticCollisionFixtures;
 import com.example.support.TestEmbeddedChannelUtil;
-import com.example.world.dto.ZoneTransferNotification;
 import com.example.zone.collision.ZoneCollisionService;
 import com.example.zone.dto.ActorAppearance;
 import com.example.zone.dto.ActorLookType;
@@ -31,11 +27,7 @@ import com.example.zone.patrol.NpcPatrolSimulation;
 import com.example.zone.patrol.NpcPatrolWaypoint;
 import com.example.zone.spatial.SpatialGrid;
 import com.example.zone.state.ZoneEntityState;
-import io.netty.channel.ChannelHandlerContext;
-import io.netty.channel.ChannelOutboundHandlerAdapter;
-import io.netty.channel.ChannelPromise;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -46,7 +38,6 @@ import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -230,123 +221,6 @@ class ZoneSimulationEngineTest {
 
 
 
-//     @Test
-//     @DisplayName("Swept-OBB zoneline collision triggers ZoneTransferNotification, updates DB position, and deregisters entity")
-//     void testZonelineSweptObbTransition() {
-//         engine.start();
-//
-//         Assumptions.assumeTrue(!engine.getCachedZoneLines().isEmpty(),
-//                 "Retail DAT zone lines unavailable in test environment");
-//         var zoneline = engine.getCachedZoneLines().get(0);
-//
-//         long playerId = 3001L;
-//         float startX = zoneline.centerX() - 0.5f;
-//         float startY = zoneline.centerY();
-//         float startZ = zoneline.centerZ();
-//         float targetX = zoneline.centerX() + 0.5f;
-//
-//         charRepo.records.put(playerId, new CharacterRecord(
-//                 1L, playerId, 1, "ZoningHero", (short) 1, (short) 0, (short) 1,
-//                 (short) 1, (short) 1, (short) 1, (short) 1, (short) 1, (short) 0, (short) 0,
-//                 230, startX, startY, startZ, 0.0f, 0.0f,
-//                 230, startX, startY, startZ, Instant.now()
-//         ));
-//
-//         try (var harness = TestEmbeddedChannelUtil.createHarness()) {
-//             engine.registerSessionEntity(99999L, playerId, harness.ctx());
-//
-//             PlayerMovementRequest request = new PlayerMovementRequest(
-//                     targetX, startY, startZ,
-//                     2.0f, 0.0f, 0.0f,
-//                     0.0f, 0.0f,
-//                     (byte) 0,
-//                     1L
-//             );
-//             engine.enqueueMovement(harness.ctx(), 99999L, playerId, request);
-//
-//             await().atMost(2, TimeUnit.SECONDS).untilAsserted(() -> {
-//                 assertThat(harness.outbound()).anyMatch(SetSessionZoneControlMessage.class::isInstance);
-//                 assertThat(harness.outbound()).anyMatch(ZoneTransferNotification.class::isInstance);
-//             });
-//
-//             ZoneTransferNotification transfer = harness.outbound().stream()
-//                     .filter(ZoneTransferNotification.class::isInstance)
-//                     .map(ZoneTransferNotification.class::cast)
-//                     .findFirst()
-//                     .orElseThrow();
-//
-//             assertThat(transfer.targetZoneId()).isEqualTo(zoneline.targetZoneId());
-//             assertThat(transfer.spawnX()).isEqualTo(zoneline.destX());
-//             assertThat(transfer.spawnY()).isEqualTo(zoneline.destY());
-//             assertThat(transfer.spawnZ()).isEqualTo(zoneline.destZ());
-//
-//             assertThat(engine.getEntity(playerId)).isNull();
-//             assertThat(spatialGrid.getNearbyEntities(targetX, startZ)).doesNotContain(playerId);
-//
-//             CharacterRecord updated = charRepo.records.get(playerId);
-//             assertThat(updated.zoneId()).isEqualTo(zoneline.targetZoneId());
-//             assertThat(updated.posX()).isEqualTo(zoneline.destX());
-//             assertThat(updated.posY()).isEqualTo(zoneline.destY());
-//             assertThat(updated.posZ()).isEqualTo(zoneline.destZ());
-//         }
-//     }
-//
-//     @Test
-//     @DisplayName("LSB Validation: Authentic LandSandBoat NPCs loaded from database repository into spatial grid")
-//     void testAuthenticLandSandBoatNpcsLoadedAndSpawned() {
-//         NpcJdbcRepository mockNpcRepo = npcRepoReturning(List.of(
-//                 new NpcRecord(
-//                         17719297L, "Ceraule",
-//                         -86.077f, 1.999f, -34.793f, (short) 115,
-//                         230, "normal", 27, (short) 1, (short) 32, (short) 14,
-//                         "equipped", (short) 3, (short) 2,
-//                         4108, 8204, 12300, 16396, 20492, 24576, 28672, 0, 0, true
-//                 ),
-//                 new NpcRecord(
-//                         17719298L, "Aubejart",
-//                         2.900f, -1.999f, 46.644f, (short) 64,
-//                         230, "normal", 27, (short) 1, (short) 32, (short) 8,
-//                         "equipped", (short) 3, (short) 8,
-//                         4124, 8220, 12316, 16412, 20508, 24576, 28672, 0, 0, true
-//                 )
-//         ));
-//
-//         ZoneSimulationEngine engineWithNpcs = new ZoneSimulationEngine(
-//                 props,
-//                 spatialGrid,
-//                 charRepo,
-//                 zoneLineRepo,
-//                 dispatcher,
-//                 collisionService,
-//                 new NpcPatrolSimulation(),
-//                 mockNpcRepo
-//         );
-//         engineWithNpcs.start();
-//
-//         try {
-//             assertThat(engineWithNpcs.getEntity(17719297L)).isNotNull();
-//             ZoneEntityState ceraule = engineWithNpcs.getEntity(17719297L);
-//             assertThat(ceraule.getName()).isEqualTo("Ceraule");
-//             assertThat(ceraule.getX()).isEqualTo(-86.077f);
-//             assertThat(ceraule.getY()).isEqualTo(1.999f);
-//             assertThat(ceraule.getZ()).isEqualTo(-34.793f);
-//             assertThat(ceraule.getYaw()).isEqualTo((((115 * 360.0f / 256.0f) + 90.0f) % 360.0f));
-//             assertThat(ceraule.getAnimationSub()).isEqualTo(1);
-//             assertThat(ceraule.isNpc()).isTrue();
-//
-//             assertThat(engineWithNpcs.getEntity(17719298L)).isNotNull();
-//             ZoneEntityState aubejart = engineWithNpcs.getEntity(17719298L);
-//             assertThat(aubejart.getName()).isEqualTo("Aubejart");
-//             assertThat(aubejart.getYaw()).isEqualTo((((64 * 360.0f / 256.0f) + 90.0f) % 360.0f));
-//             assertThat(aubejart.getAnimationSub()).isEqualTo(1);
-//
-//             // Verify spatial grid indexing
-//             Set<Long> nearby = spatialGrid.getNearbyEntities(-86.0f, -34.0f);
-//             assertThat(nearby).contains(17719297L);
-//         } finally {
-//             engineWithNpcs.stop();
-//         }
-//     }
 
     @Test
     @DisplayName("LSB Spawn Filter: loadAuthenticNpcs registers valid actors and skips doors, ships, status_4, blanks, zero-model standard, and cutscene_only")
@@ -803,134 +677,6 @@ class ZoneSimulationEngineTest {
         }
     }
 
-//     @Test
-//     @DisplayName("Cross-zone transfer: processes remaining players in same tick, sequences DB before SetSessionZoneControlMessage + ZoneTransferNotification, and aborts on DB error")
-//     void testCrossZoneTransferContinuesOtherPlayersAndSequencesPersistence() {
-//         ZoneLineRecord syntheticLine = new ZoneLineRecord(
-//                 99, 230, 231, "SanDoriaGate", "DISCRETE",
-//                 50.0f, 0.0f, 50.0f, 2.0f, 5.0f, 2.0f, 0.0f,
-//                 80.0f, -2.0f, -140.0f, 0.0f, 0.0f,
-//                 0f, 0f, 0f, 1000, 0.5f
-//         );
-//         ZoneLineJdbcRepository lineRepo = zoneLineRepoReturning(List.of(syntheticLine));
-//         ZoneInstanceJdbcRepository instanceRepo = (ZoneInstanceJdbcRepository) Proxy.newProxyInstance(
-//                 ZoneInstanceJdbcRepository.class.getClassLoader(),
-//                 new Class<?>[]{ZoneInstanceJdbcRepository.class},
-//                 (proxy, method, args) -> {
-//                     if ("findByWorldIdAndZoneIdAndIsStaticTrue".equals(method.getName())
-//                             && Integer.valueOf(1).equals(args[0])
-//                             && Integer.valueOf(231).equals(args[1])) {
-//                         return Optional.of(new ZoneInstanceRecord(
-//                                 2, 1, 231, "DEFAULT", "10.20.30.40", 9231, "ONLINE", true, Instant.now()
-//                         ));
-//                     }
-//                     return Optional.empty();
-//                 }
-//         );
-//
-//         List<String> eventOrder = new CopyOnWriteArrayList<>();
-//         AtomicBoolean failUpdate = new AtomicBoolean(false);
-//         AtomicInteger failedUpdateAttempts = new AtomicInteger(0);
-//         TestCharacterRepository orderedRepo = new TestCharacterRepository() {
-//             @Override
-//             public void updatePosition(long characterId, int zoneId, float posX, float posY, float posZ, float rotYaw, float rotPitch) {
-//                 if (failUpdate.get()) {
-//                     failedUpdateAttempts.incrementAndGet();
-//                     throw new IllegalStateException("Simulated DB failure");
-//                 }
-//                 eventOrder.add("DB_UPDATE");
-//                 super.updatePosition(characterId, zoneId, posX, posY, posZ, rotYaw, rotPitch);
-//             }
-//         };
-//
-//         orderedRepo.records.put(8001L, characterRecord(8001L, 1, "TransferringPlayer", 230, 49.5f, 0f, 50f));
-//         orderedRepo.records.put(8002L, characterRecord(8002L, 1, "RemainingPlayer", 230, 10.0f, 0f, 10f));
-//
-//         ZoneSimulationEngine transferEngine = new ZoneSimulationEngine(
-//                 props, spatialGrid, orderedRepo, lineRepo, dispatcher, collisionService,
-//                 new NpcPatrolSimulation(), null, instanceRepo
-//         );
-//
-//         try (var chA = TestEmbeddedChannelUtil.createHarness();
-//              var chB = TestEmbeddedChannelUtil.createHarness()) {
-//             chA.channel().pipeline().addFirst(new ChannelOutboundHandlerAdapter() {
-//                 @Override
-//                 public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
-//                     eventOrder.add(msg.getClass().getSimpleName());
-//                     super.write(ctx, msg, promise);
-//                 }
-//             });
-//
-//             transferEngine.start();
-//             transferEngine.registerSessionEntity(801L, 8001L, chA.ctx());
-//             transferEngine.registerSessionEntity(802L, 8002L, chB.ctx());
-//
-//             // Enqueue BOTH Player A (triggers zoneline) AND Player B (normal movement) before single tick
-//             await().atMost(2, TimeUnit.SECONDS).untilAsserted(() -> {
-//                 assertThat(transferEngine.getEntity(8001L)).isNotNull();
-//                 assertThat(transferEngine.getEntity(8002L)).isNotNull();
-//             });
-//
-//             transferEngine.enqueueMovement(chA.ctx(), 801L, 8001L, new PlayerMovementRequest(
-//                     50.5f, 0f, 50f, 1f, 0f, 0f, 0f, 0f, MovementFlags.FORWARD, 1L));
-//             transferEngine.enqueueMovement(chB.ctx(), 802L, 8002L, new PlayerMovementRequest(
-//                     10.5f, 0f, 10f, 1f, 0f, 0f, 0f, 0f, MovementFlags.FORWARD, 1L));
-//
-//             await().atMost(2, TimeUnit.SECONDS).untilAsserted(() -> {
-//                 assertThat(chA.outbound()).anySatisfy(p -> assertThat(p).isInstanceOf(ZoneTransferNotification.class));
-//                 assertThat(chB.outbound()).anySatisfy(p -> assertThat(p).isInstanceOf(PlayerMovementResponse.class));
-//             });
-//
-//             // 1. Both SetSessionZoneControlMessage (first) and ZoneTransferNotification (second) emitted AFTER DB_UPDATE
-//             assertThat(eventOrder).containsSubsequence("DB_UPDATE", "SetSessionZoneControlMessage", "ZoneTransferNotification");
-//
-//             SetSessionZoneControlMessage ctrl = chA.outbound().stream()
-//                     .filter(SetSessionZoneControlMessage.class::isInstance)
-//                     .map(SetSessionZoneControlMessage.class::cast)
-//                     .findFirst().orElseThrow();
-//             assertThat(ctrl.zoneId()).isEqualTo(231);
-//             assertThat(ctrl.host()).isEqualTo("10.20.30.40");
-//             assertThat(ctrl.port()).isEqualTo(9231);
-//
-//             ZoneTransferNotification notif = chA.outbound().stream()
-//                     .filter(ZoneTransferNotification.class::isInstance)
-//                     .map(ZoneTransferNotification.class::cast)
-//                     .findFirst().orElseThrow();
-//             assertThat(notif.targetZoneId()).isEqualTo(231);
-//             assertThat(notif.zoneHost()).isEqualTo("10.20.30.40");
-//             assertThat(notif.zonePort()).isEqualTo(9231);
-//             assertThat(notif.spawnX()).isEqualTo(80.0f);
-//             assertThat(notif.spawnY()).isEqualTo(-2.0f);
-//             assertThat(notif.spawnZ()).isEqualTo(-140.0f);
-//
-//             // 2. Player B was still processed in the same tick (continue, not return!)
-//             PlayerMovementResponse respB = chB.outbound().stream()
-//                     .filter(PlayerMovementResponse.class::isInstance)
-//                     .map(PlayerMovementResponse.class::cast)
-//                     .findFirst().orElseThrow();
-//             assertThat(respB.characterId()).isEqualTo(8002L);
-//
-//             // 3. DB failure during transfer must NOT ghost-transfer the player
-//             chA.outbound().clear();
-//             orderedRepo.records.put(8003L, characterRecord(8003L, 1, "FailHero", 230, 49.5f, 0f, 50f));
-//             failUpdate.set(true);
-//             transferEngine.registerSessionEntity(803L, 8003L, chA.ctx());
-//             await().atMost(2, TimeUnit.SECONDS).untilAsserted(() ->
-//                     assertThat(transferEngine.getEntity(8003L)).isNotNull()
-//             );
-//
-//             transferEngine.enqueueMovement(chA.ctx(), 803L, 8003L, new PlayerMovementRequest(
-//                     50.5f, 0f, 50f, 1f, 0f, 0f, 0f, 0f, MovementFlags.FORWARD, 2L));
-//             await().atMost(2, TimeUnit.SECONDS).untilAsserted(() -> {
-//                 assertThat(failedUpdateAttempts.get()).isGreaterThanOrEqualTo(1);
-//                 assertThat(transferEngine.getEntity(8003L)).isNotNull();
-//             });
-//             assertThat(transferEngine.getEntity(8003L).getX()).isEqualTo(49.5f);
-//             assertThat(chA.outbound()).noneMatch(p -> p instanceof SetSessionZoneControlMessage || p instanceof ZoneTransferNotification);
-//         } finally {
-//             transferEngine.stop();
-//         }
-//     }
 
     @Test
     @DisplayName("Actor model safety: removeEntityBySession routes via commandQueue and movementQueue enforces 4096 cap")
@@ -1160,46 +906,6 @@ class ZoneSimulationEngineTest {
         }
     }
 
-//     @Test
-//     @DisplayName("ZoneSimulationEngine seeds Zone #230 Glenne sentry patrol from ZonePatrolCatalog when enabled")
-//     void testSeedsAuthenticZonePatrolRoutesWhenEnabled() {
-//         ZoneServerProperties patrolProps = new ZoneServerProperties();
-//         patrolProps.setHost("127.0.0.1");
-//         patrolProps.setPort(9000);
-//         patrolProps.setZoneId(230);
-//         patrolProps.setCollisionEnabled(false);
-//         patrolProps.setNpcPatrolsEnabled(true);
-//
-//         NpcJdbcRepository npcRepo = npcRepoReturning(List.of(
-//                 new NpcRecord(
-//                         17719340L, "Glenne",
-//                         -121.512833f, -2.0f, 14.492509f, (short) 64,
-//                         230, "normal", 0, (short) 0, (short) 0, (short) 8,
-//                         "equipped", (short) 2, (short) 4,
-//                         4096, 8200, 12296, 16392, 20488, 24576, 28672, 0, 0, true
-//                 )
-//         ));
-//
-//         NpcPatrolSimulation patrolSim = new NpcPatrolSimulation();
-//         ZoneSimulationEngine patrolEngine = new ZoneSimulationEngine(
-//                 patrolProps, new SpatialGrid(), charRepo, zoneLineRepo, dispatcher,
-//                 new ZoneCollisionService(patrolProps), patrolSim, npcRepo
-//         );
-//         try {
-//             patrolEngine.start();
-//
-//             assertThat(patrolSim.getAgentCount()).isEqualTo(1);
-//             assertThat(patrolSim.getAgent(17719340L)).isNotNull();
-//             float startX = patrolEngine.getEntity(17719340L).getX();
-//             // Advance past first waypoint dwell (1.0s = 20 ticks) so patrol begins walking West (-X)
-//             for (int i = 0; i < 40; i++) {
-//                 patrolEngine.tick();
-//             }
-//             assertThat(patrolEngine.getEntity(17719340L).getX()).isLessThan(startX);
-//         } finally {
-//             patrolEngine.stop();
-//         }
-//     }
 
     @Test
     @DisplayName("ZoneSimulationEngine skips patrol registration when npcPatrolsEnabled is false")

@@ -1,8 +1,6 @@
 package com.example.client.desktop.scene;
 
-import com.example.asset.config.FfxiPathConfig;
 import com.ffxi.model.SkeletonResource;
-import com.ffxi.tables.RaceGenderConfig;
 import com.ffxi.viewer.AuthenticCharacterInstance;
 import com.ffxi.viewer.model.LoadedCharacter;
 import org.joml.Matrix4f;
@@ -10,13 +8,10 @@ import org.joml.Vector3f;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class WorldSceneTest {
 
@@ -96,23 +91,6 @@ class WorldSceneTest {
         assertTrue(playerModel.isClosed(), "WorldScene.close must dispose remaining actor visual models");
     }
 
-//     @Test
-//     @DisplayName("WorldScene loads zone interactions headlessly from retail DAT files")
-//     void testWorldSceneLoadZoneInteractions() {
-//         Path ffxiRoot = FfxiPathConfig.resolveFfxiInstallDirectory();
-//         assumeTrue(Files.isDirectory(ffxiRoot) && FfxiPathConfig.resolveRomFile("ROM/1/31.DAT").isPresent(),
-//                 "Retail FFXI installation required at " + ffxiRoot);
-//
-//         try (WorldScene scene = new WorldScene()) {
-//             scene.loadZone(ffxiRoot, 230); // South San d'Oria
-//
-//             assertFalse(scene.getZoneInteractions().isEmpty(),
-//                     "South San d'Oria (Zone 230) must contain authentic zone interactions");
-//
-//             boolean hasEntrance = scene.getZoneInteractions().stream().anyMatch(com.example.asset.interaction.ZoneInteraction::isZoneEntrance);
-//             assertTrue(hasEntrance, "Zone 230 must contain at least one retail zone entrance");
-//         }
-//     }
 
     @Test
     @DisplayName("WorldScene.resolveEffectModelMatrix aligns local +X toward camera for BillboardMode.CAMERA")

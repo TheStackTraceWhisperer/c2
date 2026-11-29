@@ -2,18 +2,15 @@ package com.example.client.handler;
 
 import com.example.client.state.ClientConnectionState;
 import com.example.client.state.ClientState;
-import com.example.common.dto.PongMessage;
 import com.example.lobby.dto.CreateCharacterResponse;
 import com.example.login.dto.LoginResponse;
 import com.example.world.dto.JoinWorldResponse;
 import com.example.world.dto.ZoneTransferNotification;
 import com.example.zone.dto.EntitySpawnRecord;
 import com.example.zone.dto.ZoneStateDeltaMessage;
-import jakarta.inject.Inject;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Constructor;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -134,15 +131,4 @@ class ClientHandlersTest {
     assertEquals(2, state.getRemoteEntities().size());
   }
 
-//   @Test
-//   @DisplayName("PongPacketHandler has @Inject on ClientState constructor and records latency")
-//   void testPongPacketHandlerInjectAndLatency() throws NoSuchMethodException {
-//     Constructor<PongPacketHandler> ctor = PongPacketHandler.class.getConstructor(ClientState.class);
-//     assertNotNull(ctor.getAnnotation(Inject.class));
-//
-//     ClientState state = new ClientState();
-//     PongPacketHandler handler = new PongPacketHandler(state);
-//     handler.handle(null, new PongMessage(System.currentTimeMillis() - 25L, "PONG"));
-//     assertTrue(state.getCurrentLatencyMs() >= 20L);
-//   }
 }

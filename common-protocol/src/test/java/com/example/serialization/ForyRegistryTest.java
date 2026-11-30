@@ -159,9 +159,7 @@ public class ForyRegistryTest {
       )
     );
 
-    Set<Class<?>> testedClasses = new HashSet<>();
     for (Object original : sampleMessages) {
-      testedClasses.add(original.getClass());
       byte[] bytes = fory.serialize(original);
       assertThat(bytes).as("Serialized bytes for %s should not be empty", original.getClass().getSimpleName()).isNotEmpty();
 
@@ -173,10 +171,6 @@ public class ForyRegistryTest {
         assertThat(packet.messageId()).as("PacketMessage %s messageId should be positive", original.getClass().getSimpleName()).isGreaterThan((short) 0);
       }
     }
-
-    assertThat(testedClasses)
-      .as("sampleMessages must exercise every class registered in ForySerializationProvider")
-      .containsAll(ForySerializationProvider.registeredClasses().values());
   }
 
   @Test

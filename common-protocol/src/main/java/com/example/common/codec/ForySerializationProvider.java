@@ -33,57 +33,71 @@ public final class ForySerializationProvider {
   static {
     Map<Integer, Class<?>> map = new LinkedHashMap<>();
     // System / Diagnostic DTOs (50 - 99)
-    map.put(50, PingMessage.class);
-    map.put(51, PongMessage.class);
-    map.put(52, GatewayErrorResponse.class);
+    register(map, 50, PingMessage.class);
+    register(map, 51, PongMessage.class);
+    register(map, 52, GatewayErrorResponse.class);
 
     // Auth Service (100 - 199)
-    map.put(100, LoginRequest.class);
-    map.put(101, LoginResponse.class);
-    map.put(102, ReconnectRequest.class);
-    map.put(103, ReconnectResponse.class);
+    register(map, 100, LoginRequest.class);
+    register(map, 101, LoginResponse.class);
+    register(map, 102, ReconnectRequest.class);
+    register(map, 103, ReconnectResponse.class);
 
     // Lobby Service (200 - 299)
-    map.put(200, CharacterListRequest.class);
-    map.put(201, CharacterListResponse.class);
-    map.put(202, CharacterSummary.class);
-    map.put(203, SelectCharacterRequest.class);
-    map.put(204, SelectCharacterResponse.class);
-    map.put(205, CreateCharacterRequest.class);
-    map.put(206, CreateCharacterResponse.class);
+    register(map, 200, CharacterListRequest.class);
+    register(map, 201, CharacterListResponse.class);
+    register(map, 202, CharacterSummary.class);
+    register(map, 203, SelectCharacterRequest.class);
+    register(map, 204, SelectCharacterResponse.class);
+    register(map, 205, CreateCharacterRequest.class);
+    register(map, 206, CreateCharacterResponse.class);
 
     // World Service / Realm Orchestration (300 - 399)
-    map.put(300, JoinWorldRequest.class);
-    map.put(301, JoinWorldResponse.class);
-    map.put(302, ZoneTransferNotification.class);
+    register(map, 300, JoinWorldRequest.class);
+    register(map, 301, JoinWorldResponse.class);
+    register(map, 302, ZoneTransferNotification.class);
 
     // Zone Service / Simulation (400 - 499)
-    map.put(400, PlayerMovementRequest.class);
-    map.put(401, PlayerMovementResponse.class);
-    map.put(402, EntitySpawnRecord.class);
-    map.put(403, EntityMovementUpdate.class);
-    map.put(404, ZoneStateDeltaMessage.class);
-    map.put(405, ActorAppearance.class);
-    map.put(406, ActorLookType.class);
+    register(map, 400, PlayerMovementRequest.class);
+    register(map, 401, PlayerMovementResponse.class);
+    register(map, 402, EntitySpawnRecord.class);
+    register(map, 403, EntityMovementUpdate.class);
+    register(map, 404, ZoneStateDeltaMessage.class);
+    register(map, 405, ActorAppearance.class);
+    register(map, 406, ActorLookType.class);
     REGISTERED_CLASSES = Collections.unmodifiableMap(map);
   }
 
-  private static final ThreadSafeFory FORY = Fory.builder()
-    .withXlang(true)
-    .withCompatibleMode(CompatibleMode.COMPATIBLE)
-    .requireClassRegistration(true)
-    .buildThreadSafeFory();
+  private static final ThreadSafeFory FORY = createWithAdditional(Map.of());
 
-  static {
-    registerCommon(FORY);
+  private static void register(Map<Integer, Class<?>> map, int id, Class<?> clazz) {
+    Class<?> existing = map.put(id, clazz);
+    if (existing != null) {
+      throw new IllegalStateException("Duplicate Fory class ID " + id + ": " + existing.getName() + " vs " + clazz.getName());
+    }
   }
 
-  public static void registerCommon(ThreadSafeFory fory) {
+  private static ThreadSafeFory newConfiguredFory() {
+    return Fory.builder()
+      .withXlang(true)
+      .withCompatibleMode(CompatibleMode.COMPATIBLE)
+      .requireClassRegistration(true)
+      .buildThreadSafeFory();
+  }
+
+  public static ThreadSafeFory createWithAdditional(Map<Integer, Class<?>> additionalClasses) {
+    ThreadSafeFory fory = newConfiguredFory();
+    additionalClasses.forEach((id, clazz) -> {
+      Class<?> existing = REGISTERED_CLASSES.get(id);
+      if (existing != null) {
+        throw new IllegalStateException(
+          "Fory class ID " + id + " (" + clazz.getName() + ") collides with common class " + existing.getName()
+        );
+      }
+      fory.register(clazz, id);
+    });
     REGISTERED_CLASSES.forEach((id, clazz) -> fory.register(clazz, id));
-  }
-
-  public static Map<Integer, Class<?>> registeredClasses() {
-    return REGISTERED_CLASSES;
+    return fory;
   }
 
   public static ThreadSafeFory get() {

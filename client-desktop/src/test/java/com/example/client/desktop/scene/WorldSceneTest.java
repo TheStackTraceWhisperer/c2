@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -19,7 +20,6 @@ class WorldSceneTest {
     @DisplayName("WorldScene shares injected SceneCamera and syncs target from localPlayerActor in THIRD_PERSON update()")
     void testWorldSceneSharedSceneCameraAndVectors() {
         SceneCamera sharedCamera = new SceneCamera();
-        sharedCamera.setMode(CameraMode.THIRD_PERSON);
         try (WorldScene scene = new WorldScene(sharedCamera)) {
             assertSame(sharedCamera, scene.getCamera());
 
@@ -47,11 +47,18 @@ class WorldSceneTest {
                 1.0f,
                 0.0f,
                 new Vector3f(),
-                Map.of()
+                Map.of(),
+                1.0f
         );
 
-        AuthenticCharacterInstance playerModel = new AuthenticCharacterInstance(dummyChar, List.of(), null, false);
-        AuthenticCharacterInstance npcModel = new AuthenticCharacterInstance(dummyChar, List.of(), null, false);
+        AtomicBoolean playerClosed = new AtomicBoolean(false);
+        AtomicBoolean npcClosed = new AtomicBoolean(false);
+        AtomicBoolean remote2Closed = new AtomicBoolean(false);
+
+        AuthenticCharacterInstance playerModel = new AuthenticCharacterInstance(
+                dummyChar, List.of(), null, false, () -> playerClosed.set(true));
+        AuthenticCharacterInstance npcModel = new AuthenticCharacterInstance(
+                dummyChar, List.of(), null, false, () -> npcClosed.set(true));
 
         try (WorldScene scene = new WorldScene()) {
             SceneActor player = new SceneActor(1L, "Aldo", SceneActor.ActorType.PLAYER);
@@ -66,29 +73,33 @@ class WorldSceneTest {
 
             SceneActor npc = new SceneActor(2L, "Kupipi", SceneActor.ActorType.NPC);
             npc.setPosition(12.0f, 0.0f, -25.0f);
+            npc.setYaw(355.0f);
             npc.setTargetTransform(14.0f, 0.0f, -25.0f, 725.0f, 0f, 0f, 0f);
             npc.setVisualModel(npcModel);
             scene.addActor(npc);
 
-            assertEquals(5.0f, npc.getTargetYaw(), 1e-4f);
+            scene.update(0.016f, com.example.common.time.VanadielTime.now());
+            assertTrue(npc.getYaw() > 355.0f && npc.getYaw() < 360.0f,
+                    "Normalized target yaw (725 -> 5 deg) must turn clockwise across 360 toward 5 deg, got " + npc.getYaw());
             assertEquals(2, scene.getActors().size());
             assertSame(npc, scene.getActor(2L));
 
             scene.removeActor(2L);
             assertNull(scene.getActor(2L));
-            assertTrue(npcModel.isClosed(), "removeActor must dispose AuthenticCharacterInstance");
+            assertTrue(npcClosed.get(), "removeActor must dispose AuthenticCharacterInstance");
             assertEquals(1, scene.getActors().size());
 
             SceneActor remote2 = new SceneActor(3L, "Curilla", SceneActor.ActorType.NPC);
-            AuthenticCharacterInstance remote2Model = new AuthenticCharacterInstance(dummyChar, List.of(), null, false);
+            AuthenticCharacterInstance remote2Model = new AuthenticCharacterInstance(
+                    dummyChar, List.of(), null, false, () -> remote2Closed.set(true));
             remote2.setVisualModel(remote2Model);
             scene.addActor(remote2);
             scene.clearRemoteActors();
-            assertTrue(remote2Model.isClosed(), "clearRemoteActors must dispose remote actors");
-            assertFalse(playerModel.isClosed(), "clearRemoteActors must keep local player active");
+            assertTrue(remote2Closed.get(), "clearRemoteActors must dispose remote actors");
+            assertFalse(playerClosed.get(), "clearRemoteActors must keep local player active");
             assertSame(player, scene.getActor(1L));
         }
-        assertTrue(playerModel.isClosed(), "WorldScene.close must dispose remaining actor visual models");
+        assertTrue(playerClosed.get(), "WorldScene.close must dispose remaining actor visual models");
     }
 
 

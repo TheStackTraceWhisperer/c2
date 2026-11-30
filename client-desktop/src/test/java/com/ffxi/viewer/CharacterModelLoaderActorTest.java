@@ -36,8 +36,16 @@ class CharacterModelLoaderActorTest {
         assertEquals(keyA.hashCode(), keyB.hashCode());
         assertNotEquals(keyA, keyDifferentFace, "Different face must produce distinct cache key");
 
-        ActorAppearance stdA = ActorAppearance.forStandardModel(78, 0, 27, 32);
-        ActorAppearance stdB = ActorAppearance.forStandardModel(78, 2, 2075, 0);
+        ActorAppearance stdA = ActorAppearance.fromRawNpcLook(
+                "standard", 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0,
+                78, 0, 27, 32
+        );
+        ActorAppearance stdB = ActorAppearance.fromRawNpcLook(
+                "standard", 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0,
+                78, 2, 2075, 0
+        );
         assertEquals(
                 CharacterAssetCache.AppearanceCacheKey.from(stdA),
                 CharacterAssetCache.AppearanceCacheKey.from(stdB),

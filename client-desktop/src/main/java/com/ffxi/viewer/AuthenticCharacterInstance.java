@@ -62,15 +62,6 @@ public final class AuthenticCharacterInstance implements AutoCloseable {
             LoadedCharacter character,
             List<CharacterMeshBuffer> meshBuffers,
             CharacterTextureLoader textureLoader,
-            boolean ownsGpuResources
-    ) {
-        this(character, meshBuffers, textureLoader, ownsGpuResources, null);
-    }
-
-    public AuthenticCharacterInstance(
-            LoadedCharacter character,
-            List<CharacterMeshBuffer> meshBuffers,
-            CharacterTextureLoader textureLoader,
             boolean ownsGpuResources,
             Runnable onCloseCallback
     ) {
@@ -104,10 +95,6 @@ public final class AuthenticCharacterInstance implements AutoCloseable {
 
     public void setDiscardThreshold(float discardThreshold) {
         this.discardThreshold = discardThreshold;
-    }
-
-    public boolean isClosed() {
-        return closed;
     }
 
     public void setPoseOverride(Matrix4f[] jointMatrices) {

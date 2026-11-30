@@ -31,7 +31,7 @@ class MovementInputHandlerTest {
         var result = handler.compute(
                 false, false, false, false, false, null,
                 10.0f, 0.0f, 20.0f, 0.0f, 0.0f,
-                0.016f, 0L
+                0.016f, 0L, null
         );
 
         assertFalse(result.isMoving());
@@ -52,7 +52,7 @@ class MovementInputHandlerTest {
         var result = handler.compute(
                 true, false, false, false, false, camera,
                 0.0f, 0.0f, 0.0f, 180.0f, 0.0f,
-                0.1f, 100L
+                0.1f, 100L, null
         );
 
         assertTrue(result.isMoving());
@@ -73,7 +73,7 @@ class MovementInputHandlerTest {
         var result = handler.compute(
                 false, false, false, true, false, camera,
                 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                0.1f, 100L
+                0.1f, 100L, null
         );
 
         assertTrue(result.isMoving());
@@ -91,25 +91,25 @@ class MovementInputHandlerTest {
         camera.setYaw(90.0f); // Looking East
 
         // 1. W (forward relative to camera) -> East (+X)
-        var resW = handler.compute(true, false, false, false, false, camera, 0, 0, 0, 0, 0, 0.1f, 100L);
+        var resW = handler.compute(true, false, false, false, false, camera, 0, 0, 0, 0, 0, 0.1f, 100L, null);
         assertEquals(MovementInputHandler.MOVE_SPEED, resW.vx(), 0.001f);
         assertEquals(0.0f, resW.vz(), 0.001f);
         assertEquals(90.0f, resW.yaw(), 0.001f); // Faces East
 
         // 2. A (left relative to camera) -> North (+Z)
-        var resA = handler.compute(false, false, true, false, false, camera, 0, 0, 0, 0, 0, 0.1f, 100L);
+        var resA = handler.compute(false, false, true, false, false, camera, 0, 0, 0, 0, 0, 0.1f, 100L, null);
         assertEquals(0.0f, resA.vx(), 0.001f);
         assertEquals(MovementInputHandler.MOVE_SPEED, resA.vz(), 0.001f);
         assertEquals(0.0f, resA.yaw(), 0.001f); // Faces North
 
         // 3. S (backward relative to camera) -> West (-X)
-        var resS = handler.compute(false, true, false, false, false, camera, 0, 0, 0, 0, 0, 0.1f, 100L);
+        var resS = handler.compute(false, true, false, false, false, camera, 0, 0, 0, 0, 0, 0.1f, 100L, null);
         assertEquals(-MovementInputHandler.MOVE_SPEED, resS.vx(), 0.001f);
         assertEquals(0.0f, resS.vz(), 0.001f);
         assertEquals(270.0f, resS.yaw(), 0.001f); // Faces West
 
         // 4. D (right relative to camera) -> South (-Z)
-        var resD = handler.compute(false, false, false, true, false, camera, 0, 0, 0, 0, 0, 0.1f, 100L);
+        var resD = handler.compute(false, false, false, true, false, camera, 0, 0, 0, 0, 0, 0.1f, 100L, null);
         assertEquals(0.0f, resD.vx(), 0.001f);
         assertEquals(-MovementInputHandler.MOVE_SPEED, resD.vz(), 0.001f);
         assertEquals(180.0f, resD.yaw(), 0.001f); // Faces South
@@ -125,7 +125,7 @@ class MovementInputHandlerTest {
         var result = handler.compute(
                 true, false, false, true, false, camera,
                 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                0.1f, 100L
+                0.1f, 100L, null
         );
 
         float expectedVel = (float) (MovementInputHandler.MOVE_SPEED / Math.sqrt(2.0));
@@ -145,7 +145,7 @@ class MovementInputHandlerTest {
         var result = handler.compute(
                 false, true, false, false, true, camera,
                 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                0.1f, 100L
+                0.1f, 100L, null
         );
 
         assertTrue(result.vx() < 0.0f);
@@ -159,28 +159,28 @@ class MovementInputHandlerTest {
         MovementInputHandler handler = new MovementInputHandler();
 
         // 1. Initial movement at t=0ms -> sends packet
-        var r1 = handler.compute(true, false, false, false, false, null, 0, 0, 0, 0, 0, 0.016f, 0L);
+        var r1 = handler.compute(true, false, false, false, false, null, 0, 0, 0, 0, 0, 0.016f, 0L, null);
         assertTrue(r1.shouldSendPacket());
         assertEquals(1L, handler.getClientTickCounter());
 
         // 2. Next frame at t=20ms -> throttled (too soon)
-        var r2 = handler.compute(true, false, false, false, false, null, 0, 0, 0, 0, 0, 0.016f, 20L);
+        var r2 = handler.compute(true, false, false, false, false, null, 0, 0, 0, 0, 0, 0.016f, 20L, null);
         assertFalse(r2.shouldSendPacket());
         assertEquals(1L, handler.getClientTickCounter());
 
         // 3. Next frame at t=50ms -> 20 Hz threshold reached, sends packet
-        var r3 = handler.compute(true, false, false, false, false, null, 0, 0, 0, 0, 0, 0.016f, 50L);
+        var r3 = handler.compute(true, false, false, false, false, null, 0, 0, 0, 0, 0, 0.016f, 50L, null);
         assertTrue(r3.shouldSendPacket());
         assertEquals(2L, handler.getClientTickCounter());
 
         // 4. Stopped moving at t=70ms -> immediate stop flush of IDLE packet
-        var r4 = handler.compute(false, false, false, false, false, null, 0, 0, 0, 0, 0, 0.016f, 70L);
+        var r4 = handler.compute(false, false, false, false, false, null, 0, 0, 0, 0, 0, 0.016f, 70L, null);
         assertTrue(r4.shouldSendPacket());
         assertEquals(MovementFlags.IDLE, r4.moveFlags());
         assertEquals(3L, handler.getClientTickCounter());
 
         // 5. Still idle at t=120ms -> does not keep sending
-        var r5 = handler.compute(false, false, false, false, false, null, 0, 0, 0, 0, 0, 0.016f, 120L);
+        var r5 = handler.compute(false, false, false, false, false, null, 0, 0, 0, 0, 0, 0.016f, 120L, null);
         assertFalse(r5.shouldSendPacket());
         assertEquals(3L, handler.getClientTickCounter());
     }
@@ -194,10 +194,12 @@ class MovementInputHandlerTest {
         // Drift delta is ~0.094m, less than DRIFT_TOLERANCE (0.15m)
         handler.reconcile(10.05f, 0.0f, 20.08f, false);
 
-        assertEquals(10.0f, handler.getSimX(), 0.001f);
-        assertEquals(20.0f, handler.getSimZ(), 0.001f);
-        assertEquals(0.0f, handler.getErrorOffsetX(), 0.001f);
-        assertEquals(0.0f, handler.getErrorOffsetZ(), 0.001f);
+        var res = handler.compute(false, false, false, false, false, null,
+                10.0f, 0.0f, 20.0f, 0.0f, 0.0f, 0.016f, 0L, null);
+        assertEquals(10.0f, res.simX(), 0.001f);
+        assertEquals(20.0f, res.simZ(), 0.001f);
+        assertEquals(10.0f, res.x(), 0.001f);
+        assertEquals(20.0f, res.z(), 0.001f);
     }
 
     @Test
@@ -209,35 +211,28 @@ class MovementInputHandlerTest {
         // Server reconciles position to (9.0, 0, 19.0)
         handler.reconcile(9.0f, 0.0f, 19.0f, true);
 
-        // Authoritative physics state instantly updates to server
-        assertEquals(9.0f, handler.getSimX(), 0.001f);
-        assertEquals(19.0f, handler.getSimZ(), 0.001f);
-
-        // Visual error offset absorbs difference: dx = 9 - 10 = -1, dz = 19 - 20 = -1
-        assertEquals(-1.0f, handler.getErrorOffsetX(), 0.001f);
-        assertEquals(-1.0f, handler.getErrorOffsetZ(), 0.001f);
-
-        // Immediate frame (dt ~ 0): rendered visible position (sim - error) is STILL (10.0, 20.0) -> ZERO POP!
+        // Immediate frame (dt ~ 0): authoritative sim updates to (9, 19), while rendered visible position remains (10, 20) -> ZERO POP!
         var immediate = handler.compute(false, false, false, false, false, null,
-                handler.getSimX(), handler.getSimY(), handler.getSimZ(), 0, 0, 0.00001f, 0L);
+                handler.getSimX(), handler.getSimY(), handler.getSimZ(), 0, 0, 0.00001f, 0L, null);
+        assertEquals(9.0f, immediate.simX(), 0.001f);
+        assertEquals(19.0f, immediate.simZ(), 0.001f);
         assertEquals(10.0f, immediate.x(), 0.005f);
         assertEquals(20.0f, immediate.z(), 0.005f);
 
-        // Over time (dt = 0.05s * 4 = 0.2s), error offset decays exponentially towards 0
+        // Over time (dt = 0.05s * 4 = 0.2s), rendered position smoothly decays towards authoritative (9, 19)
+        MovementInputHandler.MovementResult after200ms = immediate;
         for (int i = 0; i < 4; i++) {
-            handler.compute(false, false, false, false, false, null,
-                    handler.getSimX(), handler.getSimY(), handler.getSimZ(), 0, 0, 0.05f, 50L * (i + 1));
+            after200ms = handler.compute(false, false, false, false, false, null,
+                    handler.getSimX(), handler.getSimY(), handler.getSimZ(), 0, 0, 0.05f, 50L * (i + 1), null);
         }
 
         // After 200ms with decay rate 15.0: exp(-15 * 0.2) = exp(-3) ~ 0.0498
-        assertTrue(Math.abs(handler.getErrorOffsetX()) < 0.1f);
-        assertTrue(Math.abs(handler.getErrorOffsetZ()) < 0.1f);
+        assertTrue(Math.abs(after200ms.x() - 9.0f) < 0.1f);
+        assertTrue(Math.abs(after200ms.z() - 19.0f) < 0.1f);
 
         // Run until fully decayed (e.g. another 0.3s)
         var settled = handler.compute(false, false, false, false, false, null,
-                handler.getSimX(), handler.getSimY(), handler.getSimZ(), 0, 0, 0.3f, 500L);
-        assertEquals(0.0f, handler.getErrorOffsetX(), 0.001f);
-        assertEquals(0.0f, handler.getErrorOffsetZ(), 0.001f);
+                handler.getSimX(), handler.getSimY(), handler.getSimZ(), 0, 0, 0.3f, 500L, null);
         assertEquals(9.0f, settled.x(), 0.001f);
         assertEquals(19.0f, settled.z(), 0.001f);
     }
@@ -251,10 +246,12 @@ class MovementInputHandlerTest {
         // Teleport to (50, 0, 50) - distance ~ 70.7m > HARD_SNAP_DISTANCE (10m)
         handler.reconcile(50.0f, 0.0f, 50.0f, true);
 
-        assertEquals(50.0f, handler.getSimX(), 0.001f);
-        assertEquals(50.0f, handler.getSimZ(), 0.001f);
-        assertEquals(0.0f, handler.getErrorOffsetX(), 0.001f);
-        assertEquals(0.0f, handler.getErrorOffsetZ(), 0.001f);
+        var res = handler.compute(false, false, false, false, false, null,
+                handler.getSimX(), handler.getSimY(), handler.getSimZ(), 0, 0, 0.016f, 0L, null);
+        assertEquals(50.0f, res.simX(), 0.001f);
+        assertEquals(50.0f, res.simZ(), 0.001f);
+        assertEquals(50.0f, res.x(), 0.001f);
+        assertEquals(50.0f, res.z(), 0.001f);
     }
 
     @Test
@@ -266,7 +263,6 @@ class MovementInputHandlerTest {
         // Server reconciles Y from 0.0 to 2.0
         handler.reconcile(0.0f, 2.0f, 0.0f, true);
         assertEquals(2.0f, handler.getSimY(), 0.0001f);
-        assertEquals(2.0f, handler.getErrorOffsetY(), 0.0001f);
 
         float visibleX = 0.0f;
         float visibleY = 0.0f; // Still at pre-reconcile visible Y when frame 1 starts
@@ -278,10 +274,13 @@ class MovementInputHandlerTest {
                     true, false, false, false, false, null,
                     visibleX, visibleY, visibleZ,
                     0.0f, 0.0f,
-                    0.05f, 50L * (i + 1)
+                    0.05f, 50L * (i + 1), null
             );
             assertEquals(2.0f, handler.getSimY(), 0.0001f, "simY must not be overwritten by smoothed visibleY");
             assertEquals(2.0f, res.simY(), 0.0001f);
+            if (i == 0) {
+                assertTrue(res.y() < 1.5f, "Initial frame must smooth from 0 toward 2.0 without snapping");
+            }
             assertTrue(res.y() >= prevY, "visibleY should monotonically approach serverY without drifting backward");
             assertTrue(res.y() <= 2.0001f, "visibleY must not overshoot serverY");
             prevY = res.y();
@@ -291,7 +290,6 @@ class MovementInputHandlerTest {
         }
 
         assertEquals(2.0f, visibleY, 0.001f);
-        assertEquals(0.0f, handler.getErrorOffsetY(), 0.001f);
         assertEquals(6.0f, visibleZ, 0.01f); // 1.0s forward north (+Z) at 6 m/s
     }
 
@@ -393,7 +391,7 @@ class MovementInputHandlerTest {
         }
         CollisionMesh mesh = new CollisionMesh(1, tris, bbox.build());
         Matrix4f identity = new Matrix4f();
-        CollisionTransform transform = new CollisionTransform(1, identity, identity, 0, 0, null);
+        CollisionTransform transform = new CollisionTransform(1, identity, identity, 0, 0, null, 0, "");
         CollisionObject obj = new CollisionObject(1, mesh, transform);
         CollisionObjectGroup group = new CollisionObjectGroup(1, List.of(obj));
         return new ZoneCollisionSystem(new CollisionMap(1, 1, 64, 64, 1, 1, new CollisionObjectGroup[][]{{group}}));

@@ -39,9 +39,9 @@ public class MovementInputHandler {
     @Getter private float simZ = 0.0f;
 
     // Visual error offset (smoothly decays towards zero to eliminate rubberbanding)
-    @Getter private float errorOffsetX = 0.0f;
-    @Getter private float errorOffsetY = 0.0f;
-    @Getter private float errorOffsetZ = 0.0f;
+    private float errorOffsetX = 0.0f;
+    private float errorOffsetY = 0.0f;
+    private float errorOffsetZ = 0.0f;
 
     @Getter private boolean initialized = false;
     @Getter private long lastPacketTimeMs = -1000L;
@@ -126,16 +126,6 @@ public class MovementInputHandler {
 
         return compute(forward, backward, moveLeft, moveRight, strafing, camera,
                 currentX, currentY, currentZ, currentYaw, currentPitch, dt, nowMs, collisionSystem);
-    }
-
-    public MovementResult compute(boolean forward, boolean backward,
-                                  boolean moveLeft, boolean moveRight,
-                                  boolean strafing, Camera camera,
-                                  float currentX, float currentY, float currentZ,
-                                  float currentYaw, float currentPitch,
-                                  float dt, long nowMs) {
-        return compute(forward, backward, moveLeft, moveRight, strafing, camera,
-                currentX, currentY, currentZ, currentYaw, currentPitch, dt, nowMs, null);
     }
 
     public MovementResult compute(boolean forward, boolean backward,
@@ -292,21 +282,6 @@ public class MovementInputHandler {
                 newYaw, currentPitch,
                 moveFlags, isMoving, shouldSend
         );
-    }
-
-    /**
-     * Backward-compatible overload without camera.
-     */
-    public MovementResult compute(boolean forward, boolean backward,
-                                  boolean turnLeft, boolean turnRight,
-                                  boolean strafeLeft, boolean strafeRight,
-                                  float currentX, float currentY, float currentZ,
-                                  float currentYaw, float currentPitch,
-                                  float dt, long nowMs) {
-        boolean left = turnLeft || strafeLeft;
-        boolean right = turnRight || strafeRight;
-        return compute(forward, backward, left, right, false, null,
-                currentX, currentY, currentZ, currentYaw, currentPitch, dt, nowMs);
     }
 
     private static boolean isKeyDown(long windowHandle, int... keys) {

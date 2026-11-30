@@ -19,13 +19,6 @@ public interface Camera {
     float getEyeZ();
 
     /**
-     * Normalized 3D view vector pointing from eye to target.
-     */
-    float getViewX();
-    float getViewY();
-    float getViewZ();
-
-    /**
      * Normalized horizontal forward vector (XZ plane, Y=0).
      */
     float getForwardX();

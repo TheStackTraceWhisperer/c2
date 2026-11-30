@@ -41,7 +41,7 @@ class InGameHudOverlayTest {
                 Map.of(),
                 0.95f
         );
-        try (AuthenticCharacterInstance instance = new AuthenticCharacterInstance(scaledChar, List.of(), null, false)) {
+        try (AuthenticCharacterInstance instance = new AuthenticCharacterInstance(scaledChar, List.of(), null, false, null)) {
             SceneActor scaledActor = new SceneActor(2L, "Raminel", SceneActor.ActorType.NPC);
             scaledActor.setVisualModel(instance);
 
@@ -60,7 +60,7 @@ class InGameHudOverlayTest {
                 bboxSkeleton, List.of(), Map.of(), List.of(), List.of(),
                 1.0f, 0.0f, new Vector3f(), Map.of(), 0.95f
         );
-        try (AuthenticCharacterInstance bboxInstance = new AuthenticCharacterInstance(bboxChar, List.of(), null, false)) {
+        try (AuthenticCharacterInstance bboxInstance = new AuthenticCharacterInstance(bboxChar, List.of(), null, false, null)) {
             SceneActor bboxActor = new SceneActor(3L, "BBoxNpc", SceneActor.ActorType.NPC);
             bboxActor.setVisualModel(bboxInstance);
 
@@ -81,7 +81,7 @@ class InGameHudOverlayTest {
                 jointRefSkeleton, List.of(), Map.of(), List.of(), List.of(),
                 1.0f, 0.8f, new Vector3f(), Map.of(), 1.0f
         );
-        try (AuthenticCharacterInstance jointRefInstance = new AuthenticCharacterInstance(jointRefChar, List.of(), null, false)) {
+        try (AuthenticCharacterInstance jointRefInstance = new AuthenticCharacterInstance(jointRefChar, List.of(), null, false, null)) {
             SceneActor jointRefActor = new SceneActor(4L, "HeadRefNpc", SceneActor.ActorType.NPC);
             jointRefActor.setVisualModel(jointRefInstance);
 

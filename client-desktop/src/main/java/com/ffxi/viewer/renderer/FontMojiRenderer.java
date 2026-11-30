@@ -162,22 +162,6 @@ public final class FontMojiRenderer {
     }
 
     /**
-     * Calculates width of a rendered text line in pixels.
-     */
-    public int measureString(String text, int scale) {
-        if (text == null || text.isEmpty() || scale <= 0) return 0;
-        int width = 0;
-        for (char ch : text.toCharArray()) {
-            if (ch == '\n') break;
-            int index = mapCharToIndex(ch);
-            if (index < 0) continue;
-            int gw = (glyphMaxX(index) - glyphMinX(index)) + 1;
-            width += (gw + 1) * scale;
-        }
-        return width;
-    }
-
-    /**
      * Calculates floating-point width of the first text line in pixels.
      */
     public float measureStringWidth(String text, float scale) {

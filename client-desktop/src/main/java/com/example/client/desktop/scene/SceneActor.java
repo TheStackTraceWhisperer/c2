@@ -4,6 +4,7 @@ import com.example.common.protocol.MovementFlags;
 import com.ffxi.viewer.AuthenticCharacterInstance;
 import com.ffxi.viewer.renderer.CharacterShader;
 import com.ffxi.viewer.renderer.RetailActorShadowRenderer;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
 import org.joml.Matrix4f;
@@ -40,6 +41,7 @@ public class SceneActor implements RetailActorShadowRenderer.ActorShadowSource, 
     private float targetX = 0.0f;
     private float targetY = 0.0f;
     private float targetZ = 0.0f;
+    @Getter(AccessLevel.NONE)
     private float targetYaw = 0.0f;
     private float vx = 0.0f;
     private float vy = 0.0f;

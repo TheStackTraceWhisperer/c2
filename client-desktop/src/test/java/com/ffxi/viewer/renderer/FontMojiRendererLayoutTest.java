@@ -23,7 +23,9 @@ class FontMojiRendererLayoutTest {
         assertEquals(2048, font.getTexHeight());
 
         float scale = 2.0f;
-        assertEquals((float) font.measureString("Aldo", 2), font.measureStringWidth("Aldo", scale), 1e-4f);
+        assertEquals(0.0f, font.measureStringWidth("", scale), 1e-4f);
+        assertEquals(0.0f, font.measureStringWidth("Aldo", 0.0f), 1e-4f);
+        assertTrue(font.measureStringWidth("Aldo", scale) > 0.0f);
         assertEquals(font.measureStringWidth("Aldo", scale), font.measureStringWidth("Aldo\nNPC", scale), 1e-4f);
 
         List<FontMojiRenderer.GlyphQuad> quads = font.layoutString("A B\nC", 10.0f, 20.0f, scale);
@@ -35,6 +37,7 @@ class FontMojiRendererLayoutTest {
 
         assertEquals(10.0f, first.x0(), 1e-4f);
         assertEquals(20.0f, first.y0(), 1e-4f);
+        assertEquals(10.0f + font.measureStringWidth("A ", scale), second.x0(), 1e-4f);
         assertTrue(second.x0() > first.x1(), "Space and glyph advance must separate 'A' and 'B'");
         assertEquals(20.0f, second.y0(), 1e-4f);
 

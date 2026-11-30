@@ -22,31 +22,6 @@ public record LoadedCharacter(
         Map<ItemModelSlot, Integer> loadedModelIds,
         float modelScale
 ) {
-    public LoadedCharacter(
-            SkeletonResource skeleton,
-            List<SkeletonMeshMesh> meshes,
-            Map<String, CharacterTextureLoader.TextureSource> textures,
-            List<SkeletonAnimationResource> slot0Animations,
-            List<SkeletonAnimationResource> slot1Animations,
-            float radius,
-            float feetOffsetY,
-            Vector3f modelOffset,
-            Map<ItemModelSlot, Integer> loadedModelIds
-    ) {
-        this(
-                skeleton,
-                meshes,
-                textures,
-                slot0Animations,
-                slot1Animations,
-                radius,
-                feetOffsetY,
-                modelOffset,
-                loadedModelIds,
-                1.0f
-        );
-    }
-
     /**
      * Returns the Y coordinate of the character's feet in FFXI skeleton space (max.y = center.y + feetOffsetY).
      */

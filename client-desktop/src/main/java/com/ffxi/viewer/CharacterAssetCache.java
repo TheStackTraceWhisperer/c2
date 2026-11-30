@@ -142,20 +142,12 @@ public final class CharacterAssetCache implements AutoCloseable {
         }
     }
 
-    private final int maxCpuEntries;
-    private final int maxGpuEntries;
     private final ReentrantLock cpuLock = new ReentrantLock();
     private final ReentrantLock gpuLock = new ReentrantLock();
     private final Map<AppearanceCacheKey, LoadedCharacter> cpuCache = new LinkedHashMap<>(64, 0.75f, true);
     private final Map<AppearanceCacheKey, GpuCacheEntry> gpuCache = new LinkedHashMap<>(64, 0.75f, true);
 
     public CharacterAssetCache() {
-        this(DEFAULT_MAX_CPU_ENTRIES, DEFAULT_MAX_GPU_ENTRIES);
-    }
-
-    public CharacterAssetCache(int maxCpuEntries, int maxGpuEntries) {
-        this.maxCpuEntries = Math.max(1, maxCpuEntries);
-        this.maxGpuEntries = Math.max(1, maxGpuEntries);
     }
 
     /**
@@ -252,54 +244,6 @@ public final class CharacterAssetCache implements AutoCloseable {
         );
     }
 
-    AuthenticCharacterInstance acquireSharedForKey(
-            AppearanceCacheKey key,
-            LoadedCharacter character,
-            List<CharacterMeshBuffer> meshBuffers,
-            CharacterTextureLoader textureLoader
-    ) {
-        cpuLock.lock();
-        try {
-            cpuCache.put(key, character);
-            trimCpuCacheLocked();
-        } finally {
-            cpuLock.unlock();
-        }
-
-        List<SharedGpuAssets> toClose = new ArrayList<>();
-        GpuCacheEntry entry;
-        gpuLock.lock();
-        try {
-            entry = gpuCache.get(key);
-            if (entry == null) {
-                SharedGpuAssets shared = new SharedGpuAssets(
-                        character,
-                        meshBuffers != null ? List.copyOf(meshBuffers) : List.of(),
-                        textureLoader
-                );
-                entry = new GpuCacheEntry(character, shared);
-                gpuCache.put(key, entry);
-            }
-            entry.activeRefs++;
-            collectLruEvictionsLocked(toClose);
-        } finally {
-            gpuLock.unlock();
-        }
-
-        for (SharedGpuAssets unused : toClose) {
-            unused.close();
-        }
-
-        final GpuCacheEntry boundEntry = entry;
-        return new AuthenticCharacterInstance(
-                boundEntry.character,
-                boundEntry.assets.meshBuffers(),
-                boundEntry.assets.textureLoader(),
-                false,
-                () -> releaseGpuReference(key, boundEntry)
-        );
-    }
-
     private void releaseGpuReference(AppearanceCacheKey key, GpuCacheEntry entry) {
         gpuLock.lock();
         try {
@@ -312,11 +256,11 @@ public final class CharacterAssetCache implements AutoCloseable {
     }
 
     private void collectLruEvictionsLocked(List<SharedGpuAssets> toClose) {
-        if (gpuCache.size() <= maxGpuEntries) {
+        if (gpuCache.size() <= DEFAULT_MAX_GPU_ENTRIES) {
             return;
         }
         Iterator<Map.Entry<AppearanceCacheKey, GpuCacheEntry>> it = gpuCache.entrySet().iterator();
-        while (gpuCache.size() > maxGpuEntries && it.hasNext()) {
+        while (gpuCache.size() > DEFAULT_MAX_GPU_ENTRIES && it.hasNext()) {
             GpuCacheEntry candidate = it.next().getValue();
             if (candidate.activeRefs <= 0) {
                 it.remove();
@@ -329,7 +273,7 @@ public final class CharacterAssetCache implements AutoCloseable {
 
     private void trimCpuCacheLocked() {
         Iterator<Map.Entry<AppearanceCacheKey, LoadedCharacter>> it = cpuCache.entrySet().iterator();
-        while (cpuCache.size() > maxCpuEntries && it.hasNext()) {
+        while (cpuCache.size() > DEFAULT_MAX_CPU_ENTRIES && it.hasNext()) {
             it.next();
             it.remove();
         }
@@ -386,19 +330,6 @@ public final class CharacterAssetCache implements AutoCloseable {
         return evictedGpu;
     }
 
-    public int activeGpuReferenceCount() {
-        gpuLock.lock();
-        try {
-            int total = 0;
-            for (GpuCacheEntry entry : gpuCache.values()) {
-                total += entry.activeRefs;
-            }
-            return total;
-        } finally {
-            gpuLock.unlock();
-        }
-    }
-
     /**
      * Loads or retrieves the cached CPU {@link LoadedCharacter} for {@code race}. Safe to call off the GL thread.
      */
@@ -415,24 +346,6 @@ public final class CharacterAssetCache implements AutoCloseable {
     public AuthenticCharacterInstance acquireInstance(Path ffxiRoot, RaceGenderConfig race) throws IOException {
         RaceGenderConfig resolved = race != null ? race : RaceGenderConfig.HumeM;
         return acquireInstance(ffxiRoot, ActorAppearance.forPlayer(resolved.index, 0, 1));
-    }
-
-    public int cachedCpuRaceCount() {
-        cpuLock.lock();
-        try {
-            return cpuCache.size();
-        } finally {
-            cpuLock.unlock();
-        }
-    }
-
-    public int cachedGpuRaceCount() {
-        gpuLock.lock();
-        try {
-            return gpuCache.size();
-        } finally {
-            gpuLock.unlock();
-        }
     }
 
     @Override

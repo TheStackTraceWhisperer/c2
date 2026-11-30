@@ -101,7 +101,7 @@ class CharacterModelLoaderRetailIT {
     @Test
     @DisplayName("Retail: loadActor loads standard NPC Corua (model 142)")
     void testLoadCoruaStandard() throws Exception {
-        ActorAppearance corua = ActorAppearance.forStandardModel(142, 0, 27, 32);
+        ActorAppearance corua = standardModel(142, 0, 27, 32);
         LoadedCharacter loaded = CharacterModelLoader.loadActor(FFXI_ROOT, corua);
         assertValidActor(loaded, "Corua");
         assertFalse(loaded.slot0Animations().isEmpty(), "Corua must have standard model animations");
@@ -110,7 +110,7 @@ class CharacterModelLoaderRetailIT {
     @Test
     @DisplayName("Retail: loadActor loads standard NPC Aldo (model 78)")
     void testLoadAldoStandard() throws Exception {
-        ActorAppearance aldo = ActorAppearance.forStandardModel(78, 0, 27, 32);
+        ActorAppearance aldo = standardModel(78, 0, 27, 32);
         LoadedCharacter loaded = CharacterModelLoader.loadActor(FFXI_ROOT, aldo);
         assertValidActor(loaded, "Aldo");
         assertFalse(loaded.slot0Animations().isEmpty(), "Aldo must have standard model animations");
@@ -124,7 +124,7 @@ class CharacterModelLoaderRetailIT {
         assertNotNull(datPath, "Trion model 64 DAT path must resolve");
         byte[] raw = Files.readAllBytes(Path.of(datPath));
         InitSchedulerParser.InitSchedulerResult init = InitSchedulerParser.parse(raw);
-        assertTrue(init.isWeaponHidden(4), "Trion init routine must hide wep4");
+        assertTrue((init.hiddenWeaponMask() & (1 << 4)) != 0, "Trion init routine must hide wep4");
 
         DatResourceGraph graph = DatParser.parseResourceGraph(new ByteReader(raw, "trion64.dat"));
         List<SkeletonMeshResource> allResources = new ArrayList<>();
@@ -140,7 +140,7 @@ class CharacterModelLoaderRetailIT {
         }
         assertTrue(wep4MeshCount > 0, "Trion DAT must contain wep4 meshes to verify exclusion");
 
-        ActorAppearance trion = ActorAppearance.forStandardModel(64, 0, 27, 32);
+        ActorAppearance trion = standardModel(64, 0, 27, 32);
         LoadedCharacter loaded = CharacterModelLoader.loadActor(FFXI_ROOT, trion);
         assertValidActor(loaded, "Trion");
         assertTrue(
@@ -168,7 +168,7 @@ class CharacterModelLoaderRetailIT {
     @Test
     @DisplayName("Retail: loadActor loads skeleton-less variant model 1977 inheriting base model 1976")
     void testLoadModel1977InheritsBase1976() throws Exception {
-        ActorAppearance model1977 = ActorAppearance.forStandardModel(1977, 0, 27, 32);
+        ActorAppearance model1977 = standardModel(1977, 0, 27, 32);
         LoadedCharacter loaded = CharacterModelLoader.loadActor(FFXI_ROOT, model1977);
         assertValidActor(loaded, "Model 1977");
         assertFalse(loaded.slot0Animations().isEmpty(), "Model 1977 must inherit animations from base model 1976");
@@ -177,15 +177,15 @@ class CharacterModelLoaderRetailIT {
     @Test
     @DisplayName("Retail: loadActor resolves 0x45 size_info model scale across children, PCs, Chocobo, and standard NPCs")
     void testModelScaleFromSizeInfo() throws Exception {
-        LoadedCharacter raminel = CharacterModelLoader.loadActor(FFXI_ROOT, ActorAppearance.forStandardModel(2474, 4, 4194331, 32));
+        LoadedCharacter raminel = CharacterModelLoader.loadActor(FFXI_ROOT, standardModel(2474, 4, 4194331, 32));
         assertValidActor(raminel, "Raminel");
         assertEquals(0.95f, raminel.modelScale(), 1e-4f, "Raminel (model 2474, size 1) must scale to 0.95f");
 
-        LoadedCharacter aldo = CharacterModelLoader.loadActor(FFXI_ROOT, ActorAppearance.forStandardModel(78, 0, 27, 32));
+        LoadedCharacter aldo = CharacterModelLoader.loadActor(FFXI_ROOT, standardModel(78, 0, 27, 32));
         assertValidActor(aldo, "Aldo");
         assertEquals(1.00f, aldo.modelScale(), 1e-4f);
 
-        LoadedCharacter trion = CharacterModelLoader.loadActor(FFXI_ROOT, ActorAppearance.forStandardModel(64, 0, 27, 32));
+        LoadedCharacter trion = CharacterModelLoader.loadActor(FFXI_ROOT, standardModel(64, 0, 27, 32));
         assertValidActor(trion, "Trion");
         assertEquals(1.00f, trion.modelScale(), 1e-4f);
 
@@ -202,6 +202,14 @@ class CharacterModelLoaderRetailIT {
         assertEquals(0.95f, CharacterModelLoader.loadActor(FFXI_ROOT, ActorAppearance.forPlayer(1, 2, 0)).modelScale(), 1e-4f);
         assertEquals(1.00f, CharacterModelLoader.loadActor(FFXI_ROOT, ActorAppearance.forPlayer(1, 2, 1)).modelScale(), 1e-4f);
         assertEquals(1.05f, CharacterModelLoader.loadActor(FFXI_ROOT, ActorAppearance.forPlayer(1, 2, 2)).modelScale(), 1e-4f);
+    }
+
+    private static ActorAppearance standardModel(int modelId, int animationSub, int entityFlags, int namePrefix) {
+        return ActorAppearance.fromRawNpcLook(
+                "standard", 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0,
+                modelId, animationSub, entityFlags, namePrefix
+        );
     }
 
     private static void assertValidActor(LoadedCharacter loaded, String label) {

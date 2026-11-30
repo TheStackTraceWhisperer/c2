@@ -2,7 +2,6 @@ package com.example.client.desktop.scene;
 
 import com.example.client.desktop.camera.Camera;
 import com.ffxi.viewer.collision.ZoneCollisionSystem;
-import com.ffxi.viewer.model.LoadedZone;
 import imgui.ImGui;
 import jakarta.inject.Singleton;
 import lombok.Getter;
@@ -36,39 +35,27 @@ public class SceneCamera implements Camera {
     public static final float MOUSE_SENSITIVITY = 0.20f;    // degrees / pixel
     public static final float MIN_COLLISION_DISTANCE = 0.75f;
     public static final float CAMERA_COLLISION_MARGIN = 0.25f;
+    private static final float TARGET_OFFSET_Y = 1.0f;
 
-    private CameraMode mode = CameraMode.THIRD_PERSON;
+    private final CameraMode mode = CameraMode.THIRD_PERSON;
     @Setter private float fov = DEFAULT_FOV;
     @Setter private float nearPlane = 0.1f;
     @Setter private float farPlane = 100000.0f;
-    private boolean orthographic = false;
-    private float orthoHalfWidth = 100.0f;
-    private float orthoHalfHeight = 100.0f;
 
-    // Polar orbit coordinates (Third Person & Free Orbit)
+    // Polar orbit coordinates (Third Person)
     private float targetX = 0.0f;
     private float targetY = 0.0f;
     private float targetZ = 0.0f;
-    @Setter private float targetOffsetY = 1.0f;
 
     private float yaw = DEFAULT_YAW;
     private float pitch = DEFAULT_PITCH;
     private float distance = DEFAULT_DISTANCE;
-    private float effectiveDistance = DEFAULT_DISTANCE;
     @Setter private boolean cameraCollisionEnabled = true;
-
-    // Directed Cutscene coordinates
-    private final Vector3f cutsceneEye = new Vector3f(0f, -2f, -5f);
-    private final Vector3f cutsceneTarget = new Vector3f(0f, -1f, 0f);
-    private final Vector3f cutsceneUp = new Vector3f(0f, -1f, 0f);
 
     // Derived spatial vectors
     private float eyeX;
     private float eyeY;
     private float eyeZ;
-    private float viewX;
-    private float viewY;
-    private float viewZ;
     private float forwardX;
     private float forwardZ;
     private float rightX;
@@ -88,33 +75,25 @@ public class SceneCamera implements Camera {
         this.targetX = x;
         this.targetY = y;
         this.targetZ = z;
-        if (mode != CameraMode.CUTSCENE) {
-            updateVectors();
-        }
+        updateVectors();
     }
 
     @Override
     public void setYaw(float yaw) {
         this.yaw = normalizeAngle(yaw);
-        if (mode != CameraMode.CUTSCENE) {
-            updateVectors();
-        }
+        updateVectors();
     }
 
     @Override
     public void setPitch(float pitch) {
         this.pitch = Math.max(MIN_PITCH, Math.min(MAX_PITCH, pitch));
-        if (mode != CameraMode.CUTSCENE) {
-            updateVectors();
-        }
+        updateVectors();
     }
 
     @Override
     public void setDistance(float distance) {
         this.distance = Math.max(MIN_DISTANCE, Math.min(MAX_DISTANCE, distance));
-        if (mode != CameraMode.CUTSCENE) {
-            updateVectors();
-        }
+        updateVectors();
     }
 
     @Override
@@ -128,162 +107,18 @@ public class SceneCamera implements Camera {
         setDistance(this.distance + deltaDistance);
     }
 
-    public void setMode(CameraMode mode) {
-        this.mode = mode;
-        if (mode != CameraMode.CUTSCENE) {
-            this.orthographic = false;
-            updateVectors();
-        }
-    }
-
     @Override
     public void reset() {
         this.yaw = DEFAULT_YAW;
         this.pitch = DEFAULT_PITCH;
         this.distance = DEFAULT_DISTANCE;
         this.fov = DEFAULT_FOV;
-        this.mode = CameraMode.THIRD_PERSON;
-        this.orthographic = false;
         updateVectors();
-    }
-
-    /**
-     * Direct configuration for cutscenes, establishing eye position, target focus, up vector, and FOV.
-     */
-    public void setCutsceneCamera(Vector3f eye, Vector3f target, Vector3f up, float fovDegrees) {
-        this.mode = CameraMode.CUTSCENE;
-        this.orthographic = false;
-        this.cutsceneEye.set(eye);
-        this.cutsceneTarget.set(target);
-        this.cutsceneUp.set(up);
-        this.fov = fovDegrees;
-
-        this.eyeX = eye.x;
-        this.eyeY = eye.y;
-        this.eyeZ = eye.z;
-        this.targetX = target.x;
-        this.targetY = target.y;
-        this.targetZ = target.z;
-
-        Vector3f dir = new Vector3f(target).sub(eye).normalize();
-        this.viewX = dir.x;
-        this.viewY = dir.y;
-        this.viewZ = dir.z;
-
-        float lenXZ = (float) Math.hypot(dir.x, dir.z);
-        if (lenXZ > 1e-4f) {
-            this.forwardX = dir.x / lenXZ;
-            this.forwardZ = dir.z / lenXZ;
-            this.rightX = this.forwardZ;
-            this.rightZ = -this.forwardX;
-        }
-    }
-
-    /**
-     * Direct configuration for orthographic top-down overview captures.
-     */
-    public void setOrthographicCamera(
-            Vector3f eye,
-            Vector3f target,
-            Vector3f up,
-            float halfWidth,
-            float halfHeight,
-            float nearPlane,
-            float farPlane
-    ) {
-        this.mode = CameraMode.CUTSCENE;
-        this.orthographic = true;
-        this.orthoHalfWidth = halfWidth;
-        this.orthoHalfHeight = halfHeight;
-        this.nearPlane = nearPlane;
-        this.farPlane = farPlane;
-        this.cutsceneEye.set(eye);
-        this.cutsceneTarget.set(target);
-        this.cutsceneUp.set(up);
-
-        this.eyeX = eye.x;
-        this.eyeY = eye.y;
-        this.eyeZ = eye.z;
-        this.targetX = target.x;
-        this.targetY = target.y;
-        this.targetZ = target.z;
-
-        Vector3f dir = new Vector3f(target).sub(eye);
-        if (dir.lengthSquared() > 1e-8f) {
-            dir.normalize();
-            this.viewX = dir.x;
-            this.viewY = dir.y;
-            this.viewZ = dir.z;
-
-            float lenXZ = (float) Math.hypot(dir.x, dir.z);
-            if (lenXZ > 1e-4f) {
-                this.forwardX = dir.x / lenXZ;
-                this.forwardZ = dir.z / lenXZ;
-                this.rightX = this.forwardZ;
-                this.rightZ = -this.forwardX;
-            }
-        }
-    }
-
-    /**
-     * Frames an entire loaded zone from top-down orthographic projection with margin.
-     */
-    public void frameTopDownOrthographic(LoadedZone zone, float aspect, float margin) {
-        LoadedZone.WorldBounds bounds = zone.computeWorldBounds();
-        if (!bounds.isValid()) {
-            setOrthographicCamera(
-                    new Vector3f(0f, -200f, 0f),
-                    new Vector3f(0f, 0f, 0f),
-                    new Vector3f(0f, 0f, 1f),
-                    200f * aspect,
-                    200f,
-                    1.0f,
-                    2000f
-            );
-            return;
-        }
-
-        float centerX = bounds.centerX();
-        float centerZ = bounds.centerZ();
-        float safeAspect = Math.max(0.01f, aspect);
-        float safeMargin = Math.max(1.0f, margin);
-        float reqHalfW = (bounds.sizeX() * 0.5f) * safeMargin;
-        float reqHalfH = (bounds.sizeZ() * 0.5f) * safeMargin;
-        float halfH = Math.max(reqHalfH, reqHalfW / safeAspect);
-        float halfW = halfH * safeAspect;
-        float altitude = bounds.minY() - 200.0f;
-        float far = Math.max(2000.0f, bounds.sizeY() + 500.0f);
-
-        setOrthographicCamera(
-                new Vector3f(centerX, altitude, centerZ),
-                new Vector3f(centerX, altitude + 100.0f, centerZ),
-                new Vector3f(0f, 0f, 1f),
-                halfW,
-                halfH,
-                1.0f,
-                far
-        );
-    }
-
-    /**
-     * Interpolates smoothly between cutscene camera states for cinematic tracking shots.
-     */
-    public void interpolateCutscene(
-            Vector3f fromEye, Vector3f toEye,
-            Vector3f fromTarget, Vector3f toTarget,
-            float fromFov, float toFov,
-            float t
-    ) {
-        float clampedT = Math.max(0.0f, Math.min(1.0f, t));
-        Vector3f curEye = new Vector3f(fromEye).lerp(toEye, clampedT);
-        Vector3f curTarget = new Vector3f(fromTarget).lerp(toTarget, clampedT);
-        float curFov = fromFov + (toFov - fromFov) * clampedT;
-        setCutsceneCamera(curEye, curTarget, new Vector3f(0f, -1f, 0f), curFov);
     }
 
     @Override
     public void update(long windowHandle, float dt) {
-        if (windowHandle == 0L || mode == CameraMode.CUTSCENE) {
+        if (windowHandle == 0L) {
             return;
         }
 
@@ -358,12 +193,12 @@ public class SceneCamera implements Camera {
      * and the desired orbit eye, and prevents the camera eye from dropping below the local floor surface.
      */
     public void applyCollisionClamp(ZoneCollisionSystem collisionSystem) {
-        if (collisionSystem == null || !cameraCollisionEnabled || mode == CameraMode.CUTSCENE) {
+        if (collisionSystem == null || !cameraCollisionEnabled) {
             return;
         }
         updateVectors();
 
-        float focusY = targetY - targetOffsetY;
+        float focusY = targetY - TARGET_OFFSET_Y;
         float hitDist = collisionSystem.raycastSegmentDistance(
                 targetX, focusY, targetZ,
                 eyeX, eyeY, eyeZ,
@@ -371,7 +206,6 @@ public class SceneCamera implements Camera {
         );
         if (Float.isFinite(hitDist) && hitDist < distance) {
             float clamped = Math.max(MIN_COLLISION_DISTANCE, Math.min(distance, hitDist - CAMERA_COLLISION_MARGIN));
-            this.effectiveDistance = clamped;
             double yawRad = Math.toRadians(yaw);
             double pitchRad = Math.toRadians(pitch);
             double cosPitch = Math.cos(pitchRad);
@@ -387,19 +221,13 @@ public class SceneCamera implements Camera {
     }
 
     public Matrix4f getProjectionMatrix(float aspect) {
-        if (orthographic) {
-            return new Matrix4f().ortho(-orthoHalfWidth, orthoHalfWidth, -orthoHalfHeight, orthoHalfHeight, nearPlane, farPlane);
-        }
         return new Matrix4f().perspective((float) Math.toRadians(fov), aspect, nearPlane, farPlane);
     }
 
     public Matrix4f getViewMatrix() {
-        if (mode == CameraMode.CUTSCENE) {
-            return new Matrix4f().lookAt(cutsceneEye, cutsceneTarget, cutsceneUp);
-        }
         return new Matrix4f().lookAt(
                 new Vector3f(eyeX, eyeY, eyeZ),
-                new Vector3f(targetX, targetY - targetOffsetY, targetZ),
+                new Vector3f(targetX, targetY - TARGET_OFFSET_Y, targetZ),
                 new Vector3f(0f, -1f, 0f)
         );
     }
@@ -421,15 +249,10 @@ public class SceneCamera implements Camera {
         this.rightX = (float) cosYaw;
         this.rightZ = (float) -sinYaw;
 
-        this.effectiveDistance = this.distance;
-        float focusY = targetY - targetOffsetY;
+        float focusY = targetY - TARGET_OFFSET_Y;
         this.eyeX = (float) (targetX - distance * cosPitch * sinYaw);
         this.eyeY = (float) (focusY - distance * sinPitch);
         this.eyeZ = (float) (targetZ - distance * cosPitch * cosYaw);
-
-        this.viewX = (float) (forwardX * cosPitch);
-        this.viewY = (float) sinPitch;
-        this.viewZ = (float) (forwardZ * cosPitch);
     }
 
     private static boolean isKeyDown(long windowHandle, int key) {

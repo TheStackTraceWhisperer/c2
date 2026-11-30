@@ -11,7 +11,6 @@ import com.example.asset.geometry.Matrix4f;
 import com.example.asset.geometry.TerrainType;
 import com.example.asset.geometry.TriFlags;
 import com.ffxi.viewer.collision.ZoneCollisionSystem;
-import org.joml.Vector3f;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -43,7 +42,7 @@ class SceneCameraTest {
         }
         CollisionMesh mesh = new CollisionMesh(1, triangles, bbox.build());
         Matrix4f identity = new Matrix4f();
-        CollisionTransform transform = new CollisionTransform(1, identity, identity, 0, 0, null);
+        CollisionTransform transform = new CollisionTransform(1, identity, identity, 0, 0, null, 0, "");
         CollisionObject obj = new CollisionObject(1, mesh, transform);
         CollisionObjectGroup group = new CollisionObjectGroup(1, List.of(obj));
         return new ZoneCollisionSystem(new CollisionMap(1, 1, 64, 64, 1, 1, new CollisionObjectGroup[][]{{group}}));
@@ -125,10 +124,6 @@ class SceneCameraTest {
         assertEquals(10.0f, camera.getEyeX(), 0.001f);
         assertEquals(-1.0f, camera.getEyeY(), 0.001f);
         assertEquals(10.0f, camera.getEyeZ(), 0.001f);
-
-        assertEquals(0.0f, camera.getViewX(), 0.001f);
-        assertEquals(0.0f, camera.getViewY(), 0.001f);
-        assertEquals(1.0f, camera.getViewZ(), 0.001f);
     }
 
     @Test
@@ -153,7 +148,6 @@ class SceneCameraTest {
         float charYaw = 0.0f;
 
         camera.setTarget(charX, charY, charZ);
-        camera.setTargetOffsetY(1.0f);
         camera.setYaw(0.0f);
         camera.setPitch(25.0f);
         camera.setDistance(6.0f);
@@ -170,11 +164,12 @@ class SceneCameraTest {
         assertEquals(charY - 1.0f - vertDist, camera.getEyeY(), 0.001f);
 
         float dx = camera.getEyeX() - camera.getTargetX();
-        float dy = camera.getEyeY() - (camera.getTargetY() - camera.getTargetOffsetY());
+        float dy = camera.getEyeY() - (camera.getTargetY() - 1.0f);
         float dz = camera.getEyeZ() - camera.getTargetZ();
-        assertEquals(6.0f, (float) Math.sqrt(dx * dx + dy * dy + dz * dz), 0.001f);
+        float dist = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+        assertEquals(6.0f, dist, 0.001f);
 
-        float dot = camera.getViewX() * charFacingX + camera.getViewZ() * charFacingZ;
+        float dot = ((-dx) / dist) * charFacingX + ((-dz) / dist) * charFacingZ;
         assertTrue(dot > 0.8f);
     }
 
@@ -183,12 +178,11 @@ class SceneCameraTest {
     void testFull360OrbitCircleGeometry() {
         SceneCamera camera = new SceneCamera();
         camera.setTarget(5.0f, 2.0f, -10.0f);
-        camera.setTargetOffsetY(1.2f);
         camera.setPitch(30.0f);
         camera.setDistance(8.0f);
 
         float expectedRadius = 8.0f * (float) Math.cos(Math.toRadians(30.0));
-        float expectedEyeY = 2.0f - 1.2f - 8.0f * (float) Math.sin(Math.toRadians(30.0));
+        float expectedEyeY = 2.0f - 1.0f - 8.0f * (float) Math.sin(Math.toRadians(30.0));
 
         for (int angleDeg = 0; angleDeg <= 360; angleDeg += 15) {
             camera.setYaw((float) angleDeg);
@@ -199,7 +193,7 @@ class SceneCameraTest {
             float dz = camera.getEyeZ() - camera.getTargetZ();
             assertEquals(expectedRadius, (float) Math.hypot(dx, dz), 0.001f);
 
-            float dy = camera.getEyeY() - (camera.getTargetY() - camera.getTargetOffsetY());
+            float dy = camera.getEyeY() - (camera.getTargetY() - 1.0f);
             assertEquals(8.0f, (float) Math.sqrt(dx * dx + dy * dy + dz * dz), 0.001f);
         }
     }
@@ -209,7 +203,6 @@ class SceneCameraTest {
     void testChaseCameraAlignmentInAllCardinalDirections() {
         SceneCamera camera = new SceneCamera();
         camera.setTarget(0.0f, 0.0f, 0.0f);
-        camera.setTargetOffsetY(1.0f);
         camera.setPitch(20.0f);
         camera.setDistance(7.0f);
 
@@ -247,7 +240,6 @@ class SceneCameraTest {
     void testPitchElevationInvariants() {
         SceneCamera camera = new SceneCamera();
         camera.setTarget(0.0f, 0.0f, 0.0f);
-        camera.setTargetOffsetY(1.0f);
         camera.setDistance(10.0f);
 
         camera.setPitch(0.0f);
@@ -264,7 +256,7 @@ class SceneCameraTest {
         float expectedYNeg20 = -1.0f - 10.0f * (float) Math.sin(Math.toRadians(-20.0));
         assertEquals(expectedYNeg20, camera.getEyeY(), 0.001f);
         assertTrue(camera.getEyeY() > -1.0f);
-        assertTrue(camera.getViewY() < 0.0f);
+        assertTrue((camera.getTargetY() - 1.0f) - camera.getEyeY() < 0.0f);
     }
 
     @Test
@@ -278,7 +270,6 @@ class SceneCameraTest {
 
         SceneCamera camera = new SceneCamera();
         camera.setTarget(0.0f, 0.0f, 0.0f);
-        camera.setTargetOffsetY(1.0f);
         camera.setYaw(0.0f);   // Looking North (+Z), eye starts South (-Z)
         camera.setPitch(0.0f);
         camera.setDistance(10.0f);
@@ -286,7 +277,8 @@ class SceneCameraTest {
         camera.applyCollisionClamp(collisionSystem);
 
         assertEquals(10.0f, camera.getDistance(), 0.001f, "Desired boom distance must be preserved");
-        assertEquals(3.0f - SceneCamera.CAMERA_COLLISION_MARGIN, camera.getEffectiveDistance(), 0.01f);
+        float clampedDistance = (float) Math.hypot(camera.getTargetX() - camera.getEyeX(), camera.getTargetZ() - camera.getEyeZ());
+        assertEquals(3.0f - SceneCamera.CAMERA_COLLISION_MARGIN, clampedDistance, 0.01f);
         assertTrue(camera.getEyeZ() > -3.0f, "Camera eye must be pulled in front of z=-3 wall: eyeZ=" + camera.getEyeZ());
     }
 
@@ -302,7 +294,6 @@ class SceneCameraTest {
 
         SceneCamera camera = new SceneCamera();
         camera.setTarget(0.0f, 0.0f, 0.0f);
-        camera.setTargetOffsetY(0.5f);
         camera.setYaw(0.0f);
         camera.setPitch(-45.0f); // Unclamped eyeY would drop positive (+Y = underground)
         camera.setDistance(6.0f);
@@ -315,30 +306,9 @@ class SceneCameraTest {
     }
 
     @Test
-    @DisplayName("applyCollisionClamp leaves CUTSCENE mode camera untouched")
-    void testCollisionClampIgnoresCutsceneMode() {
-        List<CollisionTriangle> wallTris = List.of(
-                tri(-10f, -10f, -3f, 10f, -10f, -3f, 10f, 5f, -3f, 0f, 0f, 1f, 0x40),
-                tri(-10f, -10f, -3f, 10f, 5f, -3f, -10f, 5f, -3f, 0f, 0f, 1f, 0x40)
-        );
-        ZoneCollisionSystem collisionSystem = singleObjectCollision(wallTris);
-
-        SceneCamera camera = new SceneCamera();
-        camera.setCutsceneCamera(new Vector3f(0f, -1f, -10f), new Vector3f(0f, -1f, 0f), new Vector3f(0f, -1f, 0f), 50.0f);
-
-        camera.applyCollisionClamp(collisionSystem);
-
-        assertEquals(CameraMode.CUTSCENE, camera.getMode());
-        assertEquals(0.0f, camera.getEyeX(), 0.001f);
-        assertEquals(-1.0f, camera.getEyeY(), 0.001f);
-        assertEquals(-10.0f, camera.getEyeZ(), 0.001f);
-    }
-
-    @Test
     @DisplayName("SceneCamera computes view and projection matrices in third-person mode (North=+Z, East=+X)")
     void testSceneCameraThirdPersonProjectionAndView() {
         SceneCamera camera = new SceneCamera();
-        camera.setMode(CameraMode.THIRD_PERSON);
         camera.setTarget(10.0f, 2.0f, -20.0f);
         camera.setYaw(90.0f);
         camera.setPitch(30.0f);
@@ -353,7 +323,7 @@ class SceneCameraTest {
         assertEquals(expectedF, proj.m11(), 1e-4f);
         assertEquals(-1.0f, proj.m23(), 1e-4f);
 
-        org.joml.Vector4f targetClip = new org.joml.Vector4f(10.0f, 2.0f - camera.getTargetOffsetY(), -20.0f, 1.0f)
+        org.joml.Vector4f targetClip = new org.joml.Vector4f(10.0f, 2.0f - 1.0f, -20.0f, 1.0f)
                 .mul(view);
         assertEquals(0.0f, targetClip.x, 1e-3f);
         assertEquals(0.0f, targetClip.y, 1e-3f);
@@ -361,31 +331,5 @@ class SceneCameraTest {
         assertTrue(camera.getEyeX() < camera.getTargetX());
         assertEquals(1.0f, camera.getForwardX(), 1e-4f);
         assertEquals(0.0f, camera.getForwardZ(), 1e-4f);
-    }
-
-    @Test
-    @DisplayName("SceneCamera supports directed cutscene camera positioning and keyframe interpolation")
-    void testSceneCameraCutsceneInterpolation() {
-        SceneCamera camera = new SceneCamera();
-
-        Vector3f eyeA = new Vector3f(0f, -5f, -10f);
-        Vector3f targetA = new Vector3f(0f, -1f, 0f);
-        Vector3f up = new Vector3f(0f, -1f, 0f);
-        camera.setCutsceneCamera(eyeA, targetA, up, 45.0f);
-
-        assertEquals(CameraMode.CUTSCENE, camera.getMode());
-        assertEquals(45.0f, camera.getFov());
-        assertEquals(0f, camera.getEyeX());
-        assertEquals(-5f, camera.getEyeY());
-        assertEquals(-10f, camera.getEyeZ());
-
-        Vector3f eyeB = new Vector3f(10f, -8f, -20f);
-        Vector3f targetB = new Vector3f(2f, -1f, 2f);
-        camera.interpolateCutscene(eyeA, eyeB, targetA, targetB, 45.0f, 60.0f, 0.5f);
-
-        assertEquals(5.0f, camera.getEyeX(), 1e-4f);
-        assertEquals(-6.5f, camera.getEyeY(), 1e-4f);
-        assertEquals(-15.0f, camera.getEyeZ(), 1e-4f);
-        assertEquals(52.5f, camera.getFov(), 1e-4f);
     }
 }

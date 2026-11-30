@@ -420,7 +420,7 @@ public class WorldScene implements AutoCloseable {
 
     /**
      * Executes the unified 3D rendering pipeline targeting {@code targetFbo} (0 for default window backbuffer,
-     * or an offscreen FBO handle for {@link #captureFrame(int, int)}).
+     * or an offscreen FBO handle for {@link #captureFrame(int, int, Runnable)}).
      */
     public void renderToFramebuffer(int targetFbo, int viewportWidth, int viewportHeight) {
         int w = Math.max(1, viewportWidth);
@@ -705,14 +705,6 @@ public class WorldScene implements AutoCloseable {
         if (showWeather && weatherParticleSystem != null) {
             weatherParticleSystem.render(pMat, vMat, weatherPreset);
         }
-    }
-
-    /**
-     * Renders offscreen to a high-resolution frame buffer and returns a BufferedImage.
-     * Used by tests, automated snapshot suites, and tools to exercise production rendering logic.
-     */
-    public BufferedImage captureFrame(int width, int height) {
-        return captureFrame(width, height, null);
     }
 
     /**

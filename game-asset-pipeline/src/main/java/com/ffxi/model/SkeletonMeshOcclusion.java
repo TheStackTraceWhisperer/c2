@@ -74,7 +74,7 @@ public final class SkeletonMeshOcclusion {
      * Evaluates whether {@code mesh} is occluded by {@code occlusionTypes} according to FFXI/XIM
      * {@code displayType} vs {@code occludeType} rules. Unknown {@code displayType} values return {@code false}.
      */
-    public static boolean isOccluded(SkeletonMeshMesh mesh, Set<Integer> occlusionTypes) {
+    private static boolean isOccluded(SkeletonMeshMesh mesh, Set<Integer> occlusionTypes) {
         if (mesh == null || mesh.renderProperties() == null || occlusionTypes == null || occlusionTypes.isEmpty()) {
             return false;
         }

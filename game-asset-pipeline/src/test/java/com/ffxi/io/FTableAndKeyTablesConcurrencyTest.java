@@ -100,7 +100,6 @@ public class FTableAndKeyTablesConcurrencyTest {
         int orig10 = t1[10] & 0xFF;
         int orig20 = t2[20] & 0xFF;
         assertThat(KeyTables.keyTable1At(10)).isEqualTo(orig10);
-        assertThat(KeyTables.keyTable2At(20)).isEqualTo(orig20);
 
         // Mutating the returned arrays must not affect subsequent reads
         t1[10] = (byte) ~t1[10];
@@ -108,12 +107,9 @@ public class FTableAndKeyTablesConcurrencyTest {
         assertThat(KeyTables.getKeyTable1()[10] & 0xFF).isEqualTo(orig10);
         assertThat(KeyTables.getKeyTable2()[20] & 0xFF).isEqualTo(orig20);
         assertThat(KeyTables.keyTable1At(10)).isEqualTo(orig10);
-        assertThat(KeyTables.keyTable2At(20)).isEqualTo(orig20);
 
         assertThatThrownBy(() -> KeyTables.keyTable1At(-1)).isInstanceOf(IndexOutOfBoundsException.class);
         assertThatThrownBy(() -> KeyTables.keyTable1At(256)).isInstanceOf(IndexOutOfBoundsException.class);
-        assertThatThrownBy(() -> KeyTables.keyTable2At(-1)).isInstanceOf(IndexOutOfBoundsException.class);
-        assertThatThrownBy(() -> KeyTables.keyTable2At(256)).isInstanceOf(IndexOutOfBoundsException.class);
     }
 
     @Test
@@ -149,7 +145,7 @@ public class FTableAndKeyTablesConcurrencyTest {
                                 assertThat(t2[k] & 0xFF).isEqualTo((tag2 ^ k) & 0xFF);
                             }
                             assertThat(KeyTables.keyTable1At(0)).isEqualTo(0xE2);
-                            assertThat(KeyTables.keyTable2At(0)).isEqualTo(0xB8);
+                            assertThat(t2[0] & 0xFF).isEqualTo(0xB8);
                         }
                     }
                     return null;

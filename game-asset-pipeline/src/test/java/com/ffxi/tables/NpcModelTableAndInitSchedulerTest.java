@@ -4,17 +4,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import static com.ffxi.DatTestBuilder.*;
 import com.ffxi.io.ByteReader;
-import com.ffxi.io.FileTableManager;
 import com.ffxi.parser.InitSchedulerParser;
 import com.ffxi.parser.InitSchedulerParser.InitSchedulerResult;
 import com.ffxi.parser.InitSchedulerParser.MotionOp;
 import com.ffxi.parser.InitSchedulerParser.ScriptedLook;
 import com.ffxi.parser.SectionType;
 import java.io.ByteArrayOutputStream;
-import java.nio.charset.StandardCharsets;
-import java.util.List;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class NpcModelTableAndInitSchedulerTest {
 
@@ -65,29 +65,28 @@ class NpcModelTableAndInitSchedulerTest {
     @Test
     void equipmentModelTableHandlesHolesAndNpcSlotRules() {
         byte[] raw = new byte[EquipmentModelTable.TABLE_SIZE_BYTES];
-        ByteReader writer = new ByteReader(raw);
 
         // HumeM (equipmentTableIndex = 1), Main slot (index = 6):
         // entry 0: offset=1000, count=10  -> modelId 0..9  => 1000..1009
         // entry 1: offset=0,    count=0   -> empty entry (skipped, does not advance count)
         // entry 2: offset=0,    count=5   -> HOLE for modelId 10..14 => -1 (MUST advance count!)
         // entry 3: offset=2000, count=4   -> modelId 15..18 => 2000..2003
-        writeEquipEntry(writer, RaceGenderConfig.HumeM, ItemModelSlot.Main, 0, 1000, 10);
-        writeEquipEntry(writer, RaceGenderConfig.HumeM, ItemModelSlot.Main, 1, 0, 0);
-        writeEquipEntry(writer, RaceGenderConfig.HumeM, ItemModelSlot.Main, 2, 0, 5);
-        writeEquipEntry(writer, RaceGenderConfig.HumeM, ItemModelSlot.Main, 3, 2000, 4);
+        writeEquipEntry(raw, RaceGenderConfig.HumeM, ItemModelSlot.Main, 0, 1000, 10);
+        writeEquipEntry(raw, RaceGenderConfig.HumeM, ItemModelSlot.Main, 1, 0, 0);
+        writeEquipEntry(raw, RaceGenderConfig.HumeM, ItemModelSlot.Main, 2, 0, 5);
+        writeEquipEntry(raw, RaceGenderConfig.HumeM, ItemModelSlot.Main, 3, 2000, 4);
 
         // HumeChildM (NPC race): populate Face, Body, Main, Sub, Range to verify Main/Sub/Range are blocked
-        writeEquipEntry(writer, RaceGenderConfig.HumeChildM, ItemModelSlot.Face, 0, 3000, 64);
-        writeEquipEntry(writer, RaceGenderConfig.HumeChildM, ItemModelSlot.Body, 0, 3100, 64);
-        writeEquipEntry(writer, RaceGenderConfig.HumeChildM, ItemModelSlot.Main, 0, 3200, 16);
-        writeEquipEntry(writer, RaceGenderConfig.HumeChildM, ItemModelSlot.Sub, 0, 3300, 16);
-        writeEquipEntry(writer, RaceGenderConfig.HumeChildM, ItemModelSlot.Range, 0, 3400, 16);
+        writeEquipEntry(raw, RaceGenderConfig.HumeChildM, ItemModelSlot.Face, 0, 3000, 64);
+        writeEquipEntry(raw, RaceGenderConfig.HumeChildM, ItemModelSlot.Body, 0, 3100, 64);
+        writeEquipEntry(raw, RaceGenderConfig.HumeChildM, ItemModelSlot.Main, 0, 3200, 16);
+        writeEquipEntry(raw, RaceGenderConfig.HumeChildM, ItemModelSlot.Sub, 0, 3300, 16);
+        writeEquipEntry(raw, RaceGenderConfig.HumeChildM, ItemModelSlot.Range, 0, 3400, 16);
 
         // Chocobo (NPC + chocobo): populate Face, Body, Main to verify Face & Main are blocked
-        writeEquipEntry(writer, RaceGenderConfig.Chocobo, ItemModelSlot.Face, 0, 4000, 8);
-        writeEquipEntry(writer, RaceGenderConfig.Chocobo, ItemModelSlot.Body, 0, 4100, 8);
-        writeEquipEntry(writer, RaceGenderConfig.Chocobo, ItemModelSlot.Main, 0, 4200, 8);
+        writeEquipEntry(raw, RaceGenderConfig.Chocobo, ItemModelSlot.Face, 0, 4000, 8);
+        writeEquipEntry(raw, RaceGenderConfig.Chocobo, ItemModelSlot.Body, 0, 4100, 8);
+        writeEquipEntry(raw, RaceGenderConfig.Chocobo, ItemModelSlot.Main, 0, 4200, 8);
 
         EquipmentModelTable table = EquipmentModelTable.parseTable(new ByteReader(raw));
 
@@ -100,7 +99,6 @@ class NpcModelTableAndInitSchedulerTest {
         assertThat(table.getFileTableIndex(RaceGenderConfig.HumeM, ItemModelSlot.Main, 18)).isEqualTo(2003);
         assertThat(table.getFileTableIndex(RaceGenderConfig.HumeM, ItemModelSlot.Main, 19)).isEqualTo(-1);
         assertThat(table.getFileTableIndex(RaceGenderConfig.HumeM, ItemModelSlot.Main, -1)).isEqualTo(-1);
-        assertThat(table.getEntryCount(RaceGenderConfig.HumeM, ItemModelSlot.Main)).isEqualTo(19);
 
         // NPC child slot rules
         assertThat(table.getFileTableIndex(RaceGenderConfig.HumeChildM, ItemModelSlot.Face, 20)).isEqualTo(3020);
@@ -108,11 +106,9 @@ class NpcModelTableAndInitSchedulerTest {
         assertThat(table.getFileTableIndex(RaceGenderConfig.HumeChildM, ItemModelSlot.Main, 0)).isEqualTo(-1);
         assertThat(table.getFileTableIndex(RaceGenderConfig.HumeChildM, ItemModelSlot.Sub, 0)).isEqualTo(-1);
         assertThat(table.getFileTableIndex(RaceGenderConfig.HumeChildM, ItemModelSlot.Range, 0)).isEqualTo(-1);
-        assertThat(table.getEntryCount(RaceGenderConfig.HumeChildM, ItemModelSlot.Main)).isEqualTo(0);
 
         // Chocobo slot rules
         assertThat(table.getFileTableIndex(RaceGenderConfig.Chocobo, ItemModelSlot.Face, 0)).isEqualTo(-1);
-        assertThat(table.getEntryCount(RaceGenderConfig.Chocobo, ItemModelSlot.Face)).isEqualTo(0);
         assertThat(table.getFileTableIndex(RaceGenderConfig.Chocobo, ItemModelSlot.Body, 3)).isEqualTo(4103);
         assertThat(table.getFileTableIndex(RaceGenderConfig.Chocobo, ItemModelSlot.Main, 0)).isEqualTo(-1);
 
@@ -123,13 +119,41 @@ class NpcModelTableAndInitSchedulerTest {
     }
 
     @Test
-    void characterIdToResourceIdReturnsNullUpperBodyAnimForNonPlayableRaces() {
-        FileTableManager ftm = new FileTableManager();
-        ByteReader dummyDll = new ByteReader(new byte[64]);
-        assertThat(CharacterIdToResourceId.getUpperBodyAnimationPath(RaceGenderConfig.HumeChildM, dummyDll, ftm))
-                .isNull();
-        assertThat(CharacterIdToResourceId.getUpperBodyAnimationPath(RaceGenderConfig.Chocobo, dummyDll, ftm))
-                .isNull();
+    void ffxiModelIndexResolvesUpperBodyAnimOnlyForPlayableRaces(@TempDir Path ffxiRoot) throws Exception {
+        byte[] dll = new byte[0x33000];
+        writeBe32(dll, 0x30100, 0xE2E506A9);
+        writeBe32(dll, 0x30300, (int) 0xB8C5F784L);
+        int raceConfigOffset = 0x30500;
+        writeBe32(dll, raceConfigOffset, 0xA01BA01B);
+        writeLe16(dll, raceConfigOffset + RaceGenderConfig.HumeF.index * 2, 10);
+        writeLe16(dll, raceConfigOffset + RaceGenderConfig.HumeChildM.index * 2, 20);
+        writeLe16(dll, raceConfigOffset + RaceGenderConfig.Chocobo.index * 2, 30);
+        writeBe32(dll, 0x31000, 0xA81B0000);
+        Files.write(ffxiRoot.resolve("FFXiMain.dll"), dll);
+
+        int maxFileId = 40;
+        byte[] vtable = new byte[maxFileId];
+        byte[] ftable = new byte[maxFileId * 2];
+        for (int id : new int[] {10, 11, 20, 21, 30, 31}) {
+            vtable[id] = 1;
+            writeLe16(ftable, id * 2, (1 << 7) | id);
+        }
+        Files.write(ffxiRoot.resolve("VTABLE.DAT"), vtable);
+        Files.write(ffxiRoot.resolve("FTABLE.DAT"), ftable);
+
+        FfxiModelIndex.clearCache();
+        try {
+            FfxiModelIndex index = FfxiModelIndex.getOrLoad(ffxiRoot);
+            assertThat(index.getSkeletonPath(RaceGenderConfig.HumeF))
+                    .isEqualTo(ffxiRoot.resolve("ROM/1/10.DAT").toString());
+            assertThat(index.getUpperBodyAnimationPath(RaceGenderConfig.HumeF))
+                    .isEqualTo(ffxiRoot.resolve("ROM/1/11.DAT").toString());
+            assertThat(index.getUpperBodyAnimationPath(RaceGenderConfig.HumeChildM)).isNull();
+            assertThat(index.getUpperBodyAnimationPath(RaceGenderConfig.Chocobo)).isNull();
+            assertThat(index.getUpperBodyAnimationPath(null)).isNull();
+        } finally {
+            FfxiModelIndex.clearCache();
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -194,11 +218,6 @@ class NpcModelTableAndInitSchedulerTest {
                 new MotionOp(0xa5, 4)
         );
         assertThat(result.hiddenWeaponMask()).isEqualTo((1 << 1) | (1 << 4));
-        assertThat(result.isWeaponHidden(1)).isTrue();
-        assertThat(result.isWeaponHidden(4)).isTrue();
-        assertThat(result.isWeaponHidden(3)).isFalse();
-        assertThat(result.isWeaponHidden(2)).isFalse();
-        assertThat(result.isWeaponHidden(-1)).isFalse();
     }
 
     @Test
@@ -219,8 +238,6 @@ class NpcModelTableAndInitSchedulerTest {
         );
 
         InitSchedulerResult result = InitSchedulerParser.parse(dat);
-        assertThat(result.isWeaponHidden(5)).isTrue();
-        assertThat(result.isWeaponHidden(6)).isFalse();
         assertThat(result.hiddenWeaponMask()).isEqualTo(1 << 5);
     }
 
@@ -236,7 +253,7 @@ class NpcModelTableAndInitSchedulerTest {
     // -------------------------------------------------------------------------
 
     private static void writeEquipEntry(
-            ByteReader writer,
+            byte[] raw,
             RaceGenderConfig race,
             ItemModelSlot slot,
             int entryIdx,
@@ -246,9 +263,20 @@ class NpcModelTableAndInitSchedulerTest {
         int pos = EquipmentModelTable.RACE_TABLE_SIZE_BYTES * (race.equipmentTableIndex - 1)
                 + EquipmentModelTable.SLOT_TABLE_STRIDE_BYTES * slot.index
                 + EquipmentModelTable.ENTRY_SIZE_BYTES * entryIdx;
-        writer.setPosition(pos);
-        writer.write32(tableOffset);
-        writer.write32(entryCount);
+        writeLe32(raw, pos, tableOffset);
+        writeLe32(raw, pos + 4, entryCount);
+    }
+
+    private static void writeLe16(byte[] buf, int pos, int value) {
+        buf[pos] = (byte) (value & 0xFF);
+        buf[pos + 1] = (byte) ((value >>> 8) & 0xFF);
+    }
+
+    private static void writeLe32(byte[] buf, int pos, int value) {
+        buf[pos] = (byte) (value & 0xFF);
+        buf[pos + 1] = (byte) ((value >>> 8) & 0xFF);
+        buf[pos + 2] = (byte) ((value >>> 16) & 0xFF);
+        buf[pos + 3] = (byte) ((value >>> 24) & 0xFF);
     }
 
     private static byte[] schedulerPayload(byte[] records) {

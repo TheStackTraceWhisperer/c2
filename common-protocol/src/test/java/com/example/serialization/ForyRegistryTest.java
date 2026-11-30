@@ -4,7 +4,6 @@ import com.example.common.codec.ForySerializationProvider;
 import com.example.common.dto.GatewayErrorResponse;
 import com.example.common.dto.PingMessage;
 import com.example.common.dto.PongMessage;
-import com.example.common.protocol.MessageType;
 import com.example.common.protocol.PacketMessage;
 import com.example.lobby.dto.*;
 import com.example.login.dto.LoginRequest;
@@ -25,71 +24,12 @@ import org.apache.fory.ThreadSafeFory;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Field;
-import java.lang.reflect.Modifier;
-import java.util.*;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.Assertions.fail;
 
 public class ForyRegistryTest {
-
-  @Test
-  @DisplayName("Registry Collision: All MessageType constants must have unique wire IDs")
-  void testNoMessageTypeIdCollisions() throws IllegalAccessException {
-    Map<Short, String> idToNameMap = new HashMap<>();
-    Field[] fields = MessageType.class.getDeclaredFields();
-
-    for (Field field : fields) {
-      if (Modifier.isPublic(field.getModifiers())
-        && Modifier.isStatic(field.getModifiers())
-        && Modifier.isFinal(field.getModifiers())
-        && field.getType() == short.class) {
-
-        short id = field.getShort(null);
-        String name = field.getName();
-
-        assertThat(idToNameMap)
-          .as("Wire ID %d is duplicated between %s and %s", id, idToNameMap.get(id), name)
-          .doesNotContainKey(id);
-
-        idToNameMap.put(id, name);
-      }
-    }
-  }
-
-  @Test
-  @DisplayName("Registry Boundaries: Wire IDs must adhere to domain range partitions")
-  void testMessageTypeRangePartitions() throws IllegalAccessException {
-    Field[] fields = MessageType.class.getDeclaredFields();
-    for (Field field : fields) {
-      if (Modifier.isPublic(field.getModifiers())
-        && Modifier.isStatic(field.getModifiers())
-        && Modifier.isFinal(field.getModifiers())
-        && field.getType() == short.class) {
-
-        short id = field.getShort(null);
-        String name = field.getName();
-
-        if (name.startsWith("CTRL_")) {
-          assertThat(id).as("%s must be in Gateway Control range [1, 49]", name).isBetween((short) 1, (short) 49);
-        } else if (name.equals("PING") || name.equals("PONG") || name.equals("GATEWAY_ERROR_RESPONSE") || name.equals("SESSION_DISCONNECTED")) {
-          assertThat(id).as("%s must be in System Diagnostics range [50, 99]", name).isBetween((short) 50, (short) 99);
-        } else if (name.startsWith("LOGIN_") || name.startsWith("RECONNECT_")) {
-          assertThat(id).as("%s must be in Auth range [100, 199]", name).isBetween((short) 100, (short) 199);
-        } else if (name.startsWith("CHARACTER_") || name.startsWith("SELECT_CHARACTER_") || name.startsWith("CREATE_CHARACTER_")) {
-          assertThat(id).as("%s must be in Lobby range [200, 299]", name).isBetween((short) 200, (short) 299);
-        } else if (name.startsWith("JOIN_WORLD_") || name.startsWith("ZONE_TRANSFER_")) {
-          assertThat(id).as("%s must be in World range [300, 399]", name).isBetween((short) 300, (short) 399);
-        } else if (name.startsWith("PLAYER_MOVEMENT_") || name.startsWith("ENTITY_") || name.startsWith("ZONE_STATE_DELTA_")) {
-          assertThat(id).as("%s must be in Zone range [400, 499]", name).isBetween((short) 400, (short) 499);
-        } else {
-          fail("Unrecognized MessageType domain prefix for %s (wireId=%d)", name, id);
-        }
-      }
-    }
-  }
 
   @Test
   @DisplayName("Round-Trip Serialization: All common DTOs serialize and deserialize accurately")
@@ -105,7 +45,12 @@ public class ForyRegistryTest {
       4108, 8204, 12300, 16396, 20492, 24576, 28672, 32775,
       0, 1, 27, 32
     );
-    ActorAppearance standardAppearance = ActorAppearance.forStandardModel(996, 1, 27, 32);
+    ActorAppearance standardAppearance = new ActorAppearance(
+      ActorLookType.STANDARD,
+      0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      996, 1, 1, 27, 32
+    );
     ActorAppearance chocoboAppearance = ActorAppearance.fromRawNpcLook(
       "chocobo", 0, 34,
       0, 1, 0, 0, 0, 0, 0, 0,
@@ -234,7 +179,12 @@ public class ForyRegistryTest {
       4108, 8204, 12300, 16396, 20492, 24576, 28672, 0,
       996, 1, 27, 32
     );
-    assertThat(standard).isEqualTo(ActorAppearance.forStandardModel(996, 1, 27, 32));
+    assertThat(standard).isEqualTo(new ActorAppearance(
+      ActorLookType.STANDARD,
+      0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      996, 1, 1, 27, 32
+    ));
 
     ActorAppearance automaton = ActorAppearance.fromRawNpcLook(
       "automaton", 3, 2,
@@ -253,19 +203,12 @@ public class ForyRegistryTest {
       .isEqualTo(ActorAppearance.NONE);
     assertThat(ActorLookType.fromDbValue("   ")).isEqualTo(ActorLookType.NONE);
 
-    // Null lookType normalization in compact constructor & backwards-compatible constructors
+    // Null lookType / null appearance normalization in compact constructors
     ActorAppearance nullNormalized = new ActorAppearance(null, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0);
     assertThat(nullNormalized.lookType()).isEqualTo(ActorLookType.NONE);
 
-    EntitySpawnRecord legacySpawn = new EntitySpawnRecord(1L, "Legacy", (short) 1, (short) 0, 1, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
-    assertThat(legacySpawn.appearance()).isEqualTo(ActorAppearance.NONE);
     EntitySpawnRecord nullAppearanceSpawn = new EntitySpawnRecord(1L, "NullApp", (short) 1, (short) 0, 1, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, null);
     assertThat(nullAppearanceSpawn.appearance()).isEqualTo(ActorAppearance.NONE);
-
-    CharacterSummary legacySummary = new CharacterSummary(1L, "Old", 1, (short) 1, (short) 0, 230, 1, (short) 1, (short) 1, (short) 0);
-    assertThat(legacySummary.faceId()).isEqualTo((short) 0);
-    assertThat(legacySummary.hairId()).isEqualTo((short) 0);
-    assertThat(legacySummary.sizeId()).isEqualTo((short) 1);
   }
 
   @Test

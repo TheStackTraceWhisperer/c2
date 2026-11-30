@@ -14,10 +14,6 @@ public class CreateCharacterResponseHandler implements PacketHandler<CreateChara
 
   private final ClientState clientState;
 
-  public CreateCharacterResponseHandler() {
-    this(null);
-  }
-
   @Inject
   public CreateCharacterResponseHandler(ClientState clientState) {
     this.clientState = clientState;

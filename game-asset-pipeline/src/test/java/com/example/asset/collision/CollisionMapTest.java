@@ -37,7 +37,7 @@ class CollisionMapTest {
         CollisionMesh mesh = new CollisionMesh(fileOffset, triangles, bbox.build());
         Matrix4f toWorld = Matrix4f.translation(tx, 0f, 0f);
         Matrix4f toLocal = Matrix4f.translation(-tx, 0f, 0f);
-        CollisionTransform transform = new CollisionTransform(fileOffset, toWorld, toLocal, 0, 0, null);
+        CollisionTransform transform = new CollisionTransform(fileOffset, toWorld, toLocal, 0, 0, null, 0, "");
         return new CollisionObject(fileOffset, mesh, transform);
     }
 

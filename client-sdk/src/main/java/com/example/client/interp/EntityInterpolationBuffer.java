@@ -54,7 +54,7 @@ public class EntityInterpolationBuffer {
         return sample(currentClientTimeMs, DEFAULT_INTERPOLATION_DELAY_MS);
     }
 
-    public InterpolatedEntityState sample(long currentClientTimeMs, long interpolationDelayMs) {
+    private InterpolatedEntityState sample(long currentClientTimeMs, long interpolationDelayMs) {
         synchronized (lock) {
             if (snapshots.isEmpty()) {
                 return new InterpolatedEntityState(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0, false);
@@ -164,7 +164,7 @@ public class EntityInterpolationBuffer {
         }
     }
 
-    public static float interpolateAngleDegrees(float a0, float a1, float alpha) {
+    private static float interpolateAngleDegrees(float a0, float a1, float alpha) {
         float diff = (a1 - a0) % 360.0f;
         if (diff > 180.0f) {
             diff -= 360.0f;
@@ -175,7 +175,7 @@ public class EntityInterpolationBuffer {
         return (res % 360.0f + 360.0f) % 360.0f;
     }
 
-    public static float interpolatePitchDegrees(float p0, float p1, float alpha) {
+    private static float interpolatePitchDegrees(float p0, float p1, float alpha) {
         float c0 = Math.clamp(p0, -90.0f, 90.0f);
         float c1 = Math.clamp(p1, -90.0f, 90.0f);
         return Math.clamp(c0 + alpha * (c1 - c0), -90.0f, 90.0f);

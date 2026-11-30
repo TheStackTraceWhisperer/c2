@@ -220,29 +220,6 @@ public class ByteReader {
         }
     }
 
-    public void write8(int value) {
-        if (position < bytes.length) {
-            bytes[position] = (byte) (value & 0xFF);
-            position++;
-        }
-    }
-
-    public void write16(int value) {
-        write8(value & 0xFF);
-        write8(value >>> 8);
-    }
-
-    public void write32(int value) {
-        write8(value & 0xFF);
-        write8((value >>> 8) & 0xFF);
-        write8((value >>> 16) & 0xFF);
-        write8((value >>> 24) & 0xFF);
-    }
-
-    public void write32(float value) {
-        write32(Float.floatToIntBits(value));
-    }
-
     @Override
     public String toString() {
         return String.format("[%s] Pos: 0x%X | Size: 0x%X", resourceName, position, bytes.length);

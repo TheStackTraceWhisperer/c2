@@ -89,31 +89,6 @@ public final class EquipmentModelTable {
     }
 
     /**
-     * Returns the total cumulative model-ID entry count available for the given race and slot,
-     * or {@code 0} if the race/slot is null or disallowed.
-     */
-    public int getEntryCount(RaceGenderConfig config, ItemModelSlot slot) {
-        if (config == null || slot == null || isDisallowedSlot(config, slot)) {
-            return 0;
-        }
-        Map<ItemModelSlot, List<TableEntry>> raceTable = tables.get(config);
-        if (raceTable == null) {
-            return 0;
-        }
-        List<TableEntry> slotEntries = raceTable.get(slot);
-        if (slotEntries == null) {
-            return 0;
-        }
-        int total = 0;
-        for (TableEntry entry : slotEntries) {
-            if (entry.entryCount() > 0) {
-                total += entry.entryCount();
-            }
-        }
-        return total;
-    }
-
-    /**
      * Resolves the DAT file path for a specific equipment slot and model ID using the DLL equipment lookup table.
      *
      * <p>Backwards-compatible static helper that parses the supplied reader on each call. Prefer

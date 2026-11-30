@@ -162,17 +162,17 @@ public final class TextureDecoder {
      * Blocks are not flipped vertically. Missing source bytes are treated as an error
      * ({@link IllegalArgumentException}).
      */
-    public static byte[] decodeDxt1(byte[] src, int off, int width, int height) {
+    private static byte[] decodeDxt1(byte[] src, int off, int width, int height) {
         return decodeBlocks(src, off, width, height, 8, false, 0);
     }
 
     /** Decodes DXT3 (BC2): 8 bytes explicit 4-bit alpha (little-endian, row-major) + colour block. */
-    public static byte[] decodeDxt3(byte[] src, int off, int width, int height) {
+    private static byte[] decodeDxt3(byte[] src, int off, int width, int height) {
         return decodeBlocks(src, off, width, height, 16, true, 3);
     }
 
     /** Decodes DXT5 (BC3): interpolated alpha block + colour block (4-colour mode). */
-    public static byte[] decodeDxt5(byte[] src, int off, int width, int height) {
+    private static byte[] decodeDxt5(byte[] src, int off, int width, int height) {
         return decodeBlocks(src, off, width, height, 16, true, 5);
     }
 

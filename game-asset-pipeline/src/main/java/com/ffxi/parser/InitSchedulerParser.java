@@ -50,10 +50,6 @@ public final class InitSchedulerParser {
             scriptedLook = scriptedLook != null ? scriptedLook : Optional.empty();
             motionOps = motionOps != null ? List.copyOf(motionOps) : List.of();
         }
-
-        public boolean isWeaponHidden(int wepIndex) {
-            return wepIndex >= 0 && wepIndex < 32 && ((hiddenWeaponMask >>> wepIndex) & 1) != 0;
-        }
     }
 
     /**

@@ -48,19 +48,6 @@ public final class CharacterIdToResourceId {
         return ftm.getFilePath(fileTableIndex);
     }
 
-    /**
-     * Returns the upper body animation DAT path ({@code fileTableIndex + 0x01}) for playable races.
-     * Returns {@code null} for non-playable races (child races 29..31 have 208-byte dummy files at
-     * {@code fileTableIndex + 1}, and children/chocobos carry animations directly inside their skeleton DAT).
-     */
-    public static String getUpperBodyAnimationPath(RaceGenderConfig config, ByteReader dllReader, FileTableManager ftm) {
-        if (config == null || !config.isPlayableRace() || dllReader == null || ftm == null) {
-            return null;
-        }
-        int fileTableIndex = getRaceConfigFileTableIndex(dllReader, config);
-        return ftm.getFilePath(fileTableIndex + 1);
-    }
-
     public static String getEquipmentModelPath(RaceGenderConfig config, ItemModelSlot slot, int modelId,
             ByteReader dllReader, FileTableManager ftm) {
         ByteReader equipmentTableReader = DllLookupExtractor.extractEquipmentLookupTable(dllReader);

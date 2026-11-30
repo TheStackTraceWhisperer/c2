@@ -2,10 +2,12 @@ package com.example.client.handler;
 
 import com.example.client.state.ClientConnectionState;
 import com.example.client.state.ClientState;
+import com.example.common.dto.PongMessage;
 import com.example.lobby.dto.CreateCharacterResponse;
 import com.example.login.dto.LoginResponse;
 import com.example.world.dto.JoinWorldResponse;
 import com.example.world.dto.ZoneTransferNotification;
+import com.example.zone.dto.ActorAppearance;
 import com.example.zone.dto.EntitySpawnRecord;
 import com.example.zone.dto.ZoneStateDeltaMessage;
 import org.junit.jupiter.api.DisplayName;
@@ -19,13 +21,15 @@ import static org.junit.jupiter.api.Assertions.*;
 class ClientHandlersTest {
 
   @Test
-  @DisplayName("ZoneTransferNotificationHandler clears remoteEntities + interpolationBuffers without double notify")
+  @DisplayName("ZoneTransferNotificationHandler clears remote entities and interpolation state without double notify")
   void testZoneTransferNotificationHandler() {
     ClientState state = new ClientState();
     state.setConnectionState(ClientConnectionState.IN_ZONE);
     state.addOrUpdateRemoteEntity(new EntitySpawnRecord(
-      2001L, "NPC", (short) 99, (short) 0, 1, 1f, 0f, 1f, 0f, 0f, 0f, 0f, 0f
+      2001L, "NPC", (short) 99, (short) 0, 1, 1f, 0f, 1f, 0f, 0f, 0f, 0f, 0f,
+      ActorAppearance.NONE
     ));
+    assertNotNull(state.sampleInterpolatedEntity(2001L, System.currentTimeMillis()));
 
     AtomicInteger notifications = new AtomicInteger();
     state.onStateChange(s -> notifications.incrementAndGet());
@@ -39,7 +43,7 @@ class ClientHandlersTest {
     assertEquals(1f, state.getY());
     assertEquals(-20f, state.getZ());
     assertTrue(state.getRemoteEntities().isEmpty());
-    assertTrue(state.getInterpolationBuffers().isEmpty());
+    assertNull(state.sampleInterpolatedEntity(2001L, System.currentTimeMillis()));
     assertEquals(ClientConnectionState.IN_ZONE, state.getConnectionState());
   }
 
@@ -72,8 +76,10 @@ class ClientHandlersTest {
   void testJoinWorldResponseHandler() {
     ClientState state = new ClientState();
     state.addOrUpdateRemoteEntity(new EntitySpawnRecord(
-      3001L, "Old", (short) 1, (short) 0, 1, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f
+      3001L, "Old", (short) 1, (short) 0, 1, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f,
+      ActorAppearance.NONE
     ));
+    assertNotNull(state.sampleInterpolatedEntity(3001L, System.currentTimeMillis()));
     AtomicInteger notifications = new AtomicInteger();
     state.onStateChange(s -> notifications.incrementAndGet());
 
@@ -91,22 +97,39 @@ class ClientHandlersTest {
     assertEquals(ClientConnectionState.IN_ZONE, state.getConnectionState());
     assertEquals("", state.getLastErrorMessage());
     assertTrue(state.getRemoteEntities().isEmpty());
-    assertTrue(state.getInterpolationBuffers().isEmpty());
+    assertNull(state.sampleInterpolatedEntity(3001L, System.currentTimeMillis()));
   }
 
   @Test
-  @DisplayName("CreateCharacterResponseHandler stores error on failure and supports 0-arg constructor")
+  @DisplayName("CreateCharacterResponseHandler updates lastErrorMessage and notifies on response")
   void testCreateCharacterResponseHandler() {
-    CreateCharacterResponseHandler noStateHandler = new CreateCharacterResponseHandler();
-    assertDoesNotThrow(() -> noStateHandler.handle(null, new CreateCharacterResponse(false, 0L, "Name taken")));
-
     ClientState state = new ClientState();
+    AtomicInteger notifications = new AtomicInteger();
+    state.onStateChange(s -> notifications.incrementAndGet());
+
     CreateCharacterResponseHandler handler = new CreateCharacterResponseHandler(state);
     handler.handle(null, new CreateCharacterResponse(false, 0L, "Invalid raceId"));
+    assertEquals(1, notifications.get());
     assertEquals("Invalid raceId", state.getLastErrorMessage());
 
     handler.handle(null, new CreateCharacterResponse(true, 1005L, ""));
+    assertEquals(2, notifications.get());
     assertEquals("", state.getLastErrorMessage());
+  }
+
+  @Test
+  @DisplayName("PongPacketHandler updates client latency and notifies listeners")
+  void testPongPacketHandler() {
+    ClientState state = new ClientState();
+    AtomicInteger notifications = new AtomicInteger();
+    state.onStateChange(s -> notifications.incrementAndGet());
+
+    PongPacketHandler handler = new PongPacketHandler(state);
+    long sentAt = System.currentTimeMillis() - 25L;
+    handler.handle(null, new PongMessage(sentAt, "pong"));
+
+    assertEquals(1, notifications.get());
+    assertTrue(state.getCurrentLatencyMs() >= 25L);
   }
 
   @Test
@@ -120,8 +143,8 @@ class ClientHandlersTest {
     handler.handle(null, new ZoneStateDeltaMessage(
       1L,
       List.of(
-        new EntitySpawnRecord(1L, "A", (short) 1, (short) 0, 1, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
-        new EntitySpawnRecord(2L, "B", (short) 2, (short) 0, 2, 1f, 0f, 1f, 0f, 0f, 0f, 0f, 0f)
+        new EntitySpawnRecord(1L, "A", (short) 1, (short) 0, 1, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, ActorAppearance.NONE),
+        new EntitySpawnRecord(2L, "B", (short) 2, (short) 0, 2, 1f, 0f, 1f, 0f, 0f, 0f, 0f, 0f, ActorAppearance.NONE)
       ),
       List.of(),
       List.of()

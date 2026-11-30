@@ -10,6 +10,7 @@ import com.example.zone.dto.EntityMovementUpdate;
 import com.example.zone.dto.EntitySpawnRecord;
 import com.example.zone.dto.ZoneStateDeltaMessage;
 import jakarta.inject.Singleton;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -43,6 +44,7 @@ public class ClientState {
 
   // Remote World Entities within AoI
   private final Map<Long, RemoteEntityState> remoteEntities = new ConcurrentHashMap<>();
+  @Getter(AccessLevel.NONE)
   private final Map<Long, EntityInterpolationBuffer> interpolationBuffers = new ConcurrentHashMap<>();
 
   private final List<CharacterSummary> characters = new CopyOnWriteArrayList<>();
@@ -64,24 +66,6 @@ public class ClientState {
       if (appearance == null) {
         appearance = ActorAppearance.NONE;
       }
-    }
-
-    public RemoteEntityState(
-      long characterId,
-      String name,
-      short mainJobId,
-      short subJobId,
-      int level,
-      float x, float y, float z,
-      float vx, float vy, float vz,
-      float yaw, float pitch,
-      int moveFlags
-    ) {
-      this(
-        characterId, name, mainJobId, subJobId, level,
-        x, y, z, vx, vy, vz, yaw, pitch, moveFlags,
-        ActorAppearance.NONE
-      );
     }
   }
 

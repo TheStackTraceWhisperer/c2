@@ -35,15 +35,6 @@ public class KeyTables {
         return t[index] & 0xFF;
     }
 
-    /** Returns the unsigned byte at {@code index} of key table 2 without copying. */
-    public static int keyTable2At(int index) {
-        byte[] t = require().table2();
-        if (index < 0 || index >= t.length) {
-            throw new IndexOutOfBoundsException("keyTable2 index " + index);
-        }
-        return t[index] & 0xFF;
-    }
-
     public static void loadFromDll(ByteReader dllReader) {
         if (dllReader == null) throw new IllegalArgumentException("dllReader must not be null");
 

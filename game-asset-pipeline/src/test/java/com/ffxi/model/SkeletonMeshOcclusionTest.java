@@ -2,8 +2,8 @@ package com.ffxi.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class SkeletonMeshOcclusionTest {
@@ -36,25 +36,34 @@ class SkeletonMeshOcclusionTest {
         );
     }
 
+    private static List<SkeletonMeshMesh> filterWithOcclusion(SkeletonMeshMesh mesh, int... occludeTypes) {
+        List<SkeletonMeshResource> resources = new ArrayList<>();
+        resources.add(resource("face", 0, mesh));
+        for (int occlude : occludeTypes) {
+            resources.add(resource("head", occlude));
+        }
+        return SkeletonMeshOcclusion.filterVisibleMeshes(resources, 0);
+    }
+
     @Test
     void displayType0IsNeverOccluded() {
         SkeletonMeshMesh mesh = meshWithDisplayType("base", 0);
-        Set<Integer> allOcclusions = Set.of(0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x12, 0x22, 0x32);
-        assertThat(SkeletonMeshOcclusion.isOccluded(mesh, allOcclusions)).isFalse();
+        assertThat(filterWithOcclusion(mesh, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x12, 0x22, 0x32))
+                .containsExactly(mesh);
     }
 
     @Test
     void displayType1Hair1OccludedBy02Through06() {
         SkeletonMeshMesh hair1 = meshWithDisplayType("hair1", 1);
         for (int occlude : List.of(0x02, 0x03, 0x04, 0x05, 0x06)) {
-            assertThat(SkeletonMeshOcclusion.isOccluded(hair1, Set.of(occlude)))
+            assertThat(filterWithOcclusion(hair1, occlude))
                     .as("hair1 vs occlude 0x%02x", occlude)
-                    .isTrue();
+                    .isEmpty();
         }
         for (int nonOcclude : List.of(0x00, 0x01, 0x07, 0x12, 0x22, 0x32)) {
-            assertThat(SkeletonMeshOcclusion.isOccluded(hair1, Set.of(nonOcclude)))
+            assertThat(filterWithOcclusion(hair1, nonOcclude))
                     .as("hair1 vs non-occlude 0x%02x", nonOcclude)
-                    .isFalse();
+                    .containsExactly(hair1);
         }
     }
 
@@ -63,14 +72,14 @@ class SkeletonMeshOcclusionTest {
         for (int displayType : List.of(2, 3)) {
             SkeletonMeshMesh hair = meshWithDisplayType("hair" + displayType, displayType);
             for (int occlude : List.of(0x04, 0x05, 0x06)) {
-                assertThat(SkeletonMeshOcclusion.isOccluded(hair, Set.of(occlude)))
+                assertThat(filterWithOcclusion(hair, occlude))
                         .as("displayType %d vs occlude 0x%02x", displayType, occlude)
-                        .isTrue();
+                        .isEmpty();
             }
             for (int nonOcclude : List.of(0x00, 0x01, 0x02, 0x03, 0x12, 0x22, 0x32)) {
-                assertThat(SkeletonMeshOcclusion.isOccluded(hair, Set.of(nonOcclude)))
+                assertThat(filterWithOcclusion(hair, nonOcclude))
                         .as("displayType %d vs non-occlude 0x%02x", displayType, nonOcclude)
-                        .isFalse();
+                        .containsExactly(hair);
             }
         }
     }
@@ -78,58 +87,62 @@ class SkeletonMeshOcclusionTest {
     @Test
     void displayType4FaceOccludedOnlyBy05() {
         SkeletonMeshMesh face = meshWithDisplayType("face", 4);
-        assertThat(SkeletonMeshOcclusion.isOccluded(face, Set.of(0x05))).isTrue();
+        assertThat(filterWithOcclusion(face, 0x05)).isEmpty();
         for (int nonOcclude : List.of(0x00, 0x02, 0x03, 0x04, 0x06, 0x12, 0x22, 0x32)) {
-            assertThat(SkeletonMeshOcclusion.isOccluded(face, Set.of(nonOcclude))).isFalse();
+            assertThat(filterWithOcclusion(face, nonOcclude)).containsExactly(face);
         }
     }
 
     @Test
     void displayType5WristOccludedOnlyBy12() {
         SkeletonMeshMesh wrist = meshWithDisplayType("wrist", 5);
-        assertThat(SkeletonMeshOcclusion.isOccluded(wrist, Set.of(0x12))).isTrue();
+        assertThat(filterWithOcclusion(wrist, 0x12)).isEmpty();
         for (int nonOcclude : List.of(0x00, 0x02, 0x05, 0x11, 0x22, 0x32)) {
-            assertThat(SkeletonMeshOcclusion.isOccluded(wrist, Set.of(nonOcclude))).isFalse();
+            assertThat(filterWithOcclusion(wrist, nonOcclude)).containsExactly(wrist);
         }
     }
 
     @Test
     void displayType6PantsOccludedOnlyBy32() {
         SkeletonMeshMesh pants = meshWithDisplayType("pants", 6);
-        assertThat(SkeletonMeshOcclusion.isOccluded(pants, Set.of(0x32))).isTrue();
+        assertThat(filterWithOcclusion(pants, 0x32)).isEmpty();
         for (int nonOcclude : List.of(0x00, 0x05, 0x12, 0x22, 0x31)) {
-            assertThat(SkeletonMeshOcclusion.isOccluded(pants, Set.of(nonOcclude))).isFalse();
+            assertThat(filterWithOcclusion(pants, nonOcclude)).containsExactly(pants);
         }
     }
 
     @Test
     void displayType7ShinsOccludedOnlyBy22() {
         SkeletonMeshMesh shins = meshWithDisplayType("shins", 7);
-        assertThat(SkeletonMeshOcclusion.isOccluded(shins, Set.of(0x22))).isTrue();
+        assertThat(filterWithOcclusion(shins, 0x22)).isEmpty();
         for (int nonOcclude : List.of(0x00, 0x05, 0x12, 0x21, 0x32)) {
-            assertThat(SkeletonMeshOcclusion.isOccluded(shins, Set.of(nonOcclude))).isFalse();
+            assertThat(filterWithOcclusion(shins, nonOcclude)).containsExactly(shins);
         }
     }
 
     @Test
-    void unknownDisplayTypeAndNullPropertiesDoNotThrowAndReturnFalse() {
+    void unknownDisplayTypeAndNullPropertiesDoNotThrowAndRemainVisible() {
         SkeletonMeshMesh unknown = meshWithDisplayType("weird", 99);
         SkeletonMeshMesh noProps = new SkeletonMeshMesh(
                 0x54, "TRI", "noprops", 1, 3,
                 true, false, false, false,
                 null, List.of(), List.of()
         );
-        Set<Integer> all = Set.of(0x02, 0x04, 0x05, 0x12, 0x22, 0x32);
-        assertThat(SkeletonMeshOcclusion.isOccluded(unknown, all)).isFalse();
-        assertThat(SkeletonMeshOcclusion.isOccluded(noProps, all)).isFalse();
-        assertThat(SkeletonMeshOcclusion.isOccluded(null, all)).isFalse();
-        assertThat(SkeletonMeshOcclusion.isOccluded(unknown, null)).isFalse();
+        List<SkeletonMeshResource> resources = new ArrayList<>();
+        resources.add(null);
+        resources.add(resource("target", 0, unknown, noProps));
+        for (int occlude : List.of(0x02, 0x04, 0x05, 0x12, 0x22, 0x32)) {
+            resources.add(resource("occ", occlude));
+        }
+
+        assertThat(SkeletonMeshOcclusion.filterVisibleMeshes(resources, 0))
+                .containsExactly(unknown, noProps);
+        assertThat(SkeletonMeshOcclusion.filterVisibleMeshes(null, 0)).isEmpty();
+        assertThat(SkeletonMeshOcclusion.filterVisibleMeshes(List.of(), 0)).isEmpty();
     }
 
     @Test
     void defaultMaskHidesWep2RangedWeapon() {
-        assertThat(SkeletonMeshOcclusion.DEFAULT_HIDDEN_WEAPON_MASK).isEqualTo(1 << 2);
-
         SkeletonMeshMesh bodyMesh = meshWithDisplayType("body", 0);
         SkeletonMeshMesh mainMesh = meshWithDisplayType("main", 0);
         SkeletonMeshMesh rangeMesh = meshWithDisplayType("bow", 0);
@@ -140,8 +153,7 @@ class SkeletonMeshOcclusionTest {
                 resource("wep2", 0, rangeMesh)
         );
 
-        List<SkeletonMeshMesh> visibleDefault = SkeletonMeshOcclusion.filterVisibleMeshes(
-                resources, SkeletonMeshOcclusion.DEFAULT_HIDDEN_WEAPON_MASK);
+        List<SkeletonMeshMesh> visibleDefault = SkeletonMeshOcclusion.filterVisibleMeshes(resources);
         assertThat(visibleDefault).containsExactly(bodyMesh, mainMesh);
 
         List<SkeletonMeshMesh> visibleAll = SkeletonMeshOcclusion.filterVisibleMeshes(resources, 0);

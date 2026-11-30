@@ -106,7 +106,8 @@ class TextureDecoderTest {
         byte[] b01 = colorBlock(0x001F, 0x0000, 0x00, 0x00, 0x00, 0x00);
         byte[] b11 = colorBlock(0xFFFF, 0x0000, 0x00, 0x00, 0x00, 0x00);
 
-        byte[] rgba = TextureDecoder.decodeDxt1(concat(b00, b10, b01, b11), 0, 8, 8);
+        byte[] data = dxtDat(concat(b00, b10, b01, b11));
+        byte[] rgba = TextureDecoder.decode(data, resource(0xA1, 8, 8, 0, "1TXD", data.length));
         assertThat(rgba).hasSize(8 * 8 * 4);
         assertThat(px(rgba, 8, 1, 1)).containsExactly(255, 0, 0, 255);
         assertThat(px(rgba, 8, 6, 2)).containsExactly(0, 255, 0, 255);
@@ -117,7 +118,8 @@ class TextureDecoderTest {
     @Test
     void dxt1NonMultipleOfFourDimensionsAreCropped() {
         byte[] payload = colorBlock(0xF800, 0x001F, 0, 0, 0, 0);
-        byte[] out = TextureDecoder.decodeDxt1(payload, 0, 3, 2);
+        byte[] data = dxtDat(payload);
+        byte[] out = TextureDecoder.decode(data, resource(0xA1, 3, 2, 0, "1TXD", data.length));
         assertThat(out).hasSize(3 * 2 * 4);
         assertThat(px(out, 3, 2, 1)).containsExactly(255, 0, 0, 255);
     }
@@ -153,7 +155,8 @@ class TextureDecoderTest {
         le32(o, (int) bits);
         le32(o, (int) (bits >>> 32));
         byte[] payload = concat(o.toByteArray(), colorBlock(0, 0, 0, 0, 0, 0));
-        byte[] rgba = TextureDecoder.decodeDxt3(payload, 0, 4, 4);
+        byte[] data = dxtDat(payload);
+        byte[] rgba = TextureDecoder.decode(data, resource(0xA1, 4, 4, 0, "3TXD", data.length));
         for (int r = 0; r < 4; r++) {
             for (int c = 0; c < 4; c++) {
                 int nibble = r * 4 + c;
@@ -184,7 +187,8 @@ class TextureDecoderTest {
         // a0=100 <= a1=200 => 6 alpha mode with explicit 0 and 255
         byte[] alpha = alphaBlock(100, 200, idx -> idx % 8);
         byte[] payload = concat(alpha, colorBlock(0xFFFF, 0xFFFF, 0, 0, 0, 0));
-        byte[] rgba = TextureDecoder.decodeDxt5(payload, 0, 4, 4);
+        byte[] data = dxtDat(payload);
+        byte[] rgba = TextureDecoder.decode(data, resource(0xA1, 4, 4, 0, "5TXD", data.length));
 
         int[] expected = {100, 200, 120, 140, 160, 180, 0, 255};
         for (int i = 0; i < 16; i++) {
@@ -196,7 +200,8 @@ class TextureDecoderTest {
     void dxt5ColourBlockAlwaysUsesFourColourMode() {
         // c0 < c1 would be 3-colour in DXT1, but BC3 always interpolates 4 colours
         byte[] payload = concat(alphaBlock(255, 255, idx -> 0), colorBlock(0x001F, 0xF800, 0xE4, 0, 0, 0));
-        byte[] rgba = TextureDecoder.decodeDxt5(payload, 0, 4, 4);
+        byte[] data = dxtDat(payload);
+        byte[] rgba = TextureDecoder.decode(data, resource(0xA1, 4, 4, 0, "5TXD", data.length));
         assertThat(px(rgba, 4, 2, 0)).containsExactly(85, 0, 170, 255);
         assertThat(px(rgba, 4, 3, 0)).containsExactly(170, 0, 85, 255);
     }

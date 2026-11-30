@@ -14,10 +14,6 @@ public class PongPacketHandler implements PacketHandler<PongMessage> {
 
   private final ClientState clientState;
 
-  public PongPacketHandler() {
-    this(null);
-  }
-
   @Inject
   public PongPacketHandler(ClientState clientState) {
     this.clientState = clientState;

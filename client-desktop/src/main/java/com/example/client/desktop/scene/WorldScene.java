@@ -40,15 +40,12 @@ import lombok.extern.slf4j.Slf4j;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
-import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL30;
 
-import java.awt.image.BufferedImage;
 import java.io.IOException;
-import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -419,10 +416,9 @@ public class WorldScene implements AutoCloseable {
     }
 
     /**
-     * Executes the unified 3D rendering pipeline targeting {@code targetFbo} (0 for default window backbuffer,
-     * or an offscreen FBO handle for {@link #captureFrame(int, int, Runnable)}).
+     * Executes the unified 3D rendering pipeline targeting {@code targetFbo} (0 for default window backbuffer).
      */
-    public void renderToFramebuffer(int targetFbo, int viewportWidth, int viewportHeight) {
+    private void renderToFramebuffer(int targetFbo, int viewportWidth, int viewportHeight) {
         int w = Math.max(1, viewportWidth);
         int h = Math.max(1, viewportHeight);
 
@@ -705,72 +701,6 @@ public class WorldScene implements AutoCloseable {
         if (showWeather && weatherParticleSystem != null) {
             weatherParticleSystem.render(pMat, vMat, weatherPreset);
         }
-    }
-
-    /**
-     * Renders offscreen to a high-resolution frame buffer, runs an optional post-render overlay pass
-     * targeting the same FBO (for example in-scene HUD/nameplates), and returns an opaque BufferedImage.
-     */
-    public BufferedImage captureFrame(int width, int height, Runnable postRenderOverlay) {
-        int prevFbo = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
-        int[] prevViewport = new int[4];
-        GL11.glGetIntegerv(GL11.GL_VIEWPORT, prevViewport);
-
-        int fbo = GL30.glGenFramebuffers();
-        int colorTex = GL11.glGenTextures();
-        int depthRb = GL30.glGenRenderbuffers();
-        ByteBuffer buffer = BufferUtils.createByteBuffer(width * height * 4);
-
-        try {
-            GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, fbo);
-
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, colorTex);
-            GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, width, height, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
-            GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, colorTex, 0);
-
-            GL30.glBindRenderbuffer(GL30.GL_RENDERBUFFER, depthRb);
-            GL30.glRenderbufferStorage(GL30.GL_RENDERBUFFER, GL30.GL_DEPTH24_STENCIL8, width, height);
-            GL30.glFramebufferRenderbuffer(GL30.GL_FRAMEBUFFER, GL30.GL_DEPTH_STENCIL_ATTACHMENT, GL30.GL_RENDERBUFFER, depthRb);
-
-            int status = GL30.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER);
-            if (status != GL30.GL_FRAMEBUFFER_COMPLETE) {
-                throw new IllegalStateException("Offscreen capture FBO incomplete, status: " + status);
-            }
-
-            renderToFramebuffer(fbo, width, height);
-
-            if (postRenderOverlay != null) {
-                GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, fbo);
-                GL11.glViewport(0, 0, width, height);
-                postRenderOverlay.run();
-            }
-
-            GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, fbo);
-            GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
-            GL11.glReadPixels(0, 0, width, height, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, buffer);
-        } finally {
-            GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, prevFbo);
-            GL11.glViewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
-            if (depthRb != 0) GL30.glDeleteRenderbuffers(depthRb);
-            if (colorTex != 0) GL11.glDeleteTextures(colorTex);
-            if (fbo != 0) GL30.glDeleteFramebuffers(fbo);
-        }
-
-        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
-        int[] pixels = new int[width * height];
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                int srcIdx = ((height - 1 - y) * width + x) * 4;
-                int r = buffer.get(srcIdx) & 0xFF;
-                int g = buffer.get(srcIdx + 1) & 0xFF;
-                int b = buffer.get(srcIdx + 2) & 0xFF;
-                pixels[y * width + x] = (0xFF << 24) | (r << 16) | (g << 8) | b;
-            }
-        }
-        image.setRGB(0, 0, width, height, pixels, 0, width);
-        return image;
     }
 
     public byte[] loadZoneBytes(int zoneId) {

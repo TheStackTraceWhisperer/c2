@@ -51,19 +51,6 @@ public record ActorAppearance(
     );
   }
 
-  public static ActorAppearance forStandardModel(int modelId, int animationSub, int entityFlags, int namePrefix) {
-    return new ActorAppearance(
-      ActorLookType.STANDARD,
-      0, 0,
-      0, 0, 0, 0, 0, 0, 0, 0,
-      modelId,
-      1,
-      animationSub,
-      entityFlags,
-      namePrefix
-    );
-  }
-
   public static ActorAppearance fromRawNpcLook(
     String dbLookType,
     int raceId,

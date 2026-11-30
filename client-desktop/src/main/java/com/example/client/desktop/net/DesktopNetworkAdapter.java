@@ -109,7 +109,7 @@ public class DesktopNetworkAdapter implements ClientCallback {
         });
     }
 
-    public void onZoneTransfer(ZoneTransferNotification transfer) {
+    private void onZoneTransfer(ZoneTransferNotification transfer) {
         log.info("DesktopNetworkAdapter -> ZoneTransferNotification: targetZoneId={}, spawn=({}, {}, {})",
                 transfer.targetZoneId(), transfer.spawnX(), transfer.spawnY(), transfer.spawnZ());
         clientState.setCurrentZoneId(transfer.targetZoneId());
@@ -121,7 +121,7 @@ public class DesktopNetworkAdapter implements ClientCallback {
 
     // --- Inbound Handlers ---
 
-    public void onLoginResponse(LoginResponse resp) {
+    private void onLoginResponse(LoginResponse resp) {
         if (resp.success()) {
             clientState.setAccountId(resp.accountId());
             clientState.setAuthToken(resp.token());
@@ -136,7 +136,7 @@ public class DesktopNetworkAdapter implements ClientCallback {
         }
     }
 
-    public void onReconnectResponse(ReconnectResponse resp) {
+    private void onReconnectResponse(ReconnectResponse resp) {
         if (resp.success()) {
             clientState.setAccountId(resp.accountId());
             clientState.setLastErrorMessage("");
@@ -156,7 +156,7 @@ public class DesktopNetworkAdapter implements ClientCallback {
         }
     }
 
-    public void onCharacterListResponse(CharacterListResponse resp) {
+    private void onCharacterListResponse(CharacterListResponse resp) {
         clientState.updateCharacters(resp.characters());
         clientState.setLastErrorMessage("");
         if (clientState.getSelectedCharacterId() == null) {
@@ -165,7 +165,7 @@ public class DesktopNetworkAdapter implements ClientCallback {
         log.info("DesktopNetworkAdapter -> Received {} characters", clientState.getCharacters().size());
     }
 
-    public void onCharacterCreateResponse(CreateCharacterResponse resp) {
+    private void onCharacterCreateResponse(CreateCharacterResponse resp) {
         if (resp.success()) {
             clientState.setLastErrorMessage("");
             clientState.setConnectionState(ClientConnectionState.IN_LOBBY);
@@ -177,7 +177,7 @@ public class DesktopNetworkAdapter implements ClientCallback {
         }
     }
 
-    public void onCharacterSelectResponse(SelectCharacterResponse resp) {
+    private void onCharacterSelectResponse(SelectCharacterResponse resp) {
         if (resp.success()) {
             clientState.resetZoneSession();
             clientState.setSelectedCharacterId(resp.characterId());
@@ -190,7 +190,7 @@ public class DesktopNetworkAdapter implements ClientCallback {
         }
     }
 
-    public void onJoinWorldResponse(JoinWorldResponse resp) {
+    private void onJoinWorldResponse(JoinWorldResponse resp) {
         if (resp.success()) {
             clientState.clearRemoteEntities();
             clientState.setCurrentZoneId(resp.initialZoneId());
@@ -204,12 +204,12 @@ public class DesktopNetworkAdapter implements ClientCallback {
         }
     }
 
-    public void onPongResponse(PongMessage resp) {
+    private void onPongResponse(PongMessage resp) {
         long latency = Math.max(0, System.currentTimeMillis() - resp.timestamp());
         clientState.updateLatency(latency);
     }
 
-    public void onErrorResponse(GatewayErrorResponse err) {
+    private void onErrorResponse(GatewayErrorResponse err) {
         clientState.setLastErrorCode(err.errorCode());
         clientState.setLastErrorMessage(err.message());
         log.error("DesktopNetworkAdapter -> Gateway error code={}, msg={}", err.errorCode(), err.message());
@@ -218,11 +218,11 @@ public class DesktopNetworkAdapter implements ClientCallback {
         }
     }
 
-    public void onZoneStateDelta(ZoneStateDeltaMessage delta) {
+    private void onZoneStateDelta(ZoneStateDeltaMessage delta) {
         clientState.applyZoneStateDelta(delta);
     }
 
-    public void onPlayerMovementResponse(PlayerMovementResponse resp) {
+    private void onPlayerMovementResponse(PlayerMovementResponse resp) {
         clientState.setLastServerTick(resp.serverTick());
     }
 

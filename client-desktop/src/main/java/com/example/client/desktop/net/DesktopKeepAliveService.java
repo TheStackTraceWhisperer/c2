@@ -7,7 +7,6 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
-import java.time.Instant;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -30,7 +29,6 @@ public class DesktopKeepAliveService {
 
     @Getter private volatile String status = "idle";
     @Getter private volatile long lastRttMs = -1;
-    @Getter private volatile Instant lastOkAt = null;
 
     private volatile String sessionId;
     private volatile long lastPingSentTimeMs;
@@ -93,11 +91,10 @@ public class DesktopKeepAliveService {
                 : Math.max(0, now - resp.timestamp());
         status = "ok";
         lastRttMs = rtt;
-        lastOkAt = Instant.now();
         log.info("PONG session={} rtt={}ms", sessionId, rtt);
     }
 
-    public boolean isActive() {
+    private boolean isActive() {
         ScheduledFuture<?> current = this.task;
         return current != null && !current.isCancelled() && !current.isDone();
     }

@@ -25,7 +25,6 @@ import com.example.client.state.ClientState;
 import com.example.common.dto.PongMessage;
 import com.example.common.protocol.MovementFlags;
 import com.example.common.time.VanadielTime;
-import com.example.common.time.WeatherType;
 import com.example.world.dto.ZoneTransferNotification;
 import com.example.zone.dto.PlayerMovementResponse;
 import com.ffxi.viewer.AuthenticCharacterInstance;
@@ -35,11 +34,9 @@ import imgui.ImGui;
 import io.micronaut.context.BeanProvider;
 import io.micronaut.context.annotation.Prototype;
 import jakarta.inject.Inject;
-import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.lwjgl.glfw.GLFW;
 
-import java.awt.image.BufferedImage;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -71,10 +68,10 @@ public class InGameState implements ApplicationState {
     private long accountId;
     private long characterId;
     private String characterName;
-    @Getter private int currentZoneId;
+    private int currentZoneId;
     private long keepaliveIntervalMs;
 
-    @Getter private final ScreenFader screenFader = new ScreenFader();
+    private final ScreenFader screenFader = new ScreenFader();
     private final WorldScene worldScene;
     private final InGameHudOverlay hudOverlay = new InGameHudOverlay();
 
@@ -114,18 +111,6 @@ public class InGameState implements ApplicationState {
                 : new WorldScene();
     }
 
-    public WorldScene getWorldScene() {
-        return worldScene;
-    }
-
-    public InGameHudOverlay getHudOverlay() {
-        return hudOverlay;
-    }
-
-    public void initOffscreenRenderers() {
-        initRenderers();
-    }
-
     private boolean f1Pressed = false;
     private boolean f2Pressed = false;
     private boolean f3Pressed = false;
@@ -142,10 +127,6 @@ public class InGameState implements ApplicationState {
     private boolean showCharacterModels = true;
     private boolean showCollisionCylinders = false;
     private boolean wireframe = false;
-
-    public WeatherType getCurrentWeather() {
-        return hudOverlay.getCurrentWeather();
-    }
 
     public void init(long accountId, long characterId, String characterName, int zoneId, long keepaliveIntervalMs) {
         this.accountId = accountId;
@@ -206,7 +187,7 @@ public class InGameState implements ApplicationState {
         this.zoneInteractions = worldScene.getZoneInteractions();
     }
 
-    public byte[] loadZoneBytes(int zoneId) {
+    private byte[] loadZoneBytes(int zoneId) {
         return worldScene.loadZoneBytes(zoneId);
     }
 
@@ -397,19 +378,6 @@ public class InGameState implements ApplicationState {
                     clientState.getRemoteEntities().values()
             );
         }
-    }
-
-    /**
-     * Steps the scene and renders both 3D world and in-scene HUD nameplates into an offscreen FBO.
-     */
-    public BufferedImage captureViewportFrame(int width, int height, float dt, long nowMs) {
-        VanadielTime vTime = prepareSceneForRender();
-        worldScene.update(dt, vTime);
-        return worldScene.captureFrame(
-                width,
-                height,
-                () -> renderHudNameplatesToViewport(width, height, nowMs)
-        );
     }
 
     private VanadielTime prepareSceneForRender() {

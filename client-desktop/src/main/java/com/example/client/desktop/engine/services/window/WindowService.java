@@ -85,10 +85,6 @@ public final class WindowService implements IService {
         if (handle != 0L) GLFW.glfwSwapBuffers(handle);
     }
 
-    public void pollEvents() {
-        GLFW.glfwPollEvents();
-    }
-
     public int getWidth() {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             IntBuffer w = stack.mallocInt(1), h = stack.mallocInt(1);

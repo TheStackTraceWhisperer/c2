@@ -20,23 +20,26 @@ class ScreenshotCaptureTest {
     @TempDir
     Path tempDir;
 
+    private String previousSnapshotsDir;
+
     @BeforeEach
     void setUp() {
-        ScreenshotCapture.resetSnapshotDirectory();
+        previousSnapshotsDir = System.getProperty(ScreenshotCapture.PROPERTY_SNAPSHOTS_DIR);
+        System.setProperty(ScreenshotCapture.PROPERTY_SNAPSHOTS_DIR, tempDir.toString());
     }
 
     @AfterEach
     void tearDown() {
-        ScreenshotCapture.resetSnapshotDirectory();
-        System.clearProperty(ScreenshotCapture.PROPERTY_SNAPSHOTS_DIR);
+        if (previousSnapshotsDir == null) {
+            System.clearProperty(ScreenshotCapture.PROPERTY_SNAPSHOTS_DIR);
+        } else {
+            System.setProperty(ScreenshotCapture.PROPERTY_SNAPSHOTS_DIR, previousSnapshotsDir);
+        }
     }
-
 
     @Test
     @DisplayName("saveRgbaBuffer decodes OpenGL bottom-up RGBA buffer into correct top-left PNG")
     void testSaveRgbaBuffer() throws Exception {
-        ScreenshotCapture.setSnapshotDirectory(tempDir);
-
         int width = 4;
         int height = 4;
         ByteBuffer buffer = BufferUtils.createByteBuffer(width * height * 4);
@@ -58,6 +61,7 @@ class ScreenshotCaptureTest {
         buffer.flip();
 
         Path saved = ScreenshotCapture.saveRgbaBuffer(buffer, width, height, "rgba_test.png");
+        assertThat(saved.getParent()).isEqualTo(tempDir);
         assertThat(Files.isRegularFile(saved)).isTrue();
 
         BufferedImage reloaded = ImageIO.read(saved.toFile());

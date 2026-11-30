@@ -2,7 +2,6 @@ package com.example.client.desktop.ui;
 
 import imgui.ImColor;
 import imgui.ImGui;
-import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -12,16 +11,14 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class ScreenFader {
 
-    public enum State {
+    private enum State {
         IDLE,
         FADING_OUT,
         BLACK,
         FADING_IN
     }
 
-    @Getter
     private State state = State.IDLE;
-    @Getter
     private float alpha = 0.0f;
 
     private float fadeSpeed = 2.5f; // Duration = ~0.4s (1.0 / 2.5)
@@ -83,10 +80,6 @@ public class ScreenFader {
 
         // Render black overlay on top of all windows and viewport
         ImGui.getForegroundDrawList().addRectFilled(0, 0, width, height, color);
-    }
-
-    public boolean isTransitioning() {
-        return state != State.IDLE;
     }
 
     public boolean isInputLocked() {

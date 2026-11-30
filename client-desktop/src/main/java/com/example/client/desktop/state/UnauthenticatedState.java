@@ -13,7 +13,6 @@ import io.micronaut.context.annotation.Prototype;
 import jakarta.inject.Named;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
 
 @Slf4j
@@ -42,13 +41,8 @@ public class UnauthenticatedState implements ApplicationState {
 
     @Override
     public void onUpdate(float dt) {
-        try {
-            GL.getCapabilities();
-            GL11.glClearColor(0.07f, 0.07f, 0.09f, 1f);
-            GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
-        } catch (IllegalStateException ignored) {
-            // Headless unit test without active OpenGL context
-        }
+        GL11.glClearColor(0.07f, 0.07f, 0.09f, 1f);
+        GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
 
         panel.render(clientState);
         debugLog.render();

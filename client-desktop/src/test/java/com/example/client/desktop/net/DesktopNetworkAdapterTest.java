@@ -66,7 +66,6 @@ class DesktopNetworkAdapterTest {
     @AfterEach
     void tearDown() {
         adapter.shutdown();
-        taskScheduler.stop();
     }
 
     @Test
@@ -158,9 +157,10 @@ class DesktopNetworkAdapterTest {
     }
 
     @Test
-    @DisplayName("onLoginResponse updates auth state without sending duplicate CharacterListRequest")
+    @DisplayName("LoginResponse updates auth state without sending duplicate CharacterListRequest")
     void testNoDuplicateCharacterListRequestOnLogin() {
-        adapter.onLoginResponse(new LoginResponse(true, 42L, "jwt-token", null));
+        adapter.onPacketReceived(new LoginResponse(true, 42L, "jwt-token", null));
+        taskScheduler.processForegroundTasks();
 
         assertEquals(42L, clientState.getAccountId());
         assertEquals("jwt-token", clientState.getAuthToken());
@@ -194,7 +194,8 @@ class DesktopNetworkAdapterTest {
     @Test
     @DisplayName("Rejected RECONNECT_RESPONSE sets error message and DISCONNECTED state")
     void testReconnectResponseFailure() {
-        adapter.onReconnectResponse(new ReconnectResponse(false, 0L, 0L, "Expired session"));
+        adapter.onPacketReceived(new ReconnectResponse(false, 0L, 0L, "Expired session"));
+        taskScheduler.processForegroundTasks();
 
         assertEquals(ClientConnectionState.DISCONNECTED, clientState.getConnectionState());
         assertEquals("Expired session", clientState.getLastErrorMessage());
@@ -216,7 +217,8 @@ class DesktopNetworkAdapterTest {
     @DisplayName("sendCharacterDelete does not fake-delete local characters and sets unsupported error message")
     void testSendCharacterDeleteDoesNotMutateCharacters() {
         CharacterSummary summary = new CharacterSummary(
-                101L, "Hero", 1, (short) 1, (short) 0, 230, 10, (short) 0, (short) 1, (short) 0
+                101L, "Hero", 1, (short) 1, (short) 0, 230, 10, (short) 0, (short) 1, (short) 0,
+                (short) 0, (short) 0, (short) 1
         );
         clientState.updateCharacters(List.of(summary));
         clientState.setSelectedCharacterId(101L);

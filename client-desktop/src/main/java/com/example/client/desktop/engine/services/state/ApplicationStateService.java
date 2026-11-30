@@ -49,10 +49,6 @@ public class ApplicationStateService implements IService {
         return stack.isEmpty();
     }
 
-    public ApplicationState peek() {
-        return stack.peek();
-    }
-
     public void pushState(Supplier<? extends ApplicationState> supplier) {
         if (supplier == null) {
             log.warn("pushState called with null supplier");

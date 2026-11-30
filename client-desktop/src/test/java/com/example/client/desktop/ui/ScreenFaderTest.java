@@ -3,59 +3,65 @@ package com.example.client.desktop.ui;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ScreenFaderTest {
 
     @Test
-    @DisplayName("ScreenFader transitions from IDLE -> FADING_OUT -> BLACK -> FADING_IN -> IDLE")
+    @DisplayName("ScreenFader locks input during fade-out, runs callback once at midpoint, and unlocks for fade-in")
     void testScreenFaderCycle() {
         ScreenFader fader = new ScreenFader();
-        assertEquals(ScreenFader.State.IDLE, fader.getState());
-        assertEquals(0.0f, fader.getAlpha());
-        assertFalse(fader.isTransitioning());
         assertFalse(fader.isInputLocked());
 
-        AtomicBoolean blackActionExecuted = new AtomicBoolean(false);
+        AtomicInteger callbackCount = new AtomicInteger(0);
 
-        // Start 0.4s transition (duration = 0.4s -> speed = 2.5/s)
-        fader.startTransition(0.4f, () -> blackActionExecuted.set(true));
-
-        assertEquals(ScreenFader.State.FADING_OUT, fader.getState());
-        assertTrue(fader.isTransitioning());
+        // Start 0.4s transition (fadeSpeed = 2.5/s)
+        fader.startTransition(0.4f, callbackCount::incrementAndGet);
         assertTrue(fader.isInputLocked());
+        assertEquals(0, callbackCount.get());
 
-        // Step 0.2s -> alpha should be ~0.5
+        // Step 0.2s -> halfway through fade-out; input stays locked and callback has not fired yet
         fader.update(0.2f);
-        assertTrue(fader.getAlpha() >= 0.49f && fader.getAlpha() <= 0.51f);
-        assertFalse(blackActionExecuted.get());
         assertTrue(fader.isInputLocked());
+        assertEquals(0, callbackCount.get());
 
-        // Step another 0.25s -> reaches 1.0, executes callback, and enters FADING_IN
+        // Step another 0.25s -> reaches black midpoint, fires callback once, unlocks input during fade-in
         fader.update(0.25f);
-        assertTrue(blackActionExecuted.get(), "Callback should execute when reaching black");
-        assertEquals(ScreenFader.State.FADING_IN, fader.getState());
+        assertEquals(1, callbackCount.get(), "Callback should execute when reaching black");
         assertFalse(fader.isInputLocked(), "Input should unlock when fading in");
 
-        // Step 0.5s -> finishes fade in to IDLE
+        // Step 0.5s -> completes fade-in without re-firing callback or re-locking input
         fader.update(0.5f);
-        assertEquals(ScreenFader.State.IDLE, fader.getState());
-        assertEquals(0.0f, fader.getAlpha());
-        assertFalse(fader.isTransitioning());
+        assertEquals(1, callbackCount.get());
+        assertFalse(fader.isInputLocked());
     }
 
     @Test
-    @DisplayName("ScreenFader handles zero duration instantly")
+    @DisplayName("ScreenFader handles zero duration instantly without locking input")
     void testInstantTransition() {
         ScreenFader fader = new ScreenFader();
-        AtomicBoolean actionExecuted = new AtomicBoolean(false);
+        AtomicInteger callbackCount = new AtomicInteger(0);
 
-        fader.startTransition(0.0f, () -> actionExecuted.set(true));
+        fader.startTransition(0.0f, callbackCount::incrementAndGet);
 
-        assertTrue(actionExecuted.get());
-        assertEquals(ScreenFader.State.IDLE, fader.getState());
-        assertEquals(0.0f, fader.getAlpha());
+        assertEquals(1, callbackCount.get());
+        assertFalse(fader.isInputLocked());
+    }
+
+    @Test
+    @DisplayName("ScreenFader unlocks input even when midpoint callback throws")
+    void testCallbackExceptionStillUnlocksInput() {
+        ScreenFader fader = new ScreenFader();
+        fader.startTransition(0.2f, () -> {
+            throw new IllegalStateException("swap failed");
+        });
+
+        assertTrue(fader.isInputLocked());
+        fader.update(0.25f);
+        assertFalse(fader.isInputLocked());
     }
 }

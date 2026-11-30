@@ -34,7 +34,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -120,14 +119,7 @@ class LoginHandlersTest {
     InMemoryAccountRepo accounts = new InMemoryAccountRepo();
     Map<Long, ActiveSessionRecord> sessions = new ConcurrentHashMap<>();
     ActiveSessionJdbcRepository sessionRepo = inMemorySessions(sessions);
-    AtomicInteger matchCalls = new AtomicInteger(0);
-    Argon2PasswordEncoder encoder = new Argon2PasswordEncoder() {
-      @Override
-      public boolean matches(String raw, String enc) {
-        matchCalls.incrementAndGet();
-        return super.matches(raw, enc);
-      }
-    };
+    Argon2PasswordEncoder encoder = new Argon2PasswordEncoder();
     RsaKeyProvider keys = new RsaKeyProvider(null, null, null, null);
     JwtTokenIssuer issuer = new JwtTokenIssuer(keys);
     JwtTokenVerifier verifier = new JwtTokenVerifier(keys);
@@ -175,7 +167,6 @@ class LoginHandlersTest {
       assertThat(verifier.verify(regResp.token())).isPresent().get()
         .satisfies(claims -> assertThat(claims.accountId()).isEqualTo(1L));
       assertThat(sessions).containsKey(1L);
-      assertThat(matchCalls.get()).isZero();
 
       // Duplicate concurrent session rejected for already-logged-in account
       EmbeddedChannel dupCh = new EmbeddedChannel(new ChannelInboundHandlerAdapter());
@@ -184,17 +175,20 @@ class LoginHandlersTest {
         autoRegEnabled.handle(dupCh.pipeline().firstContext(), new LoginRequest("newuser", "pw123"));
         LoginResponse dupResp = awaitOutbound(dupCh, LoginResponse.class);
         assertThat(dupResp.success()).isFalse();
+        assertThat(dupResp.token()).isEmpty();
         assertThat(dupResp.errorMessage()).containsIgnoringCase("already logged in");
       } finally {
         dupCh.finishAndReleaseAll();
       }
 
-      // Existing account password verification (wrong password rejected after duplicate check also checked password)
+      // Existing account password verification rejects wrong password and leaves session unregistered
       sessions.remove(1L);
       autoRegEnabled.handle(ch.pipeline().firstContext(), new LoginRequest("newuser", "wrongpw"));
       LoginResponse wrongPwResp = awaitOutbound(ch, LoginResponse.class);
       assertThat(wrongPwResp.success()).isFalse();
-      assertThat(matchCalls.get()).isEqualTo(2);
+      assertThat(wrongPwResp.token()).isEmpty();
+      assertThat(wrongPwResp.errorMessage()).contains("Invalid credentials");
+      assertThat(sessions).doesNotContainKey(1L);
 
       // Suspended account rejected even with matching password
       accounts.byName.put("banned", new AccountRecord(

@@ -138,9 +138,10 @@ class GatewayStreamHandlersTest {
     ClientSession session = new ClientSession(101L, null, 500, 500);
     clientChannel.attr(ClientSession.KEY).set(session);
 
+    final int maxPendingEnvelopes = 128;
     List<ByteBuf> payloads = new ArrayList<>();
     try {
-      for (int i = 0; i < GatewayInboundStreamHandler.MAX_PENDING_ENVELOPES; i++) {
+      for (int i = 0; i < maxPendingEnvelopes; i++) {
         ByteBuf p = clientChannel.alloc().buffer(4).writeInt(i);
         payloads.add(p);
         assertThat(clientChannel.writeInbound(new ClientEnvelope(ServiceType.AUTH, MessageType.PING, p))).isFalse();

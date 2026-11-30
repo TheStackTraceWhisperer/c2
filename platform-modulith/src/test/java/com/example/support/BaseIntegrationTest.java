@@ -109,7 +109,7 @@ public abstract class BaseIntegrationTest implements TestPropertyProvider {
       state,
       new LoginResponseHandler(state),
       new CharacterListResponseHandler(state),
-      new CreateCharacterResponseHandler(),
+      new CreateCharacterResponseHandler(state),
       new PongPacketHandler(state),
       new SelectCharacterResponseHandler(state),
       new ReconnectResponseHandler(state),

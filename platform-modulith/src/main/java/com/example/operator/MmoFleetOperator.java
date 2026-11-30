@@ -44,13 +44,6 @@ public class MmoFleetOperator {
   private final String configuredImage;
   private final String imagePullPolicy;
 
-  public MmoFleetOperator(
-      KubernetesClient k8s,
-      WorldJdbcRepository worldRepository,
-      ZoneInstanceJdbcRepository zoneInstanceRepository) {
-    this(k8s, worldRepository, zoneInstanceRepository, DEFAULT_NAMESPACE, null, DEFAULT_IMAGE_PULL_POLICY);
-  }
-
   @Inject
   public MmoFleetOperator(
       KubernetesClient k8s,

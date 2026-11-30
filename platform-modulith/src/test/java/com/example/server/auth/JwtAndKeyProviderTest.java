@@ -127,7 +127,6 @@ class JwtAndKeyProviderTest {
       null,
       null
     );
-    assertThat(verifierOnly.hasPrivateKey()).isFalse();
     assertThat(verifierOnly.getPublicKey()).isEqualTo(generator.getPublicKey());
     assertThatThrownBy(verifierOnly::getPrivateKey)
       .isInstanceOf(IllegalStateException.class)

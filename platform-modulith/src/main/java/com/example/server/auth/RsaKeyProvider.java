@@ -157,8 +157,4 @@ public class RsaKeyProvider {
       throw new IllegalStateException("Failed to extract private key", e);
     }
   }
-
-  public boolean hasPrivateKey() {
-    return rsaJWK.isPrivate();
-  }
 }

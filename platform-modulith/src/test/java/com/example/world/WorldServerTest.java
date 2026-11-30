@@ -46,13 +46,16 @@ class WorldServerTest {
   void setUp() {
     properties = new WorldServerProperties();
     properties.setHost("127.0.0.1");
-    properties.setPort(9996);
+    properties.setPort(0);
     properties.setRealmId(1);
 
     ZoneInstanceJdbcRepository instanceRepo = (ZoneInstanceJdbcRepository) Proxy.newProxyInstance(
       ZoneInstanceJdbcRepository.class.getClassLoader(),
       new Class<?>[]{ZoneInstanceJdbcRepository.class},
       (proxy, method, args) -> {
+        if ("findByWorldId".equals(method.getName())) {
+          return List.of();
+        }
         if ("findByWorldIdAndZoneIdAndIsStaticTrue".equals(method.getName())
             && Integer.valueOf(1).equals(args[0])
             && Integer.valueOf(231).equals(args[1])) {
@@ -80,7 +83,7 @@ class WorldServerTest {
 
   @Test
   @DisplayName("transferPlayer resolves ZoneLine, falls back to CharacterRecord/home-point, aborts offline targets, and sequences DB before emitting messages")
-  void testTransferPlayerResolvesZoneLineAndSequencesDbFirst() {
+  void testTransferPlayerResolvesZoneLineAndSequencesDbFirst() throws Exception {
     List<String> events = new CopyOnWriteArrayList<>();
 
     CharacterRecord fallbackChar = new CharacterRecord(
@@ -125,7 +128,7 @@ class WorldServerTest {
       properties, zoneRegistry, sessionRegistry, charRepo, dispatcher,
       joinHandler, disconnectHandler, zoneLineRepo
     );
-    server.registerHandlers();
+    server.init();
 
     try (var harness = TestEmbeddedChannelUtil.createHarness()) {
       var ch = harness.channel();
@@ -180,6 +183,8 @@ class WorldServerTest {
         assertThat(sessionRegistry.getSession(56L)).isNull();
         assertThat(sessionRegistry.getSession(55L)).isNotNull();
       });
+    } finally {
+      server.stop();
     }
   }
 }

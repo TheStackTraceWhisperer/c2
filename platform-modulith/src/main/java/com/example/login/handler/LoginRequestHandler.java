@@ -36,15 +36,6 @@ public class LoginRequestHandler implements PacketHandler<LoginRequest> {
   private final boolean autoRegister;
   private final Semaphore argon2Semaphore = new Semaphore(MAX_CONCURRENT_ARGON2);
 
-  public LoginRequestHandler(
-    AccountRepository accountRepository,
-    ActiveSessionJdbcRepository activeSessionRepository,
-    Argon2PasswordEncoder passwordEncoder,
-    JwtTokenIssuer tokenIssuer,
-    VirtualThreadTaskDispatcher dispatcher) {
-    this(accountRepository, activeSessionRepository, passwordEncoder, tokenIssuer, dispatcher, true);
-  }
-
   @Inject
   public LoginRequestHandler(
     AccountRepository accountRepository,

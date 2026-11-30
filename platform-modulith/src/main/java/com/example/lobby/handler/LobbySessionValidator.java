@@ -13,9 +13,6 @@ final class LobbySessionValidator {
   private LobbySessionValidator() {}
 
   static boolean isSessionAuthorized(ActiveSessionJdbcRepository activeSessionRepository, long sessionId, long accountId) {
-    if (activeSessionRepository == null) {
-      return true;
-    }
     Optional<ActiveSessionRecord> bySession = activeSessionRepository.findBySessionId(sessionId);
     if (bySession.isPresent() && bySession.get().accountId() != accountId) {
       return false;

@@ -83,10 +83,6 @@ public class SpatialGrid {
     });
   }
 
-  public int getCellCount() {
-    return cells.size();
-  }
-
   public void clear() {
     cells.clear();
     entityCells.clear();

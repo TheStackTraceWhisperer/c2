@@ -68,17 +68,6 @@ public class WorldServer extends AbstractBackendServer {
     this.zoneLineRepository = zoneLineRepository;
   }
 
-  public WorldServer(
-    WorldServerProperties properties,
-    ZoneRegistry zoneRegistry,
-    WorldSessionRegistry sessionRegistry,
-    CharacterRepository characterRepository,
-    VirtualThreadTaskDispatcher dispatcher,
-    JoinWorldRequestHandler joinWorldHandler,
-    SessionDisconnectedHandler sessionDisconnectedHandler) {
-    this(properties, zoneRegistry, sessionRegistry, characterRepository, dispatcher, joinWorldHandler, sessionDisconnectedHandler, null);
-  }
-
   @PostConstruct
   public void init() throws Exception {
     registerHandlers();
@@ -89,7 +78,7 @@ public class WorldServer extends AbstractBackendServer {
     start();
   }
 
-  void registerHandlers() {
+  private void registerHandlers() {
     router.register(MessageType.JOIN_WORLD_REQUEST, joinWorldHandler);
     router.register(MessageType.SESSION_DISCONNECTED, sessionDisconnectedHandler);
     sessionDisconnectedHandler.onDisconnect(e -> {

@@ -26,11 +26,14 @@ class Argon2PasswordEncoderTest {
   @Test
   @DisplayName("Parses stored m=, t=, p= parameters dynamically when matching")
   void testParsesStoredCostParameters() {
-    String encoded = encoder.encode("custom-params-pw", 1024, 2, 1);
+    String encodedM1024 = "$argon2id$v=19$m=1024,t=2,p=1$MDEyMzQ1Njc4OWFiY2RlZg$Zgx+df2VYXszGewRd2+Nyaev3/nfJ6Qw7gcEhSNF1f8";
+    String encodedM512 = "$argon2id$v=19$m=512,t=3,p=2$ZmVkY2JhOTg3NjU0MzIxMA$JFTAMZJXIeNLnlp6OKo2zknSUA+sqb5yCEatcLkERt0";
 
-    assertThat(encoded).startsWith("$argon2id$v=19$m=1024,t=2,p=1$");
-    assertThat(encoder.matches("custom-params-pw", encoded)).isTrue();
-    assertThat(encoder.matches("wrong", encoded)).isFalse();
+    assertThat(encoder.matches("custom-params-pw", encodedM1024)).isTrue();
+    assertThat(encoder.matches("wrong", encodedM1024)).isFalse();
+
+    assertThat(encoder.matches("other-cost-pw", encodedM512)).isTrue();
+    assertThat(encoder.matches("wrong", encodedM512)).isFalse();
   }
 
   @Test

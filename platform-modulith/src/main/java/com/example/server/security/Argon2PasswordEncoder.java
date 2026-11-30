@@ -29,7 +29,7 @@ public class Argon2PasswordEncoder {
     return encode(rawPassword, MEMORY_KB, ITERATIONS, PARALLELISM);
   }
 
-  String encode(String rawPassword, int memoryKb, int iterations, int parallelism) {
+  private String encode(String rawPassword, int memoryKb, int iterations, int parallelism) {
     if (rawPassword == null) {
       throw new IllegalArgumentException("rawPassword must not be null");
     }

@@ -31,13 +31,6 @@ public class CreateCharacterRequestHandler implements PacketHandler<CreateCharac
   private final ActiveSessionJdbcRepository activeSessionRepository;
   private final VirtualThreadTaskDispatcher dispatcher;
 
-  public CreateCharacterRequestHandler(
-    TokenVerifier tokenVerifier,
-    CharacterRepository characterRepository,
-    VirtualThreadTaskDispatcher dispatcher) {
-    this(tokenVerifier, characterRepository, null, dispatcher);
-  }
-
   @Inject
   public CreateCharacterRequestHandler(
     TokenVerifier tokenVerifier,

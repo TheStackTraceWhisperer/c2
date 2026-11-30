@@ -29,13 +29,6 @@ public class CharacterListRequestHandler implements PacketHandler<CharacterListR
   private final ActiveSessionJdbcRepository activeSessionRepository;
   private final VirtualThreadTaskDispatcher dispatcher;
 
-  public CharacterListRequestHandler(
-    TokenVerifier tokenVerifier,
-    CharacterRepository characterRepository,
-    VirtualThreadTaskDispatcher dispatcher) {
-    this(tokenVerifier, characterRepository, null, dispatcher);
-  }
-
   @Inject
   public CharacterListRequestHandler(
     TokenVerifier tokenVerifier,

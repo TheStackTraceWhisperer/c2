@@ -34,6 +34,7 @@ class VirtualThreadTaskDispatcherTest {
     AtomicReference<Throwable> caughtOnLoop = new AtomicReference<>();
     AtomicReference<Thread> handlerThread = new AtomicReference<>();
     CountDownLatch exceptionLatch = new CountDownLatch(1);
+    CountDownLatch ctxReady = new CountDownLatch(1);
     AtomicReference<ChannelHandlerContext> realCtx = new AtomicReference<>();
 
     LocalAddress addr = new LocalAddress("vthread-dispatcher-test");
@@ -58,6 +59,7 @@ class VirtualThreadTaskDispatcherTest {
             @Override
             public void channelActive(ChannelHandlerContext ctx) {
               realCtx.set(ctx);
+              ctxReady.countDown();
             }
           });
           ch.pipeline().addLast("catcher", new ChannelInboundHandlerAdapter() {
@@ -84,9 +86,7 @@ class VirtualThreadTaskDispatcherTest {
       dispatcher.dispatch(followUpLatch::countDown);
       assertThat(followUpLatch.await(2, TimeUnit.SECONDS)).isTrue();
 
-      while (realCtx.get() == null) {
-        Thread.onSpinWait();
-      }
+      assertThat(ctxReady.await(2, TimeUnit.SECONDS)).isTrue();
       dispatcher.dispatch(realCtx.get(), () -> {
         throw new IllegalStateException("task-failure");
       });

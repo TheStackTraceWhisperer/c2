@@ -27,10 +27,6 @@ public class SessionDisconnectedHandler implements PacketHandler<SessionDisconne
     disconnectListeners.add(listener);
   }
 
-  public void removeListener(Consumer<SessionDisconnectedEvent> listener) {
-    disconnectListeners.remove(listener);
-  }
-
   @Override
   public void handle(ChannelHandlerContext ctx, SessionDisconnectedEvent packet) {
     Long sessionId = (ctx != null && ctx.channel() != null)

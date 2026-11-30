@@ -62,8 +62,7 @@ class SessionDisconnectedHandlerTest {
         assertThat(receivedEvents).hasSize(2);
       });
 
-      // 3. Fallback to packet.sessionId() when SessionContext.SESSION_ID is absent, and removeListener removes throwing hook
-      handler.removeListener(throwingListener);
+      // 3. Fallback to packet.sessionId() when SessionContext.SESSION_ID is absent (listener exception remains isolated)
       ch.attr(SessionContext.SESSION_ID).set(null);
       handler.handle(ch.pipeline().firstContext(), new SessionDisconnectedEvent(7777L, 3000L, false));
       await().atMost(2, TimeUnit.SECONDS).untilAsserted(() -> {

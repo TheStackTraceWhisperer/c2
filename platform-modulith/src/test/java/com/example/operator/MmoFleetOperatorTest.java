@@ -125,7 +125,7 @@ class MmoFleetOperatorTest {
     worldUpdates = new ArrayList<>();
     zoneUpdates = new ArrayList<>();
 
-    operator = new MmoFleetOperator(k8sClient, createWorldRepoStub(false), createZoneRepoStub());
+    operator = new MmoFleetOperator(k8sClient, createWorldRepoStub(false), createZoneRepoStub(), "default", null, "Never");
   }
 
   @AfterEach

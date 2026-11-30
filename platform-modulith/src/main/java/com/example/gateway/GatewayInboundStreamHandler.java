@@ -34,7 +34,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 @RequiredArgsConstructor
 public class GatewayInboundStreamHandler extends SimpleChannelInboundHandler<ClientEnvelope> {
 
-  static final int MAX_PENDING_ENVELOPES = 128;
+  private static final int MAX_PENDING_ENVELOPES = 128;
 
   private final QuicGateway gateway;
   private final Map<EndpointKey, Queue<BackendEnvelope>> pendingQueues = new ConcurrentHashMap<>();

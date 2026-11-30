@@ -1,17 +1,8 @@
 package com.example.zone.patrol;
 
 import com.example.asset.collision.CollisionMap;
-import com.example.asset.collision.CollisionMesh;
-import com.example.asset.collision.CollisionObject;
-import com.example.asset.collision.CollisionObjectGroup;
-import com.example.asset.collision.CollisionTransform;
-import com.example.asset.geometry.BoundingBox;
-import com.example.asset.geometry.CollisionTriangle;
-import com.example.asset.geometry.Matrix4f;
-import com.example.asset.geometry.TerrainType;
-import com.example.asset.geometry.TriFlags;
-import com.example.asset.geometry.Vector3f;
 import com.example.config.ZoneServerProperties;
+import com.example.support.SyntheticCollisionFixtures;
 import com.example.zone.collision.ZoneCollisionService;
 import com.example.zone.spatial.SpatialGrid;
 import com.example.zone.state.ZoneEntityState;
@@ -20,6 +11,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -122,8 +114,12 @@ class NpcPatrolSimulationTest {
     props.setMaxStepHeight(1.2f);
     props.setMaxJumpHeight(3.5f);
 
-    ZoneCollisionService collisionService = new ZoneCollisionService(props);
-    collisionService.registerCollisionMap(230, buildWallMap(2.0f));
+    CollisionMap wallMap = SyntheticCollisionFixtures.flatFloorWithWallMap(2.0f);
+    ZoneCollisionService collisionService = new ZoneCollisionService(
+      props,
+      zoneId -> zoneId == 230 ? Optional.of(wallMap) : Optional.empty()
+    );
+    collisionService.init();
 
     NpcPatrolSimulation sim = new NpcPatrolSimulation();
     SpatialGrid grid = new SpatialGrid();
@@ -148,53 +144,5 @@ class NpcPatrolSimulationTest {
     assertThat(npc.getMoveFlags()).isEqualTo(0);
     assertThat(npc.isNetworkDirty()).isTrue();
     assertThat(npc.isDirty()).isFalse();
-  }
-
-  private static CollisionMap buildWallMap(float wallX) {
-    List<CollisionTriangle> triangles = List.of(
-      // Floor quad at y = 0 with native FFXI upward normal (0, -1, 0)
-      new CollisionTriangle(
-        new Vector3f(-50f, 0f, -50f),
-        new Vector3f(50f, 0f, -50f),
-        new Vector3f(50f, 0f, 50f),
-        Vector3f.UP,
-        new TriFlags(0),
-        TerrainType.STONE
-      ),
-      new CollisionTriangle(
-        new Vector3f(-50f, 0f, -50f),
-        new Vector3f(50f, 0f, 50f),
-        new Vector3f(-50f, 0f, 50f),
-        Vector3f.UP,
-        new TriFlags(0),
-        TerrainType.STONE
-      ),
-      // Wall quad at x = wallX spanning y from -10 (10m up) to +2 (2m down)
-      new CollisionTriangle(
-        new Vector3f(wallX, -10f, -50f),
-        new Vector3f(wallX, 2f, -50f),
-        new Vector3f(wallX, 2f, 50f),
-        new Vector3f(-1f, 0f, 0f),
-        new TriFlags(0x40),
-        TerrainType.STONE
-      ),
-      new CollisionTriangle(
-        new Vector3f(wallX, -10f, -50f),
-        new Vector3f(wallX, 2f, 50f),
-        new Vector3f(wallX, -10f, 50f),
-        new Vector3f(-1f, 0f, 0f),
-        new TriFlags(0x40),
-        TerrainType.STONE
-      )
-    );
-
-    BoundingBox box = new BoundingBox(new Vector3f(-50f, -10f, -50f), new Vector3f(50f, 2f, 50f));
-    CollisionMesh mesh = new CollisionMesh(1, triangles, box);
-    Matrix4f identity = new Matrix4f();
-    CollisionTransform transform = new CollisionTransform(1, identity, identity, 0, 0, null);
-    CollisionObject obj = new CollisionObject(1, mesh, transform);
-    CollisionObjectGroup group = new CollisionObjectGroup(1, List.of(obj));
-    CollisionObjectGroup[][] grid = new CollisionObjectGroup[][]{{group}};
-    return new CollisionMap(1, 1, 200, 200, 1, 1, grid);
   }
 }

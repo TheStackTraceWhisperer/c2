@@ -38,11 +38,21 @@ import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
-import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 
-import java.util.*;
-import java.util.concurrent.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Queue;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -70,11 +80,11 @@ public class ZoneSimulationEngine {
   private final ZoneLineJdbcRepository zoneLineRepository;
   private final VirtualThreadTaskDispatcher dispatcher;
   private final ZoneCollisionService collisionService;
-  @Getter private final NpcPatrolSimulation patrolSimulation;
+  private final NpcPatrolSimulation patrolSimulation;
   @Nullable private final NpcJdbcRepository npcRepository;
   @Nullable private final ZoneInstanceJdbcRepository zoneInstanceRepository;
 
-  @Getter private final AtomicLong currentTick = new AtomicLong(0L);
+  private final AtomicLong currentTick = new AtomicLong(0L);
 
   private final Map<Long, ZoneEntityState> entities = new ConcurrentHashMap<>();
   private final Map<Long, Long> sessionToCharacter = new ConcurrentHashMap<>();
@@ -107,29 +117,6 @@ public class ZoneSimulationEngine {
     this.patrolSimulation = patrolSimulation;
     this.npcRepository = npcRepository;
     this.zoneInstanceRepository = zoneInstanceRepository;
-  }
-
-  public ZoneSimulationEngine(
-      ZoneServerProperties properties,
-      SpatialGrid spatialGrid,
-      CharacterRepository characterRepository,
-      ZoneLineJdbcRepository zoneLineRepository,
-      VirtualThreadTaskDispatcher dispatcher,
-      ZoneCollisionService collisionService,
-      NpcPatrolSimulation patrolSimulation,
-      @Nullable NpcJdbcRepository npcRepository) {
-    this(properties, spatialGrid, characterRepository, zoneLineRepository, dispatcher, collisionService, patrolSimulation, npcRepository, null);
-  }
-
-  public ZoneSimulationEngine(
-      ZoneServerProperties properties,
-      SpatialGrid spatialGrid,
-      CharacterRepository characterRepository,
-      ZoneLineJdbcRepository zoneLineRepository,
-      VirtualThreadTaskDispatcher dispatcher,
-      ZoneCollisionService collisionService,
-      NpcPatrolSimulation patrolSimulation) {
-    this(properties, spatialGrid, characterRepository, zoneLineRepository, dispatcher, collisionService, patrolSimulation, null, null);
   }
 
   public record QueuedMovement(
@@ -197,7 +184,7 @@ public class ZoneSimulationEngine {
    * Resolves the authoritative spawn height for an NPC record in native FFXI coordinates ({@code -Y = Up}).
    * Grounded NPCs without {@code moving & 0x8000} snap downward onto the loaded zone collision floor when present.
    */
-  float resolveGroundedNpcY(NpcRecord record) {
+  private float resolveGroundedNpcY(NpcRecord record) {
     if (record == null) {
       return 0.0f;
     }
@@ -219,16 +206,6 @@ public class ZoneSimulationEngine {
       return hit.get().point().y();
     }
     return record.posY();
-  }
-
-  public int getAuthoritativeZoneId() {
-    return properties.getZoneId();
-  }
-
-  public void registerSessionEntity(long sessionId, long characterId, ChannelHandlerContext ctx) {
-    sessionToCharacter.put(sessionId, characterId);
-    Optional<CharacterRecord> recordOpt = characterRepository.findById(characterId);
-    commandQueue.offer(() -> applyEntityRegistration(sessionId, characterId, ctx, recordOpt));
   }
 
   private void applyEntityRegistration(
@@ -756,24 +733,12 @@ public class ZoneSimulationEngine {
     }
   }
 
-  public void registerNpc(ZoneEntityState npcState) {
+  private void registerNpc(ZoneEntityState npcState) {
     entities.put(npcState.getCharacterId(), npcState);
     spatialGrid.updatePosition(npcState.getCharacterId(), npcState.getX(), npcState.getZ());
   }
 
-  public Map<Long, ZoneEntityState> getEntities() {
-    return Collections.unmodifiableMap(entities);
-  }
-
-  public ZoneEntityState getEntity(long characterId) {
-    return entities.get(characterId);
-  }
-
-  public int getEntityCount() {
-    return entities.size();
-  }
-
-  public void flushDirtyEntitiesAsync() {
+  private void flushDirtyEntitiesAsync() {
     List<CharacterStateSnapshot> dirtySnapshots = new ArrayList<>();
     for (ZoneEntityState state : entities.values()) {
       if (state.isNpc()) {
@@ -859,10 +824,6 @@ public class ZoneSimulationEngine {
       } catch (NumberFormatException ignored) {}
     }
     return fallback;
-  }
-
-  public List<ZoneLineRecord> getCachedZoneLines() {
-    return Collections.unmodifiableList(cachedZoneLines);
   }
 
   @PreDestroy

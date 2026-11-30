@@ -1,23 +1,14 @@
 package com.example.zone.collision;
 
 import com.example.asset.collision.CollisionMap;
-import com.example.asset.collision.CollisionMesh;
-import com.example.asset.collision.CollisionObject;
-import com.example.asset.collision.CollisionObjectGroup;
-import com.example.asset.collision.CollisionTransform;
-import com.example.asset.geometry.BoundingBox;
-import com.example.asset.geometry.CollisionTriangle;
-import com.example.asset.geometry.Matrix4f;
-import com.example.asset.geometry.TerrainType;
-import com.example.asset.geometry.TriFlags;
-import com.example.asset.geometry.Vector3f;
 import com.example.common.protocol.MovementFlags;
 import com.example.config.ZoneServerProperties;
+import com.example.support.SyntheticCollisionFixtures;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.data.Offset.offset;
@@ -36,9 +27,12 @@ class ZoneCollisionServiceEdgeCaseTest {
     props.setMaxStepHeight(1.2f);
     props.setMaxJumpHeight(3.5f);
 
-    collisionService = new ZoneCollisionService(props);
-    CollisionMap syntheticMap = buildSyntheticCollisionMap();
-    collisionService.registerCollisionMap(230, syntheticMap);
+    CollisionMap syntheticMap = SyntheticCollisionFixtures.flatFloorWithWallMap(2.0f);
+    collisionService = new ZoneCollisionService(
+      props,
+      zoneId -> zoneId == 230 ? Optional.of(syntheticMap) : Optional.empty()
+    );
+    collisionService.init();
   }
 
   @Test
@@ -127,52 +121,5 @@ class ZoneCollisionServiceEdgeCaseTest {
     assertThat(wallRes.reconciled()).isTrue();
     assertThat(wallRes.reason()).isEqualTo("WALL_BLOCKED");
     assertThat(wallRes.x()).isCloseTo(1.9f, offset(0.01f));
-  }
-
-
-  private static CollisionMap buildSyntheticCollisionMap() {
-    List<CollisionTriangle> triangles = List.of(
-      new CollisionTriangle(
-        new Vector3f(-50f, 0f, -50f),
-        new Vector3f(50f, 0f, -50f),
-        new Vector3f(50f, 0f, 50f),
-        Vector3f.UP,
-        new TriFlags(0),
-        TerrainType.STONE
-      ),
-      new CollisionTriangle(
-        new Vector3f(-50f, 0f, -50f),
-        new Vector3f(50f, 0f, 50f),
-        new Vector3f(-50f, 0f, 50f),
-        Vector3f.UP,
-        new TriFlags(0),
-        TerrainType.STONE
-      ),
-      new CollisionTriangle(
-        new Vector3f(2.0f, -10f, -50f),
-        new Vector3f(2.0f, 2f, -50f),
-        new Vector3f(2.0f, 2f, 50f),
-        new Vector3f(-1f, 0f, 0f),
-        new TriFlags(0x40),
-        TerrainType.STONE
-      ),
-      new CollisionTriangle(
-        new Vector3f(2.0f, -10f, -50f),
-        new Vector3f(2.0f, 2f, 50f),
-        new Vector3f(2.0f, -10f, 50f),
-        new Vector3f(-1f, 0f, 0f),
-        new TriFlags(0x40),
-        TerrainType.STONE
-      )
-    );
-
-    BoundingBox box = new BoundingBox(new Vector3f(-50f, -10f, -50f), new Vector3f(50f, 2f, 50f));
-    CollisionMesh mesh = new CollisionMesh(1, triangles, box);
-    Matrix4f identity = new Matrix4f();
-    CollisionTransform transform = new CollisionTransform(1, identity, identity, 0, 0, null);
-    CollisionObject obj = new CollisionObject(1, mesh, transform);
-    CollisionObjectGroup group = new CollisionObjectGroup(1, List.of(obj));
-    CollisionObjectGroup[][] grid = new CollisionObjectGroup[][]{{group}};
-    return new CollisionMap(1, 1, 200, 200, 1, 1, grid);
   }
 }

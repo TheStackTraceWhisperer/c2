@@ -9,13 +9,15 @@ import com.example.common.protocol.MovementFlags;
 import com.example.config.ZoneServerProperties;
 import com.example.zone.ZoneDatLoader;
 import jakarta.annotation.PostConstruct;
+import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.IntFunction;
 
 /**
  * Authoritative 3D collision detection and movement reconciliation service.
@@ -24,11 +26,21 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 @Slf4j
 @Singleton
-@RequiredArgsConstructor
 public class ZoneCollisionService {
 
     private final ZoneServerProperties properties;
+    private final IntFunction<Optional<CollisionMap>> mapLoader;
     private final Map<Integer, CollisionMap> collisionMaps = new ConcurrentHashMap<>();
+
+    @Inject
+    public ZoneCollisionService(ZoneServerProperties properties) {
+        this(properties, zoneId -> loadFromDat(zoneId, properties));
+    }
+
+    public ZoneCollisionService(ZoneServerProperties properties, IntFunction<Optional<CollisionMap>> mapLoader) {
+        this.properties = Objects.requireNonNull(properties, "properties must not be null");
+        this.mapLoader = Objects.requireNonNull(mapLoader, "mapLoader must not be null");
+    }
 
     public record MovementValidationResult(
             float x, float y, float z,
@@ -59,17 +71,17 @@ public class ZoneCollisionService {
         return Optional.ofNullable(collisionMaps.get(zoneId));
     }
 
-    public void registerCollisionMap(int zoneId, CollisionMap map) {
-        if (map != null) {
-            collisionMaps.put(zoneId, map);
-        }
-    }
-
     public Optional<CollisionMap> loadZoneCollision(int zoneId) {
         if (collisionMaps.containsKey(zoneId)) {
             return Optional.of(collisionMaps.get(zoneId));
         }
 
+        Optional<CollisionMap> mapOpt = mapLoader.apply(zoneId);
+        mapOpt.ifPresent(map -> collisionMaps.put(zoneId, map));
+        return mapOpt;
+    }
+
+    private static Optional<CollisionMap> loadFromDat(int zoneId, ZoneServerProperties properties) {
         byte[] datBytes = ZoneDatLoader.loadZoneDatBytes(zoneId, properties);
         if (datBytes == null || datBytes.length == 0) {
             return Optional.empty();
@@ -77,9 +89,7 @@ public class ZoneCollisionService {
 
         try {
             DatByteReader reader = new DatByteReader(datBytes);
-            Optional<CollisionMap> mapOpt = ZoneDefParser.parseFromDat(reader);
-            mapOpt.ifPresent(map -> collisionMaps.put(zoneId, map));
-            return mapOpt;
+            return ZoneDefParser.parseFromDat(reader);
         } catch (Exception e) {
             log.error("[ZONE-COLLISION] Failed to parse collision geometry for zone #{}", zoneId, e);
             return Optional.empty();

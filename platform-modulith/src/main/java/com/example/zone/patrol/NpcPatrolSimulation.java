@@ -34,10 +34,6 @@ public class NpcPatrolSimulation {
         return agents.get(npcId);
     }
 
-    public int getAgentCount() {
-        return agents.size();
-    }
-
     public void clear() {
         agents.clear();
     }

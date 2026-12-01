@@ -722,6 +722,8 @@ public class EquipmentDebugPanel implements AutoCloseable {
             return;
         }
         final long gen = swapGen.incrementAndGet();
+        emoteGen.incrementAndGet();
+        loadingEmotes = false;
         final RaceGenderConfig raceForSwap = RaceGenderConfig.fromRaceIdOrDefault(targetAppearance.raceId(), RaceGenderConfig.HumeM);
         pendingSwap = true;
         lastError = null;
@@ -745,23 +747,34 @@ public class EquipmentDebugPanel implements AutoCloseable {
                     if (disposed.get() || swapGen.get() != gen) {
                         return;
                     }
+                    AuthenticCharacterInstance next = null;
+                    boolean handedOff = false;
                     try {
-                        AuthenticCharacterInstance next = assetCache.acquireInstance(ffxiRoot, targetAppearance, hiddenWeaponMask);
+                        next = assetCache.acquireInstance(ffxiRoot, targetAppearance, hiddenWeaponMask);
                         if (!emotes.isEmpty()) {
                             next.getLocomotion().setExtraAnimations(emotes);
                         }
                         applySavedAnimationSettings(next.getLocomotion());
                         if (onSwapInstance != null) {
                             onSwapInstance.accept(next);
+                            handedOff = true;
                         } else {
                             next.close();
+                            handedOff = true;
                         }
+                        emoteTargetRace = raceForSwap.isPlayableRace() ? raceForSwap : null;
                         if (autoEvictOnSwap) {
                             assetCache.evictUnusedGpuAssets();
                         }
                         pendingSwap = false;
                         lastError = null;
                     } catch (Exception e) {
+                        if (next != null && !handedOff) {
+                            try {
+                                next.close();
+                            } catch (Exception ignored) {
+                            }
+                        }
                         pendingSwap = false;
                         lastError = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
                         log.warn("EquipmentDebugPanel GL-thread swap failed: {}", lastError, e);
@@ -782,7 +795,10 @@ public class EquipmentDebugPanel implements AutoCloseable {
 
     void unloadLocalModel(Runnable onUnload) {
         swapGen.incrementAndGet();
+        emoteGen.incrementAndGet();
         pendingSwap = false;
+        loadingEmotes = false;
+        emoteTargetRace = null;
         if (onUnload != null) {
             onUnload.run();
         }
@@ -836,7 +852,7 @@ public class EquipmentDebugPanel implements AutoCloseable {
             RaceGenderConfig race,
             AuthenticCharacterInstance currentInstance
     ) {
-        if (ffxiRoot == null || assetCache == null || race == null || !race.isPlayableRace() || currentInstance == null) {
+        if (pendingSwap || ffxiRoot == null || assetCache == null || race == null || !race.isPlayableRace() || currentInstance == null) {
             return;
         }
         if (race == emoteTargetRace) {

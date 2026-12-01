@@ -510,6 +510,30 @@ class GatewayStreamHandlersTest {
       assertThat(notif.spawnX()).isEqualTo(0.13f);
       assertThat(notif.spawnZ()).isEqualTo(-28.64f);
       assertThat(notif.spawnYaw()).isEqualTo(1.8f);
+
+      // 3. Concurrent swap race: if session already moved to newEndpoint before connFuture completes, do NOT tear down newZoneChannel
+      EmbeddedChannel newZoneChannel = new EmbeddedChannel(new BackendEnvelopeCodec());
+      BackendConnectionManager.EndpointKey newKey =
+        new BackendConnectionManager.EndpointKey(ServiceType.ZONE, "10.0.0.235", 9235);
+      try {
+        handler.handle(worldCtx, new SetSessionZoneControlMessage(
+          231, 235, "10.0.0.235", 9235, 10f, 0f, 20f, 0f, 0f, 1000, true
+        ));
+        // Simulate concurrent transfer having already installed 10.0.0.235:9235 stream before connFuture completes
+        session.swapZone(235, new EndpointTarget("10.0.0.235", 9235));
+        session.getBackendStreams().put(newKey, newZoneChannel);
+
+        connectPromise.get().setSuccess(null);
+        worldChannel.runPendingTasks();
+
+        assertThat(newZoneChannel.isActive()).isTrue();
+        assertThat(session.getBackendStreams().get(newKey)).isSameAs(newZoneChannel);
+        assertThat((Object) newZoneChannel.readOutbound()).isNull();
+        ZoneTransferNotification notif235 = (ZoneTransferNotification) decodeClientPacket(clientChannel);
+        assertThat(notif235.targetZoneId()).isEqualTo(235);
+      } finally {
+        newZoneChannel.finishAndReleaseAll();
+      }
     } finally {
       worldChannel.finishAndReleaseAll();
       oldZoneChannel.finishAndReleaseAll();

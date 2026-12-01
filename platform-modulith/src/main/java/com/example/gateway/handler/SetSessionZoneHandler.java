@@ -87,7 +87,9 @@ public class SetSessionZoneHandler implements PacketHandler<SetSessionZoneContro
 
         // Pre-connect succeeded: atomically swap session zone target BEFORE closing oldZoneStream
         ClientSession.ZoneRoutingState prevState = session.swapZone(msg.zoneId(), newEndpoint);
-        closeOldZoneStream(session, prevState.endpoint());
+        if (prevState.endpoint() != null && !prevState.endpoint().equals(newEndpoint)) {
+          closeOldZoneStream(session, prevState.endpoint());
+        }
         sendZoneTransferNotification(session, msg);
       });
   }

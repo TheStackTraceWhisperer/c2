@@ -227,6 +227,7 @@ public class ZoneLineRenderer implements AutoCloseable {
         GL20.glEnableVertexAttribArray(1);
 
         GL30.glBindVertexArray(0);
+        GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
         log.info("ZoneLineRenderer uploaded {} line vertices ({} segments)", vertexCount, vertexCount / 2);
     }
 
@@ -275,22 +276,36 @@ public class ZoneLineRenderer implements AutoCloseable {
     }
 
     private static int createShaderProgram(String vertexSrc, String fragmentSrc) {
-        int vertexShader = compileShader(GL20.GL_VERTEX_SHADER, vertexSrc);
-        int fragmentShader = compileShader(GL20.GL_FRAGMENT_SHADER, fragmentSrc);
+        int vertexShader = 0;
+        int fragmentShader = 0;
+        int program = 0;
+        boolean linked = false;
+        try {
+            vertexShader = compileShader(GL20.GL_VERTEX_SHADER, vertexSrc);
+            fragmentShader = compileShader(GL20.GL_FRAGMENT_SHADER, fragmentSrc);
 
-        int program = GL20.glCreateProgram();
-        GL20.glAttachShader(program, vertexShader);
-        GL20.glAttachShader(program, fragmentShader);
-        GL20.glLinkProgram(program);
+            program = GL20.glCreateProgram();
+            GL20.glAttachShader(program, vertexShader);
+            GL20.glAttachShader(program, fragmentShader);
+            GL20.glLinkProgram(program);
 
-        if (GL20.glGetProgrami(program, GL20.GL_LINK_STATUS) == GL11.GL_FALSE) {
-            String infoLog = GL20.glGetProgramInfoLog(program);
-            throw new IllegalStateException("Failed to link ZoneLineRenderer shader: " + infoLog);
+            if (GL20.glGetProgrami(program, GL20.GL_LINK_STATUS) == GL11.GL_FALSE) {
+                String infoLog = GL20.glGetProgramInfoLog(program);
+                throw new IllegalStateException("Failed to link ZoneLineRenderer shader: " + infoLog);
+            }
+            linked = true;
+            return program;
+        } finally {
+            if (vertexShader != 0) {
+                GL20.glDeleteShader(vertexShader);
+            }
+            if (fragmentShader != 0) {
+                GL20.glDeleteShader(fragmentShader);
+            }
+            if (!linked && program != 0) {
+                GL20.glDeleteProgram(program);
+            }
         }
-
-        GL20.glDeleteShader(vertexShader);
-        GL20.glDeleteShader(fragmentShader);
-        return program;
     }
 
     private static int compileShader(int type, String source) {
@@ -300,6 +315,7 @@ public class ZoneLineRenderer implements AutoCloseable {
 
         if (GL20.glGetShaderi(shader, GL20.GL_COMPILE_STATUS) == GL11.GL_FALSE) {
             String infoLog = GL20.glGetShaderInfoLog(shader);
+            GL20.glDeleteShader(shader);
             throw new IllegalStateException("Failed to compile ZoneLineRenderer shader (" + type + "): " + infoLog);
         }
         return shader;

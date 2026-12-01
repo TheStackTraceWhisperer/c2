@@ -637,7 +637,7 @@ public class ZoneSimulationEngine {
       dirX = (float) Math.sin(rad);
       dirZ = (float) Math.cos(rad);
     }
-    float pushDist = Math.max(line.extentX(), line.extentZ()) + 1.5f;
+    float pushDist = (float) Math.hypot(line.extentX(), line.extentZ()) + 1.5f;
     return new float[]{
       line.centerX() + dirX * pushDist,
       startY,

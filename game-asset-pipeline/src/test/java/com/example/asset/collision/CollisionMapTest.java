@@ -117,7 +117,26 @@ class CollisionMapTest {
 
     @Test
     void raycastSegmentRespectsMinDistanceAndTriangleFilter() {
-        // Near wall at x = 2 (no TriFlags wall bit, geometric vertical wall) and far tagged barrier at x = 25
+        // Geometrically valid 37-degree walkable ramp passing through (1, 0, 0) with normal (-0.6, -0.8, 0), TriFlags(0)
+        List<CollisionTriangle> rampTris = List.of(
+                new CollisionTriangle(
+                        new Vector3f(-3f, 3f, -5f),
+                        new Vector3f(5f, -3f, -5f),
+                        new Vector3f(5f, -3f, 5f),
+                        new Vector3f(-0.6f, -0.8f, 0f),
+                        new TriFlags(0),
+                        TerrainType.STONE
+                ),
+                new CollisionTriangle(
+                        new Vector3f(-3f, 3f, -5f),
+                        new Vector3f(5f, -3f, 5f),
+                        new Vector3f(-3f, 3f, 5f),
+                        new Vector3f(-0.6f, -0.8f, 0f),
+                        new TriFlags(0),
+                        TerrainType.STONE
+                )
+        );
+        // Near geometric vertical wall at x = 2 (no TriFlags wall bit, |normal.y| < 0.3)
         List<CollisionTriangle> nearTris = List.of(
                 new CollisionTriangle(
                         new Vector3f(2f, -5f, -5f),
@@ -128,41 +147,104 @@ class CollisionMapTest {
                         TerrainType.STONE
                 )
         );
+        // Far TriFlags(0x40) barrier passing through (25, 0, 0) with shallow normal (-0.6, -0.8, 0) (caught via isHitWall flag)
         List<CollisionTriangle> farTris = List.of(
                 new CollisionTriangle(
-                        new Vector3f(25f, -5f, -5f),
-                        new Vector3f(25f, 5f, -5f),
-                        new Vector3f(25f, 5f, 5f),
-                        new Vector3f(-1f, 0f, 0f),
+                        new Vector3f(21f, 3f, -5f),
+                        new Vector3f(29f, -3f, -5f),
+                        new Vector3f(29f, -3f, 5f),
+                        new Vector3f(-0.6f, -0.8f, 0f),
+                        new TriFlags(0x40),
+                        TerrainType.STONE
+                ),
+                new CollisionTriangle(
+                        new Vector3f(21f, 3f, -5f),
+                        new Vector3f(29f, -3f, 5f),
+                        new Vector3f(21f, 3f, 5f),
+                        new Vector3f(-0.6f, -0.8f, 0f),
                         new TriFlags(0x40),
                         TerrainType.STONE
                 )
         );
-        CollisionObject nearObj = obj(1, nearTris, 0f);
-        CollisionObject farObj = obj(2, farTris, 0f);
+        CollisionObject rampObj = obj(1, rampTris, 0f);
+        CollisionObject nearObj = obj(2, nearTris, 0f);
+        CollisionObject farObj = obj(3, farTris, 0f);
 
         CollisionObjectGroup[][] grid = new CollisionObjectGroup[1][8];
-        grid[0][4] = new CollisionObjectGroup(1, List.of(nearObj)); // x in [0, 10]
-        grid[0][6] = new CollisionObjectGroup(2, List.of(farObj));  // x in [20, 30]
+        grid[0][4] = new CollisionObjectGroup(1, List.of(rampObj, nearObj)); // x in [0, 10]
+        grid[0][6] = new CollisionObjectGroup(2, List.of(farObj));           // x in [20, 30]
         CollisionMap map = new CollisionMap(8, 1, 10, 10, 1, 1, grid);
 
         Vector3f start = new Vector3f(0f, 0f, 0f);
         Vector3f end = new Vector3f(30f, 0f, 0f);
 
-        // wallsOnly=true checks TriFlags.isHitWall() across full multi-cell segment
-        Optional<RayHit> taggedHit = map.raycastSegment(start, end, true);
+        // wallsOnly=true skips walkable ramp (x=1) and catches steep geometric wall (x=2) consistently with ZoneCollisionSystem
+        Optional<RayHit> wallHit = map.raycastSegment(start, end, true);
+        assertThat(wallHit).isPresent();
+        assertThat(wallHit.get().distance()).isCloseTo(2.0f, offset(0.001f));
+
+        // wallsOnly=true with custom predicate matching only TriFlags.isHitWall() hits far tagged barrier (x=25)
+        Optional<RayHit> taggedHit = map.raycastSegment(start, end, 0.0f, tri -> tri.flags().isHitWall());
         assertThat(taggedHit).isPresent();
         assertThat(taggedHit.get().distance()).isCloseTo(25.0f, offset(0.001f));
 
-        // Custom geometric wall filter catches nearObj despite TriFlags(0)
-        Optional<RayHit> geoHit = map.raycastSegment(start, end, 0.0f, tri -> Math.abs(tri.normal().y()) < 0.3f);
-        assertThat(geoHit).isPresent();
-        assertThat(geoHit.get().distance()).isCloseTo(2.0f, offset(0.001f));
-
-        // minDistance=5.0 skips nearObj (dist=2.0) and hits farObj (dist=25.0)
-        Optional<RayHit> skippedNearHit = map.raycastSegment(start, end, 5.0f, null);
+        // minDistance=5.0 skips ramp (x=1) and near wall (x=2), hitting far barrier (x=25)
+        Optional<RayHit> skippedNearHit = map.raycastSegment(start, end, 5.0f, CollisionMap::isWallTriangle);
         assertThat(skippedNearHit).isPresent();
         assertThat(skippedNearHit.get().distance()).isCloseTo(25.0f, offset(0.001f));
+    }
+
+    @Test
+    void positionToBlockUsesFloorForNegativeCoordinatesBeyondMapEdge() {
+        // 4 blocks x 10m = 40m wide -> halfMapWidth = 20m -> cell 0 covers [-20, -10)
+        CollisionObjectGroup[][] grid = new CollisionObjectGroup[4][4];
+        CollisionObjectGroup corner = new CollisionObjectGroup(1, List.of(obj(0f)));
+        grid[0][0] = corner;
+        CollisionMap map = new CollisionMap(4, 4, 10, 10, 1, 1, grid);
+
+        // Slightly inside negative boundary: positiveX = 0.5 -> cell 0
+        assertThat(map.positionToBlock(-19.5f, -19.5f)).containsExactly(0, 0);
+        // Slightly outside negative boundary: positiveX = -0.5 -> must floor to -1 (not truncate to 0!)
+        assertThat(map.positionToBlock(-20.5f, -20.5f)).containsExactly(-1, -1);
+        assertThat(map.getGroup(-1, 0)).isNull();
+        assertThat(map.getGroup(0, -1)).isNull();
+    }
+
+    @Test
+    void raycastFloorHandlesLongDropsOf256MetersAndBeyond() {
+        List<CollisionTriangle> floorTris = List.of(
+                new CollisionTriangle(
+                        new Vector3f(-20f, 0f, -20f),
+                        new Vector3f(20f, 0f, -20f),
+                        new Vector3f(20f, 0f, 20f),
+                        Vector3f.UP,
+                        new TriFlags(0),
+                        TerrainType.STONE
+                ),
+                new CollisionTriangle(
+                        new Vector3f(-20f, 0f, -20f),
+                        new Vector3f(20f, 0f, 20f),
+                        new Vector3f(-20f, 0f, 20f),
+                        Vector3f.UP,
+                        new TriFlags(0),
+                        TerrainType.STONE
+                )
+        );
+        CollisionObject floorObj = obj(1, floorTris, 0f);
+        CollisionObjectGroup[][] grid = {{new CollisionObjectGroup(1, List.of(floorObj))}};
+        CollisionMap map = new CollisionMap(1, 1, 64, 64, 1, 1, grid);
+
+        // 256m drop from y = -254.8 with 1.2m offset -> exact distance 256.0m hits floor
+        Optional<RayHit> hit256 = map.raycastFloor(new Vector3f(0f, -254.8f, 0f), 1.2f, 256.0f, true);
+        assertThat(hit256).isPresent();
+        assertThat(hit256.get().point().y()).isCloseTo(0.0f, offset(0.001f));
+        assertThat(hit256.get().distance()).isCloseTo(256.0f, offset(0.001f));
+
+        // 300m drop misses with 256m cap, hits with 350m cap
+        assertThat(map.raycastFloor(new Vector3f(0f, -300.0f, 0f), 0.0f, 256.0f, true)).isEmpty();
+        Optional<RayHit> hit300 = map.raycastFloor(new Vector3f(0f, -300.0f, 0f), 0.0f, 350.0f, true);
+        assertThat(hit300).isPresent();
+        assertThat(hit300.get().point().y()).isCloseTo(0.0f, offset(0.001f));
     }
 
     @Test

@@ -33,6 +33,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 @Slf4j
@@ -109,17 +110,66 @@ public final class CharacterModelLoader {
     }
 
     public static LoadedCharacter loadActor(Path ffxiRoot, ActorAppearance appearance) throws IOException {
+        return loadActor(ffxiRoot, appearance, SkeletonMeshOcclusion.DEFAULT_HIDDEN_WEAPON_MASK);
+    }
+
+    public static LoadedCharacter loadActor(
+            Path ffxiRoot,
+            ActorAppearance appearance,
+            int hiddenWeaponMask
+    ) throws IOException {
         if (appearance == null || appearance.lookType() == ActorLookType.NONE) {
-            return loadActor(ffxiRoot, ActorAppearance.forPlayer(RaceGenderConfig.HumeM.index, 0, 1));
+            return loadActor(ffxiRoot, ActorAppearance.forPlayer(RaceGenderConfig.HumeM.index, 0, 1), hiddenWeaponMask);
         }
 
         FfxiModelIndex index = FfxiModelIndex.getOrLoad(ffxiRoot);
 
         return switch (appearance.lookType()) {
-            case EQUIPPED, CHOCOBO -> loadEquippedActor(index, appearance);
-            case STANDARD, AUTOMATON -> loadStandardActor(index, appearance);
-            case NONE -> loadEquippedActor(index, ActorAppearance.forPlayer(RaceGenderConfig.HumeM.index, 0, 1));
+            case EQUIPPED, CHOCOBO -> loadEquippedActor(index, appearance, null, hiddenWeaponMask);
+            case STANDARD, AUTOMATON -> loadStandardActor(index, appearance, hiddenWeaponMask);
+            case NONE -> loadEquippedActor(
+                    index,
+                    ActorAppearance.forPlayer(RaceGenderConfig.HumeM.index, 0, 1),
+                    null,
+                    hiddenWeaponMask
+            );
         };
+    }
+
+    /**
+     * Loads and deduplicates authentic retail emote / action {@link SkeletonAnimationResource} clips
+     * for a playable race from the DAT paths indexed by {@link FfxiModelIndex#getEmoteAnimationPaths(RaceGenderConfig)}.
+     */
+    public static List<SkeletonAnimationResource> loadRaceEmoteAnimations(
+            Path ffxiRoot,
+            RaceGenderConfig race
+    ) throws IOException {
+        if (ffxiRoot == null || race == null || !race.isPlayableRace()) {
+            return List.of();
+        }
+        FfxiModelIndex index = FfxiModelIndex.getOrLoad(ffxiRoot);
+        List<String> emotePaths = index.getEmoteAnimationPaths(race);
+        if (emotePaths.isEmpty()) {
+            return List.of();
+        }
+
+        Map<String, SkeletonAnimationResource> uniqueById = new LinkedHashMap<>();
+        for (String datPath : emotePaths) {
+            try {
+                ParsedDat parsed = loadDat(Path.of(datPath));
+                List<SkeletonAnimationResource> datAnims = new ArrayList<>();
+                collectAnimations(parsed.graph().rootDirectory(), datAnims);
+                for (SkeletonAnimationResource anim : datAnims) {
+                    String key = anim.sectionId() != null ? anim.sectionId().trim().toLowerCase(Locale.ROOT) : "";
+                    if (!key.isEmpty()) {
+                        uniqueById.putIfAbsent(key, anim);
+                    }
+                }
+            } catch (Exception e) {
+                log.debug("Skipping unreadable emote DAT {} for {}: {}", datPath, race.name(), e.getMessage());
+            }
+        }
+        return List.copyOf(uniqueById.values());
     }
 
     /**
@@ -174,14 +224,11 @@ public final class CharacterModelLoader {
         );
     }
 
-    private static LoadedCharacter loadEquippedActor(FfxiModelIndex index, ActorAppearance appearance) throws IOException {
-        return loadEquippedActor(index, appearance, null);
-    }
-
     private static LoadedCharacter loadEquippedActor(
             FfxiModelIndex index,
             ActorAppearance appearance,
-            int[] preferredSizeInfo
+            int[] preferredSizeInfo,
+            int hiddenWeaponMask
     ) throws IOException {
         RaceGenderConfig race = (appearance.lookType() == ActorLookType.CHOCOBO)
                 ? RaceGenderConfig.fromRaceIdOrDefault(appearance.raceId(), RaceGenderConfig.Chocobo)
@@ -231,6 +278,7 @@ public final class CharacterModelLoader {
         requestedModelIds.put(ItemModelSlot.Range, ActorAppearance.stripSlotPrefix(appearance.ranged()));
 
         Map<ItemModelSlot, Integer> actualModelIds = new LinkedHashMap<>();
+        Map<ItemModelSlot, LoadedCharacter.SlotLoadInfo> slotLoadInfos = new LinkedHashMap<>();
 
         for (Map.Entry<ItemModelSlot, Integer> entry : requestedModelIds.entrySet()) {
             ItemModelSlot slot = entry.getKey();
@@ -240,17 +288,22 @@ public final class CharacterModelLoader {
                 continue;
             }
             if (isWeaponSlot(slot) && (modelId == 0 || race.isNpcRace())) {
+                if (!race.isNpcRace()) {
+                    slotLoadInfos.put(slot, new LoadedCharacter.SlotLoadInfo(modelId, 0, false, null, 0, 0));
+                }
                 continue;
             }
 
             boolean fallbackAllowed = isArmorOrFaceSlot(slot);
             int activeId = modelId;
             String meshPath = index.getEquipmentModelPath(race, slot, modelId);
+            String resolvedDatPath = meshPath;
 
             if (isDummyEquipmentPath(meshPath, skeletonPath, upperAnimPath)) {
                 if (fallbackAllowed && modelId != 0) {
                     meshPath = null;
                 } else if (isWeaponSlot(slot)) {
+                    slotLoadInfos.put(slot, new LoadedCharacter.SlotLoadInfo(modelId, 0, false, resolvedDatPath, 0, 0));
                     continue;
                 }
             }
@@ -264,9 +317,11 @@ public final class CharacterModelLoader {
             }
 
             if (meshPath == null) {
+                slotLoadInfos.put(slot, new LoadedCharacter.SlotLoadInfo(modelId, 0, modelId != 0 && fallbackAllowed, null, 0, 0));
                 continue;
             }
 
+            resolvedDatPath = meshPath;
             ParsedDat equipmentDat = loadDat(Path.of(meshPath));
             List<SkeletonMeshResource> slotMeshes = new ArrayList<>();
             collectSkeletonMeshes(equipmentDat.graph().rootDirectory(), slotMeshes);
@@ -278,10 +333,12 @@ public final class CharacterModelLoader {
                     slotMeshes.clear();
                     collectSkeletonMeshes(equipmentDat.graph().rootDirectory(), slotMeshes);
                     activeId = 0;
+                    resolvedDatPath = fallbackPath;
                 }
             }
 
             if (slotMeshes.isEmpty() && isWeaponSlot(slot)) {
+                slotLoadInfos.put(slot, new LoadedCharacter.SlotLoadInfo(modelId, 0, false, resolvedDatPath, 0, 0));
                 continue;
             }
 
@@ -292,6 +349,19 @@ public final class CharacterModelLoader {
             Map<String, CharacterTextureLoader.TextureSource> slotTextures = new LinkedHashMap<>();
             collectTextureSources(equipmentDat.graph().rootDirectory(), equipmentDat.rawData(), slotTextures);
             textureSources.putAll(slotTextures);
+
+            int slotMeshCount = 0;
+            for (SkeletonMeshResource smr : slotMeshes) {
+                slotMeshCount += smr.meshes().size();
+            }
+            slotLoadInfos.put(slot, new LoadedCharacter.SlotLoadInfo(
+                    modelId,
+                    activeId,
+                    modelId != 0 && activeId == 0 && fallbackAllowed,
+                    resolvedDatPath,
+                    slotMeshCount,
+                    slotTextures.size()
+            ));
         }
 
         SkeletonResource skeleton = skeletons.stream()
@@ -301,7 +371,7 @@ public final class CharacterModelLoader {
 
         List<SkeletonMeshMesh> meshes = SkeletonMeshOcclusion.filterVisibleMeshes(
                 meshResources,
-                SkeletonMeshOcclusion.DEFAULT_HIDDEN_WEAPON_MASK
+                hiddenWeaponMask
         );
         if (meshes.isEmpty()) {
             throw new IllegalStateException("No skeleton meshes found for " + race.name());
@@ -317,13 +387,14 @@ public final class CharacterModelLoader {
         float modelScale = ModelInfoParser.resolveScale(sizeInfo, scaleSizeIndex);
 
         log.debug(
-                "[VIEWER] Loaded equipped actor race={} skeleton={} joints meshes={} textures={} lower={} upper={} scale={}",
+                "[VIEWER] Loaded equipped actor race={} skeleton={} joints meshes={} textures={} lower={} upper={} hiddenMask=0x{} scale={}",
                 race.name(),
                 skeleton.joints().size(),
                 meshes.size(),
                 textureSources.size(),
                 idleLower != null ? idleLower.sectionId() : "missing",
                 idleUpper != null ? idleUpper.sectionId() : "missing",
+                Integer.toHexString(hiddenWeaponMask),
                 modelScale
         );
 
@@ -337,11 +408,16 @@ public final class CharacterModelLoader {
                 bounds.feetOffsetY(),
                 modelOffset,
                 actualModelIds,
-                modelScale
+                modelScale,
+                slotLoadInfos
         );
     }
 
-    private static LoadedCharacter loadStandardActor(FfxiModelIndex index, ActorAppearance appearance) throws IOException {
+    private static LoadedCharacter loadStandardActor(
+            FfxiModelIndex index,
+            ActorAppearance appearance,
+            int hiddenWeaponMask
+    ) throws IOException {
         int modelId = appearance.modelId();
         StandardModelComponents components = loadStandardModelComponents(index, modelId, 0);
 
@@ -368,7 +444,7 @@ public final class CharacterModelLoader {
                     appearance.entityFlags(),
                     appearance.namePrefix()
             );
-            return loadEquippedActor(index, scriptedAppearance, components.sizeInfo());
+            return loadEquippedActor(index, scriptedAppearance, components.sizeInfo(), hiddenWeaponMask);
         }
 
         SkeletonResource skeleton = components.skeleton();
@@ -376,7 +452,7 @@ public final class CharacterModelLoader {
             throw new IllegalStateException("No skeleton resource found for standard model " + modelId);
         }
 
-        int effectiveMask = SkeletonMeshOcclusion.DEFAULT_HIDDEN_WEAPON_MASK | components.hiddenWeaponMask();
+        int effectiveMask = (hiddenWeaponMask == 0) ? 0 : (hiddenWeaponMask | components.hiddenWeaponMask());
         List<SkeletonMeshMesh> meshes = SkeletonMeshOcclusion.filterVisibleMeshes(components.meshResources(), effectiveMask);
         if (meshes.isEmpty()) {
             throw new IllegalStateException("No visible skeleton meshes found for standard model " + modelId);

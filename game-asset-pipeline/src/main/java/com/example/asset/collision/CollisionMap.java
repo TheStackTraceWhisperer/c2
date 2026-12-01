@@ -19,6 +19,9 @@ import java.util.function.Predicate;
  */
 public final class CollisionMap {
 
+    /** Maximum absolute normal Y for a triangle to be treated as a steep geometric wall. */
+    public static final float WALL_NORMAL_Y_MAX = 0.3f;
+
     private final int numBlocksWide;
     private final int numBlocksLong;
     private final int blockWidth;
@@ -97,11 +100,11 @@ public final class CollisionMap {
 
         float halfMapWidth = blockWidth * numBlocksWide / 2.0f;
         float positiveX = ffxiX + halfMapWidth;
-        int xBlock = (int) (positiveX / cellWidth);
+        int xBlock = (int) Math.floor(positiveX / cellWidth);
 
         float halfMapLength = blockLength * numBlocksLong / 2.0f;
         float positiveZ = ffxiZ + halfMapLength;
-        int zBlock = (int) (positiveZ / cellLength);
+        int zBlock = (int) Math.floor(positiveZ / cellLength);
 
         return new int[]{xBlock, zBlock};
     }
@@ -303,7 +306,7 @@ public final class CollisionMap {
                     continue;
                 }
                 for (CollisionTriangle tri : obj.worldSpaceTriangles()) {
-                    if (ignoreWalls && (tri.flags().isHitWall() || tri.normal().y() > -0.3f)) {
+                    if (ignoreWalls && (tri.flags().isHitWall() || tri.normal().y() > -WALL_NORMAL_Y_MAX)) {
                         continue;
                     }
                     Optional<RayHit> hit = RayTriangleCollider.intersect(
@@ -327,15 +330,23 @@ public final class CollisionMap {
     }
 
     /**
+     * Returns whether a collision triangle represents an impassable wall/barrier
+     * (either flagged with {@code TriFlags.isHitWall()} or steeper than {@link #WALL_NORMAL_Y_MAX}).
+     */
+    public static boolean isWallTriangle(CollisionTriangle tri) {
+        return tri != null && (tri.flags().isHitWall() || Math.abs(tri.normal().y()) < WALL_NORMAL_Y_MAX);
+    }
+
+    /**
      * Casts a ray along a 3D line segment between start and end to detect obstacle/wall collisions.
      *
      * @param start start point of the segment
      * @param end end point of the segment
-     * @param wallsOnly whether to test only triangles flagged with {@code TriFlags.isHitWall()}
+     * @param wallsOnly whether to test only wall/barrier triangles ({@link #isWallTriangle(CollisionTriangle)})
      * @return nearest RayHit along the segment if an obstacle is encountered
      */
     public Optional<RayHit> raycastSegment(Vector3f start, Vector3f end, boolean wallsOnly) {
-        return raycastSegment(start, end, 0.0f, wallsOnly ? tri -> tri.flags().isHitWall() : null);
+        return raycastSegment(start, end, 0.0f, wallsOnly ? CollisionMap::isWallTriangle : null);
     }
 
     /**

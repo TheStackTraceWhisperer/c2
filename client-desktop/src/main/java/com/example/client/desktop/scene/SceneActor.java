@@ -51,6 +51,7 @@ public class SceneActor implements RetailActorShadowRenderer.ActorShadowSource, 
     // Movement & animation
     private int movementFlags = MovementFlags.IDLE;
     private float movementSpeed = 0.0f;
+    @Setter(AccessLevel.NONE)
     private AuthenticCharacterInstance visualModel;
 
     public SceneActor(long id, String name, ActorType type) {
@@ -138,15 +139,42 @@ public class SceneActor implements RetailActorShadowRenderer.ActorShadowSource, 
         visualModel.render(shader, proj, view, x, y, z, yaw);
     }
 
-    @Override
-    public void close() {
-        if (visualModel != null) {
+    /**
+     * Replaces the actor's active visual model, closing any previous {@link AuthenticCharacterInstance}
+     * cleanly so shared GPU references in {@code CharacterAssetCache} are never leaked.
+     */
+    public void replaceVisualModel(AuthenticCharacterInstance next) {
+        if (this.visualModel == next) {
+            return;
+        }
+        AuthenticCharacterInstance previous = this.visualModel;
+        this.visualModel = next;
+        if (previous != null) {
             try {
-                visualModel.close();
+                previous.close();
             } catch (Exception ignored) {
             }
-            visualModel = null;
         }
+    }
+
+    /**
+     * Backwards-compatible setter that delegates to {@link #replaceVisualModel(AuthenticCharacterInstance)}
+     * to prevent leaking shared GPU references.
+     */
+    public void setVisualModel(AuthenticCharacterInstance visualModel) {
+        replaceVisualModel(visualModel);
+    }
+
+    /**
+     * Unloads and closes the actor's active visual model without removing the actor from the scene.
+     */
+    public void unloadVisualModel() {
+        replaceVisualModel(null);
+    }
+
+    @Override
+    public void close() {
+        unloadVisualModel();
     }
 
     private static float normalizeYaw(float degrees) {

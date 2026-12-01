@@ -7,6 +7,8 @@ import com.ffxi.tables.ItemModelSlot;
 import com.ffxi.viewer.renderer.CharacterTextureLoader;
 import org.joml.Vector3f;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -20,8 +22,54 @@ public record LoadedCharacter(
         float feetOffsetY,
         Vector3f modelOffset,
         Map<ItemModelSlot, Integer> loadedModelIds,
-        float modelScale
+        float modelScale,
+        Map<ItemModelSlot, SlotLoadInfo> slotLoadInfos
 ) {
+    /**
+     * Per-slot load diagnostic metadata recorded by {@link CharacterModelLoader}.
+     */
+    public record SlotLoadInfo(
+            int requestedId,
+            int actualId,
+            boolean fallbackToZero,
+            String datPath,
+            int meshCount,
+            int textureCount
+    ) {
+    }
+
+    public LoadedCharacter {
+        slotLoadInfos = (slotLoadInfos == null || slotLoadInfos.isEmpty())
+                ? Map.of()
+                : Collections.unmodifiableMap(new LinkedHashMap<>(slotLoadInfos));
+    }
+
+    public LoadedCharacter(
+            SkeletonResource skeleton,
+            List<SkeletonMeshMesh> meshes,
+            Map<String, CharacterTextureLoader.TextureSource> textures,
+            List<SkeletonAnimationResource> slot0Animations,
+            List<SkeletonAnimationResource> slot1Animations,
+            float radius,
+            float feetOffsetY,
+            Vector3f modelOffset,
+            Map<ItemModelSlot, Integer> loadedModelIds,
+            float modelScale
+    ) {
+        this(
+                skeleton,
+                meshes,
+                textures,
+                slot0Animations,
+                slot1Animations,
+                radius,
+                feetOffsetY,
+                modelOffset,
+                loadedModelIds,
+                modelScale,
+                Map.of()
+        );
+    }
     /**
      * Returns the Y coordinate of the character's feet in FFXI skeleton space (max.y = center.y + feetOffsetY).
      */

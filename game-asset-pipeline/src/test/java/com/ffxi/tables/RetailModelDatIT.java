@@ -7,6 +7,7 @@ import com.ffxi.io.FileUtil;
 import com.ffxi.model.DatResourceGraph;
 import com.ffxi.model.DirectoryResource;
 import com.ffxi.model.ResourceNode;
+import com.ffxi.model.SkeletonAnimationResource;
 import com.ffxi.model.SkeletonMeshResource;
 import com.ffxi.model.SkeletonResource;
 import com.ffxi.model.TextureResource;
@@ -164,6 +165,101 @@ class RetailModelDatIT {
 
         int[] raminelSizeInfo = ModelInfoParser.parseSizeInfo(raminelBytes);
         assertThat(ModelInfoParser.resolveScale(raminelSizeInfo, 1)).isCloseTo(0.95f, within(1e-4f));
+    }
+
+    @Test
+    @DisplayName("Retail: EquipmentModelTable & FfxiModelIndex enumerate populated model IDs and filter dummy/empty DATs")
+    void testPopulatedEquipmentModelIdsAndFiltering() throws Exception {
+        EquipmentModelTable eq = modelIndex.equipmentModelTable();
+
+        // Raw non-hole IDs from DLL table
+        for (ItemModelSlot slot : ItemModelSlot.values()) {
+            List<Integer> rawIds = eq.getPopulatedModelIds(RaceGenderConfig.HumeM, slot);
+            assertThat(rawIds).as("HumeM raw IDs for %s", slot).isNotEmpty();
+            assertThat(rawIds).isSorted();
+            for (int id : rawIds) {
+                assertThat(eq.getFileTableIndex(RaceGenderConfig.HumeM, slot, id)).isGreaterThanOrEqualTo(0);
+            }
+        }
+
+        // Disallowed slots & null guards
+        assertThat(eq.getPopulatedModelIds(RaceGenderConfig.HumeChildM, ItemModelSlot.Main)).isEmpty();
+        assertThat(eq.getPopulatedModelIds(RaceGenderConfig.HumeChildM, ItemModelSlot.Sub)).isEmpty();
+        assertThat(eq.getPopulatedModelIds(RaceGenderConfig.HumeChildM, ItemModelSlot.Range)).isEmpty();
+        assertThat(eq.getPopulatedModelIds(RaceGenderConfig.Chocobo, ItemModelSlot.Face)).isEmpty();
+        assertThat(eq.getPopulatedModelIds(RaceGenderConfig.Chocobo, ItemModelSlot.Body)).isNotEmpty();
+        assertThat(eq.getPopulatedModelIds(null, ItemModelSlot.Body)).isEmpty();
+        assertThat(eq.getPopulatedModelIds(RaceGenderConfig.HumeM, null)).isEmpty();
+
+        // FfxiModelIndex lazily filters against FileTableManager and >= 1024B / non-dummy rules
+        String skelPath = modelIndex.getSkeletonPath(RaceGenderConfig.HumeM);
+        String upperPath = modelIndex.getUpperBodyAnimationPath(RaceGenderConfig.HumeM);
+        for (ItemModelSlot slot : List.of(ItemModelSlot.Face, ItemModelSlot.Head, ItemModelSlot.Body, ItemModelSlot.Main, ItemModelSlot.Range)) {
+            List<Integer> rawIds = eq.getPopulatedModelIds(RaceGenderConfig.HumeM, slot);
+            List<Integer> filteredIds = modelIndex.getPopulatedModelIds(RaceGenderConfig.HumeM, slot);
+            assertThat(filteredIds).as("Filtered HumeM IDs for %s", slot).isNotEmpty();
+            assertThat(filteredIds.size()).isLessThanOrEqualTo(rawIds.size());
+            assertThat(filteredIds).isSorted();
+
+            // Verify caching returns same instance
+            assertThat(modelIndex.getPopulatedModelIds(RaceGenderConfig.HumeM, slot)).isSameAs(filteredIds);
+
+            // Spot-check first, middle, and last filtered IDs on disk
+            for (int idx : List.of(0, filteredIds.size() / 2, filteredIds.size() - 1)) {
+                int id = filteredIds.get(idx);
+                String pathStr = modelIndex.getEquipmentModelPath(RaceGenderConfig.HumeM, slot, id);
+                assertThat(pathStr).isNotBlank();
+                assertThat(pathStr).isNotEqualToIgnoringCase(skelPath);
+                assertThat(pathStr).isNotEqualToIgnoringCase(upperPath);
+                Path path = Path.of(pathStr);
+                assertTrue(Files.isRegularFile(path), "Expected existing DAT for " + slot + " #" + id);
+                assertThat(Files.size(path)).isGreaterThanOrEqualTo(FfxiModelIndex.MIN_EQUIPMENT_DAT_BYTES);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("Retail: FfxiModelIndex exposes authentic emote DAT paths for all 8 playable races")
+    void testEmoteAnimationPathsForAllPlayableRaces() throws Exception {
+        for (RaceGenderConfig race : RaceGenderConfig.values()) {
+            List<String> emotePaths = modelIndex.getEmoteAnimationPaths(race);
+            if (!race.isPlayableRace()) {
+                assertThat(emotePaths).as("Non-playable race %s should have no emote DATs", race).isEmpty();
+                continue;
+            }
+            assertThat(emotePaths).as("Playable race %s emote DATs", race).hasSizeGreaterThanOrEqualTo(10);
+            assertThat(emotePaths).doesNotHaveDuplicates();
+            assertThat(modelIndex.getEmoteAnimationPaths(race)).isSameAs(emotePaths);
+
+            for (String p : emotePaths) {
+                Path dat = Path.of(p);
+                assertTrue(Files.isRegularFile(dat), "Missing emote DAT for " + race + ": " + p);
+                assertThat(Files.size(dat)).isGreaterThanOrEqualTo(FfxiModelIndex.MIN_EQUIPMENT_DAT_BYTES);
+            }
+        }
+        assertThat(modelIndex.getEmoteAnimationPaths(null)).isEmpty();
+
+        // Parse HumeM emote DATs and verify iconic retail emotes exist
+        List<String> humeAnims = new ArrayList<>();
+        for (String emotePath : modelIndex.getEmoteAnimationPaths(RaceGenderConfig.HumeM)) {
+            byte[] raw = Files.readAllBytes(Path.of(emotePath));
+            DatResourceGraph graph = DatParser.parseResourceGraph(new ByteReader(raw, Path.of(emotePath).getFileName().toString()));
+            for (ResourceNode node : collectAllNodes(graph.rootDirectory())) {
+                if (node instanceof SkeletonAnimationResource anim) {
+                    humeAnims.add(anim.sectionId().trim().toLowerCase());
+                }
+            }
+        }
+        assertThat(humeAnims).contains(
+                "bow0", "bow1",
+                "wav0", "wav1",
+                "che0", "che1",
+                "clp0", "clp1",
+                "dc00", "dc01",
+                "lau0", "lau1",
+                "sl10", "sl11",
+                "kne0", "kne1"
+        );
     }
 
     private static List<ResourceNode> collectAllNodes(ResourceNode root) {

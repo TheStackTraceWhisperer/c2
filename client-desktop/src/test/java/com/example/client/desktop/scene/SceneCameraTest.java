@@ -10,6 +10,7 @@ import com.example.asset.geometry.CollisionTriangle;
 import com.example.asset.geometry.Matrix4f;
 import com.example.asset.geometry.TerrainType;
 import com.example.asset.geometry.TriFlags;
+import com.example.client.desktop.input.GamepadSnapshot;
 import com.ffxi.viewer.collision.ZoneCollisionSystem;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -331,5 +332,64 @@ class SceneCameraTest {
         assertTrue(camera.getEyeX() < camera.getTargetX());
         assertEquals(1.0f, camera.getForwardX(), 1e-4f);
         assertEquals(0.0f, camera.getForwardZ(), 1e-4f);
+    }
+
+    @Test
+    @DisplayName("applyGamepadInput orbits yaw and pitch with right stick, zooms with D-pad, and resets on R3")
+    void testApplyGamepadInputOrbitZoomAndReset() {
+        SceneCamera camera = new SceneCamera();
+
+        // Disconnected snapshot must not alter camera
+        camera.applyGamepadInput(GamepadSnapshot.DISCONNECTED, 0.5f);
+        assertEquals(SceneCamera.DEFAULT_YAW, camera.getYaw(), 1e-4f);
+        assertEquals(SceneCamera.DEFAULT_PITCH, camera.getPitch(), 1e-4f);
+        assertEquals(SceneCamera.DEFAULT_DISTANCE, camera.getDistance(), 1e-4f);
+
+        // Orbit right (+0.5) and up (+0.25) while zooming in for 0.2s
+        GamepadSnapshot orbitAndZoomIn = new GamepadSnapshot(
+                true, 0, "Test Pad", true,
+                0f, 0f, 0.5f, 0.25f,
+                0f, 0f,
+                false, false,
+                true, false,
+                false,
+                false, false,
+                false, false
+        );
+        camera.applyGamepadInput(orbitAndZoomIn, 0.2f);
+        assertEquals(SceneCamera.DEFAULT_YAW + 0.5f * SceneCamera.GAMEPAD_TURN_SPEED * 0.2f, camera.getYaw(), 1e-3f);
+        assertEquals(SceneCamera.DEFAULT_PITCH + 0.25f * SceneCamera.GAMEPAD_PITCH_SPEED * 0.2f, camera.getPitch(), 1e-3f);
+        assertEquals(SceneCamera.DEFAULT_DISTANCE - SceneCamera.GAMEPAD_ZOOM_SPEED * 0.2f, camera.getDistance(), 1e-3f);
+
+        // Zoom out for 0.3s
+        float distBeforeOut = camera.getDistance();
+        GamepadSnapshot zoomOut = new GamepadSnapshot(
+                true, 0, "Test Pad", true,
+                0f, 0f, 0f, 0f,
+                0f, 0f,
+                false, false,
+                false, true,
+                false,
+                false, false,
+                false, false
+        );
+        camera.applyGamepadInput(zoomOut, 0.3f);
+        assertEquals(distBeforeOut + SceneCamera.GAMEPAD_ZOOM_SPEED * 0.3f, camera.getDistance(), 1e-3f);
+
+        // R3 resets camera back to defaults even when right stick is deflected on the same frame
+        GamepadSnapshot resetSnap = new GamepadSnapshot(
+                true, 0, "Test Pad", true,
+                0f, 0f, 1.0f, 1.0f,
+                0f, 0f,
+                false, false,
+                false, false,
+                true,
+                false, false,
+                false, false
+        );
+        camera.applyGamepadInput(resetSnap, 0.2f);
+        assertEquals(SceneCamera.DEFAULT_YAW, camera.getYaw(), 1e-4f);
+        assertEquals(SceneCamera.DEFAULT_PITCH, camera.getPitch(), 1e-4f);
+        assertEquals(SceneCamera.DEFAULT_DISTANCE, camera.getDistance(), 1e-4f);
     }
 }

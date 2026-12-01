@@ -1,6 +1,7 @@
 package com.example.client.desktop.scene;
 
 import com.example.client.desktop.camera.Camera;
+import com.example.client.desktop.input.GamepadSnapshot;
 import com.ffxi.viewer.collision.ZoneCollisionSystem;
 import imgui.ImGui;
 import jakarta.inject.Singleton;
@@ -31,7 +32,10 @@ public class SceneCamera implements Camera {
 
     public static final float KEYBOARD_TURN_SPEED = 90.0f;  // degrees / sec
     public static final float KEYBOARD_PITCH_SPEED = 45.0f; // degrees / sec
+    public static final float GAMEPAD_TURN_SPEED = 150.0f;  // degrees / sec
+    public static final float GAMEPAD_PITCH_SPEED = 100.0f; // degrees / sec
     public static final float ZOOM_SPEED = 10.0f;           // meters / sec
+    public static final float GAMEPAD_ZOOM_SPEED = ZOOM_SPEED;
     public static final float MOUSE_SENSITIVITY = 0.20f;    // degrees / pixel
     public static final float MIN_COLLISION_DISTANCE = 0.75f;
     public static final float CAMERA_COLLISION_MARGIN = 0.25f;
@@ -122,45 +126,50 @@ public class SceneCamera implements Camera {
             return;
         }
 
-        // 1. Keyboard rotation (Q/E or Arrow Left/Right for yaw, Arrow Up/Down for pitch, PageUp/PageDown for zoom, Home to reset)
-        float dYaw = 0.0f;
-        float dPitch = 0.0f;
-
-        if (isKeyDown(windowHandle, GLFW.GLFW_KEY_Q) || isKeyDown(windowHandle, GLFW.GLFW_KEY_LEFT)) {
-            dYaw -= KEYBOARD_TURN_SPEED * dt;
-        }
-        if (isKeyDown(windowHandle, GLFW.GLFW_KEY_E) || isKeyDown(windowHandle, GLFW.GLFW_KEY_RIGHT)) {
-            dYaw += KEYBOARD_TURN_SPEED * dt;
-        }
-        if (isKeyDown(windowHandle, GLFW.GLFW_KEY_UP)) {
-            dPitch += KEYBOARD_PITCH_SPEED * dt;
-        }
-        if (isKeyDown(windowHandle, GLFW.GLFW_KEY_DOWN)) {
-            dPitch -= KEYBOARD_PITCH_SPEED * dt;
-        }
-        if (isKeyDown(windowHandle, GLFW.GLFW_KEY_PAGE_UP)) {
-            zoom(-ZOOM_SPEED * dt);
-        }
-        if (isKeyDown(windowHandle, GLFW.GLFW_KEY_PAGE_DOWN)) {
-            zoom(ZOOM_SPEED * dt);
-        }
-        if (isKeyDown(windowHandle, GLFW.GLFW_KEY_HOME)) {
-            reset();
-        }
-
-        if (dYaw != 0.0f || dPitch != 0.0f) {
-            rotate(dYaw, dPitch);
-        }
-
-        // 2. Mouse drag rotation (Left or Right Mouse Button free orbit when not interacting with ImGui UI)
+        boolean uiWantsKeyboard = false;
         boolean uiWantsMouse = false;
         try {
             var imguiCtx = ImGui.getCurrentContext();
             if (imguiCtx != null && imguiCtx.isValidPtr()) {
-                uiWantsMouse = ImGui.getIO().getWantCaptureMouse();
+                var io = ImGui.getIO();
+                uiWantsKeyboard = io.getWantCaptureKeyboard();
+                uiWantsMouse = io.getWantCaptureMouse();
             }
         } catch (Throwable ignored) {}
 
+        // 1. Keyboard rotation (Q/E or Arrow Left/Right for yaw, Arrow Up/Down for pitch, PageUp/PageDown for zoom, Home to reset)
+        if (!uiWantsKeyboard) {
+            float dYaw = 0.0f;
+            float dPitch = 0.0f;
+
+            if (isKeyDown(windowHandle, GLFW.GLFW_KEY_Q) || isKeyDown(windowHandle, GLFW.GLFW_KEY_LEFT)) {
+                dYaw -= KEYBOARD_TURN_SPEED * dt;
+            }
+            if (isKeyDown(windowHandle, GLFW.GLFW_KEY_E) || isKeyDown(windowHandle, GLFW.GLFW_KEY_RIGHT)) {
+                dYaw += KEYBOARD_TURN_SPEED * dt;
+            }
+            if (isKeyDown(windowHandle, GLFW.GLFW_KEY_UP)) {
+                dPitch += KEYBOARD_PITCH_SPEED * dt;
+            }
+            if (isKeyDown(windowHandle, GLFW.GLFW_KEY_DOWN)) {
+                dPitch -= KEYBOARD_PITCH_SPEED * dt;
+            }
+            if (isKeyDown(windowHandle, GLFW.GLFW_KEY_PAGE_UP)) {
+                zoom(-ZOOM_SPEED * dt);
+            }
+            if (isKeyDown(windowHandle, GLFW.GLFW_KEY_PAGE_DOWN)) {
+                zoom(ZOOM_SPEED * dt);
+            }
+            if (isKeyDown(windowHandle, GLFW.GLFW_KEY_HOME)) {
+                reset();
+            }
+
+            if (dYaw != 0.0f || dPitch != 0.0f) {
+                rotate(dYaw, dPitch);
+            }
+        }
+
+        // 2. Mouse drag rotation (Left or Right Mouse Button free orbit when not interacting with ImGui UI)
         boolean mouseDown = !uiWantsMouse && (
                 GLFW.glfwGetMouseButton(windowHandle, GLFW.GLFW_MOUSE_BUTTON_RIGHT) == GLFW.GLFW_PRESS
                 || GLFW.glfwGetMouseButton(windowHandle, GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS
@@ -185,6 +194,35 @@ public class SceneCamera implements Camera {
             }
         } else {
             mouseDragging = false;
+        }
+    }
+
+    /**
+     * Applies analog right-stick orbit, D-pad zoom, and R3 camera reset from a normalized
+     * {@link GamepadSnapshot}.
+     */
+    public void applyGamepadInput(GamepadSnapshot snapshot, float dt) {
+        if (snapshot == null || !snapshot.connected()) {
+            return;
+        }
+        if (snapshot.cameraResetJustPressed()) {
+            reset();
+            return;
+        }
+        if (dt <= 0.0f) {
+            return;
+        }
+
+        float dYaw = snapshot.lookX() * GAMEPAD_TURN_SPEED * dt;
+        float dPitch = snapshot.lookY() * GAMEPAD_PITCH_SPEED * dt;
+        if (dYaw != 0.0f || dPitch != 0.0f) {
+            rotate(dYaw, dPitch);
+        }
+
+        if (snapshot.zoomIn() && !snapshot.zoomOut()) {
+            zoom(-GAMEPAD_ZOOM_SPEED * dt);
+        } else if (snapshot.zoomOut() && !snapshot.zoomIn()) {
+            zoom(GAMEPAD_ZOOM_SPEED * dt);
         }
     }
 

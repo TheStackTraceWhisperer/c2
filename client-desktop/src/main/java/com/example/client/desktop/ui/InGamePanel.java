@@ -1,10 +1,14 @@
 package com.example.client.desktop.ui;
 
+import com.example.client.desktop.input.GamepadSnapshot;
 import com.example.client.desktop.util.ZoneNameRegistry;
 import imgui.ImGui;
 import imgui.flag.ImGuiCond;
+import imgui.type.ImBoolean;
+import imgui.type.ImInt;
 import io.micronaut.context.annotation.Prototype;
 import lombok.Getter;
+import lombok.Setter;
 
 import java.util.List;
 
@@ -15,7 +19,12 @@ public class InGamePanel {
     @Getter private boolean logoutRequested;
     @Getter private boolean characterSelectRequested;
     @Getter private boolean mapToggleRequested;
-    @Getter private int warpRequestedZoneId = -1;
+    @Getter private boolean equipmentDebugToggleRequested;
+    @Getter private int worldWarpRequestedZoneId = -1;
+    @Getter private int localPreviewWarpZoneId = -1;
+
+    @Getter @Setter private boolean showZoneLines = true;
+    @Setter private boolean equipmentDebugOpen = false;
 
     private int selectedZoneIndex = 0;
     private static final List<Integer> WARP_ZONE_IDS = ZoneNameRegistry.getRegisteredZoneIds();
@@ -27,6 +36,8 @@ public class InGamePanel {
     private String status = "";
     private String keepAliveStatus = "connected";
     private long lastRttMs = -1;
+    private GamepadSnapshot gamepadSnapshot = GamepadSnapshot.DISCONNECTED;
+    private String lastGamepadEvent = "";
 
     public void setContext(String characterName, String sessionId) {
         this.characterName = characterName;
@@ -38,9 +49,14 @@ public class InGamePanel {
         this.lastRttMs = rtt;
     }
 
+    public void updateGamepadStatus(GamepadSnapshot snapshot, String lastEvent) {
+        this.gamepadSnapshot = (snapshot != null) ? snapshot : GamepadSnapshot.DISCONNECTED;
+        this.lastGamepadEvent = (lastEvent != null) ? lastEvent : "";
+    }
+
     public void render() {
         ImGui.setNextWindowPos(20, 20, ImGuiCond.Once);
-        ImGui.setNextWindowSize(360, 680, ImGuiCond.Once);
+        ImGui.setNextWindowSize(380, 740, ImGuiCond.Once);
         ImGui.begin("In Game Session");
 
         ImGui.text(status);
@@ -68,35 +84,67 @@ public class InGamePanel {
         }
 
         ImGui.separator();
+        ImGui.text("Debug & Visualization:");
+        String equipBtnLabel = equipmentDebugOpen
+                ? "Hide Equipment & Animation Debug [F5]"
+                : "Equipment & Animation Debug [F5]";
+        if (ImGui.button(equipBtnLabel)) {
+            equipmentDebugToggleRequested = true;
+        }
+        ImBoolean zoneLinesFlag = new ImBoolean(showZoneLines);
+        if (ImGui.checkbox("Show 1px Zone Lines", zoneLinesFlag)) {
+            showZoneLines = zoneLinesFlag.get();
+        }
+
+        ImGui.separator();
         ImGui.text("World Cartography & Travel:");
         if (ImGui.button("Toggle Cartography Map [M]")) {
             mapToggleRequested = true;
         }
-        imgui.type.ImInt selZone = new imgui.type.ImInt(selectedZoneIndex);
+        ImInt selZone = new ImInt(selectedZoneIndex);
         if (ImGui.combo("Zone", selZone, WARP_ZONE_NAMES)) {
             selectedZoneIndex = selZone.get();
         }
+        if (ImGui.button("Zone-Aware Warp")) {
+            worldWarpRequestedZoneId = WARP_ZONE_IDS.get(selectedZoneIndex);
+        }
+        if (ImGui.isItemHovered()) {
+            ImGui.setTooltip("Requests authoritative transfer via WorldServer (verifies target zone is online)");
+        }
         ImGui.sameLine();
-        if (ImGui.button("Warp")) {
-            warpRequestedZoneId = WARP_ZONE_IDS.get(selectedZoneIndex);
+        if (ImGui.button("Local Preview (Debug)")) {
+            localPreviewWarpZoneId = WARP_ZONE_IDS.get(selectedZoneIndex);
+        }
+        if (ImGui.isItemHovered()) {
+            ImGui.setTooltip("Loads zone geometry locally for offline exploration without changing server zone state");
         }
 
         ImGui.separator();
-        ImGui.text("Movement Controls (Camera-Relative):");
-        ImGui.bulletText("W / S: Move Forward / Backward");
-        ImGui.bulletText("A / D: Move Left / Right");
+        ImGui.text("Controller / Gamepad:");
+        if (gamepadSnapshot.connected()) {
+            ImGui.textColored(0.25f, 0.92f, 0.45f, 1.0f, "Connected: " + gamepadSnapshot.statusSummary());
+        } else {
+            ImGui.textColored(0.65f, 0.65f, 0.70f, 1.0f, "Status: " + gamepadSnapshot.statusSummary());
+        }
+        if (!lastGamepadEvent.isBlank()) {
+            ImGui.textColored(0.65f, 0.75f, 0.85f, 1.0f, lastGamepadEvent);
+        }
+        ImGui.bulletText("Left Stick: Walk / Run | A (Cross): Jump");
+        ImGui.bulletText("Right Stick: Orbit Cam | R3: Reset Cam");
+        ImGui.bulletText("D-Pad Up/Down: Zoom | LT: Strafe Lock | LB/RB: Strafe");
+        ImGui.bulletText("Back: Map | Start: Equipment Debug");
+
+        ImGui.separator();
+        ImGui.text("Keyboard & Mouse Controls:");
+        ImGui.bulletText("W / S / A / D: Move | Space: Jump");
         ImGui.bulletText("Left / Right Arrow (or Q / E): Orbit Cam");
-        ImGui.bulletText("Up / Down Arrow: Tilt Cam");
-        ImGui.bulletText("Right Mouse Drag: Free-Look Orbit");
-        ImGui.bulletText("PageUp / PageDown (or Mouse Scroll): Zoom In / Out");
-        ImGui.bulletText("Home: Reset Camera to North");
+        ImGui.bulletText("Up / Down Arrow: Tilt Cam | Right Drag: Free-Look");
+        ImGui.bulletText("PageUp / PageDown: Zoom | Home: Reset Cam");
 
         ImGui.separator();
         ImGui.text("Tactical Radar:");
-        ImGui.bulletText("Center Blip: Local Player");
-        ImGui.bulletText("Green Pointer: Facing Yaw");
-        ImGui.bulletText("Cyan Blips: Nearby Players");
-        ImGui.bulletText("Hover Blip: Player Telemetry");
+        ImGui.bulletText("Center Blip: Local Player | Green: Facing Yaw");
+        ImGui.bulletText("Cyan Blips: Nearby Players (Hover for Telemetry)");
 
         ImGui.end();
     }
@@ -106,6 +154,8 @@ public class InGamePanel {
         characterSelectRequested = false;
         logoutRequested = false;
         mapToggleRequested = false;
-        warpRequestedZoneId = -1;
+        equipmentDebugToggleRequested = false;
+        worldWarpRequestedZoneId = -1;
+        localPreviewWarpZoneId = -1;
     }
 }

@@ -33,7 +33,7 @@ public class GlfwGamepadBackend implements GamepadBackend {
             }
         });
         GLFWJoystickCallback prev = GLFW.glfwSetJoystickCallback(joystickCallback);
-        if (prev != null && prev != joystickCallback) {
+        if (prev != null && prev.address() != joystickCallback.address()) {
             prev.free();
         }
     }
@@ -89,7 +89,7 @@ public class GlfwGamepadBackend implements GamepadBackend {
             if (prev != null) {
                 prev.free();
             }
-            if (joystickCallback != null && joystickCallback != prev) {
+            if (joystickCallback != null && (prev == null || prev.address() != joystickCallback.address())) {
                 joystickCallback.free();
             }
         } catch (Throwable t) {

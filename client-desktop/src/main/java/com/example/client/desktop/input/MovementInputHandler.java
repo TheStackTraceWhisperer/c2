@@ -60,6 +60,7 @@ public class MovementInputHandler {
     @Getter private boolean wasMoving = false;
     @Getter private long clientTickCounter = 0L;
     private boolean jumpWasPressed = false;
+    private boolean needsInitialGroundProbe = true;
 
     public void setPosition(float x, float y, float z) {
         this.simX = x;
@@ -72,6 +73,7 @@ public class MovementInputHandler {
         this.initialized = true;
         this.grounded = false;
         this.jumpWasPressed = false;
+        this.needsInitialGroundProbe = true;
     }
 
     /**
@@ -91,6 +93,7 @@ public class MovementInputHandler {
         this.grounded = false;
         this.wasMoving = false;
         this.jumpWasPressed = false;
+        this.needsInitialGroundProbe = true;
         this.lastPacketTimeMs = -1000L;
     }
 
@@ -108,6 +111,7 @@ public class MovementInputHandler {
         this.grounded = false;
         this.wasMoving = false;
         this.jumpWasPressed = false;
+        this.needsInitialGroundProbe = true;
         this.clientTickCounter = 0L;
         this.lastPacketTimeMs = -1000L;
     }
@@ -298,6 +302,7 @@ public class MovementInputHandler {
         float prevSimZ = simZ;
         float nextSimX = simX + vx * safeDt;
         float nextSimZ = simZ + vz * safeDt;
+        boolean hasFloorBeneath = false;
 
         if (collision != null && safeDt > 0.0f) {
             // 4a. Wall raycast along candidate horizontal displacement
@@ -322,13 +327,16 @@ public class MovementInputHandler {
                 }
             }
 
-            // 4b. Unbounded downward floor trace (runs even when idle so high spawns settle immediately)
-            float floorCastStartY = (grounded || simVy == 0.0f)
+            // 4b. Unbounded downward floor trace (runs even when idle so high spawns settle immediately).
+            // Only use MAX_STEP_HEIGHT when grounded or on the initial post-spawn probe — never at an airborne jump apex!
+            float floorCastStartY = (grounded || needsInitialGroundProbe)
                     ? (prevSimY - MAX_STEP_HEIGHT)
                     : (prevSimY - AIRBORNE_FLOOR_CAST_MARGIN);
+            needsInitialGroundProbe = false;
             float floorY = collision.findFloorY(nextSimX, nextSimZ, floorCastStartY);
 
             if (Float.isFinite(floorY)) {
+                hasFloorBeneath = true;
                 // Establish floor contact if stationary/falling and touching (or stepping up onto) the floor
                 if (!grounded && simVy >= 0.0f && floorY <= prevSimY + FLOOR_SNAP_EPSILON) {
                     grounded = true;
@@ -398,8 +406,8 @@ public class MovementInputHandler {
         float visibleY = simY - errorOffsetY;
         float visibleZ = simZ - errorOffsetZ;
 
-        // 7. Rate-limited 20 Hz dispatch logic (includes idle vertical falling/landing)
-        boolean verticalActive = (collision != null) && (!grounded || Math.abs(simY - prevSimY) > 1.0e-4f);
+        // 7. Rate-limited 20 Hz dispatch logic (includes idle vertical falling/landing, without spamming on NaN floor)
+        boolean verticalActive = (collision != null) && ((hasFloorBeneath && !grounded) || Math.abs(simY - prevSimY) > 1.0e-4f);
         boolean activeMotion = isMoving || verticalActive;
         boolean shouldSend = false;
         if (wasMoving && !activeMotion) {

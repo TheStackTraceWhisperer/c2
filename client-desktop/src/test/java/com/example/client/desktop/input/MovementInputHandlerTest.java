@@ -570,6 +570,63 @@ class MovementInputHandlerTest {
         assertEquals(0.0f, cur.simY(), 0.001f);
     }
 
+    @Test
+    @DisplayName("Jumping under a -2.0m bridge at 40 Hz (exact simVy==0 apex) never snaps onto bridge deck")
+    void testJumpApexAtExactZeroVyUnderBridgeNeverTeleportsOntoBridge() {
+        List<CollisionTriangle> tris = List.of(
+                // Ground at y = 0.0
+                tri(-50f, 0f, -50f, 50f, 0f, -50f, 50f, 0f, 50f, 0f, -1f, 0f, 0),
+                tri(-50f, 0f, -50f, 50f, 0f, 50f, -50f, 0f, 50f, 0f, -1f, 0f, 0),
+                // Overhead bridge deck at y = -2.0m (within 1.2m of -1.40625m jump apex!)
+                tri(-50f, -2.0f, -50f, 50f, -2.0f, -50f, 50f, -2.0f, 50f, 0f, -1f, 0f, 0),
+                tri(-50f, -2.0f, -50f, 50f, -2.0f, 50f, -50f, -2.0f, 50f, 0f, -1f, 0f, 0)
+        );
+        ZoneCollisionSystem bridgeCollision = singleObjectCollision(tris);
+
+        MovementInputHandler handler = new MovementInputHandler();
+        handler.resetForZoneTransition(0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+
+        // dt = 0.025f (40 Hz): GRAVITY * dt = 0.5f, JUMP_IMPULSE = -7.5f -> hits exact simVy == 0.0f at frame 15
+        boolean sawZeroVyApex = false;
+        MovementInputHandler.MovementResult cur = handler.compute(0.0f, 0.0f, true, 0.0f, 0.025f, 25L, bridgeCollision);
+        assertFalse(handler.isGrounded());
+
+        for (int i = 1; i <= 50; i++) {
+            cur = handler.compute(0.0f, 0.0f, false, 0.0f, 0.025f, 25L * (i + 1), bridgeCollision);
+            if (!handler.isGrounded() && Math.abs(handler.getSimVy()) < 1e-4f) {
+                sawZeroVyApex = true;
+            }
+            assertTrue(cur.simY() > -1.8f, "Must never snap onto -2.0m overhead bridge at exact simVy==0 apex");
+            if (handler.isGrounded()) {
+                break;
+            }
+        }
+
+        assertTrue(sawZeroVyApex, "40 Hz jump must pass through exact simVy == 0.0f apex");
+        assertTrue(handler.isGrounded());
+        assertEquals(0.0f, cur.simY(), 0.001f);
+    }
+
+    @Test
+    @DisplayName("Idle character with no floor beneath XZ (NaN floor) does not spam 20 Hz IDLE packets")
+    void testIdleWithoutFloorBeneathDoesNotSpamPackets() {
+        // Wall-only collision system (no floor beneath (0, 0), so findFloorY returns NaN)
+        List<CollisionTriangle> wallOnly = List.of(
+                tri(-10f, -5f, 5f, 10f, -5f, 5f, 10f, 2f, 5f, 0f, 0f, -1f, 0)
+        );
+        ZoneCollisionSystem noFloorCollision = singleObjectCollision(wallOnly);
+
+        MovementInputHandler handler = new MovementInputHandler();
+        handler.resetForZoneTransition(0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+
+        for (int i = 0; i < 10; i++) {
+            var res = handler.compute(0.0f, 0.0f, false, 0.0f, 0.05f, 50L * (i + 1), noFloorCollision);
+            assertFalse(res.shouldSendPacket(), "Idle character over NaN floor must not spam network packets");
+            assertEquals(0.0f, res.simY(), 0.001f);
+            assertEquals(MovementFlags.IDLE, res.moveFlags());
+        }
+    }
+
     private static ZoneCollisionSystem flatFloorCollision(float floorY) {
         return singleObjectCollision(List.of(
                 tri(-50f, floorY, -50f, 50f, floorY, -50f, 50f, floorY, 50f, 0f, -1f, 0f, 0),

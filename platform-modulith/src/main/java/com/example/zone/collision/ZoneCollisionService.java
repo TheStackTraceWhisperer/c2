@@ -28,6 +28,16 @@ import java.util.function.IntFunction;
 @Singleton
 public class ZoneCollisionService {
 
+    /** Default downward floor raycast range (meters), covering 10m-80m+ drops and high spawns. */
+    public static final float DEFAULT_FLOOR_RAY_MAX_DISTANCE = 256.0f;
+    public static final float WAIST_HEIGHT_OFFSET = 0.8f;
+    public static final float WALL_PULLBACK_MARGIN = 0.1f;
+    private static final float GROUNDED_PENETRATION_TOLERANCE = 0.15f;
+    private static final float AIRBORNE_PENETRATION_EPSILON = 1.0e-4f;
+    private static final float AIRBORNE_RAY_HEIGHT_OFFSET = 0.15f;
+    /** Maximum single-call downward free-fall step matching terminal velocity (55 m/s * 0.1s 2-tick tolerance). */
+    public static final float MAX_TERMINAL_FALL_STEP = 5.5f;
+
     private final ZoneServerProperties properties;
     private final IntFunction<Optional<CollisionMap>> mapLoader;
     private final Map<Integer, CollisionMap> collisionMaps = new ConcurrentHashMap<>();
@@ -96,6 +106,36 @@ public class ZoneCollisionService {
         }
     }
 
+    /**
+     * Finds the grounded floor Y beneath {@code (x, y, z)} in this service's configured zone
+     * by casting downward from {@code y - maxStepHeight} up to {@value #DEFAULT_FLOOR_RAY_MAX_DISTANCE} meters
+     * in native FFXI coordinates ({@code -Y = Up, +Y = Down}).
+     */
+    public Optional<Float> findGroundedFloorY(float x, float y, float z) {
+        return findGroundedFloorY(properties.getZoneId(), x, y, z);
+    }
+
+    /**
+     * Finds the grounded floor Y beneath {@code (x, y, z)} in the specified zone
+     * by casting downward from {@code y - maxStepHeight} up to {@value #DEFAULT_FLOOR_RAY_MAX_DISTANCE} meters
+     * in native FFXI coordinates ({@code -Y = Up, +Y = Down}).
+     */
+    public Optional<Float> findGroundedFloorY(int zoneId, float x, float y, float z) {
+        if (!properties.isCollisionEnabled()) {
+            return Optional.empty();
+        }
+        CollisionMap map = collisionMaps.get(zoneId);
+        if (map == null || !Float.isFinite(x) || !Float.isFinite(y) || !Float.isFinite(z)) {
+            return Optional.empty();
+        }
+        return map.raycastFloor(
+                new Vector3f(x, y, z),
+                properties.getMaxStepHeight(),
+                DEFAULT_FLOOR_RAY_MAX_DISTANCE,
+                true
+        ).map(hit -> hit.point().y()).filter(Float::isFinite);
+    }
+
     public MovementValidationResult validateAndClamp(
             int zoneId,
             float startX, float startY, float startZ,
@@ -129,47 +169,75 @@ public class ZoneCollisionService {
         float finalY = targetY;
         float finalZ = targetZ;
 
-        // 1. Wall / Barrier Segment Check at torso height (0.8m above feet in native FFXI -Y=Up)
-        Vector3f segStart = new Vector3f(startX, startY - 0.8f, startZ);
-        Vector3f segEnd = new Vector3f(targetX, startY - 0.8f, targetZ);
-        Vector3f segDelta = segEnd.sub(segStart);
-        if (segDelta.lengthSquared() > 1e-10f) {
+        // 1. Sloped Wall / Barrier Segment Check at waist height (startY -> targetY) - WAIST_HEIGHT_OFFSET
+        float horizDx = targetX - startX;
+        float horizDz = targetZ - startZ;
+        float horizDeltaSq = horizDx * horizDx + horizDz * horizDz;
+        if (horizDeltaSq > 1e-10f) {
+            Vector3f segStart = new Vector3f(startX, startY - WAIST_HEIGHT_OFFSET, startZ);
+            Vector3f segEnd = new Vector3f(targetX, targetY - WAIST_HEIGHT_OFFSET, targetZ);
             Optional<RayHit> wallHit = map.raycastSegment(segStart, segEnd, true);
 
             if (wallHit.isPresent()) {
                 RayHit hit = wallHit.get();
-                Vector3f moveDir = segDelta.normalize();
-                // Pull back slightly from the wall surface (0.1m buffer)
-                Vector3f safePoint = hit.point().sub(moveDir.mul(0.1f));
-                finalX = safePoint.x();
-                finalZ = safePoint.z();
+                float horizLen = (float) Math.sqrt(horizDeltaSq);
+                float pullX = (horizDx / horizLen) * WALL_PULLBACK_MARGIN;
+                float pullZ = (horizDz / horizLen) * WALL_PULLBACK_MARGIN;
+                finalX = hit.point().x() - pullX;
+                finalZ = hit.point().z() - pullZ;
                 reconciled = true;
                 reason = "WALL_BLOCKED";
             }
         }
 
         // 2. Downward Ground Raycast at candidate (X, Z) from highest point (min Y in -Y=Up)
+        // Use maxStep (1.2f) when grounded to prevent grabbing overhead bridges/overpasses,
+        // and a small surface margin when airborne so jumping under a bridge never snaps onto it.
         float castStartY = Math.min(startY, targetY);
+        float rayHeightOffset = airborne ? AIRBORNE_RAY_HEIGHT_OFFSET : maxStep;
         Vector3f queryPos = new Vector3f(finalX, castStartY, finalZ);
-        Optional<RayHit> floorHit = map.raycastFloor(queryPos, 2.0f, 50.0f, true);
+        Optional<RayHit> floorHit = map.raycastFloor(queryPos, rayHeightOffset, DEFAULT_FLOOR_RAY_MAX_DISTANCE, true);
 
         if (floorHit.isPresent()) {
             float floorY = floorHit.get().point().y();
             float heightAboveFloor = floorY - finalY;
+            float startHeightAboveFloor = floorY - startY;
 
-            if (heightAboveFloor < -0.15f) {
-                // Client fell through floor (+Y penetration) -> snap to ground height
+            if (heightAboveFloor < 0.0f) {
+                // Any penetration below floor (+Y in native FFXI) always clamps to floorY (eliminating airborne blind spot)
                 finalY = floorY;
-                reconciled = true;
-                reason = "FLOOR_PENETRATION";
-            } else if (!airborne && heightAboveFloor <= maxStep) {
-                // Ground clamping for slopes and stairs within step height allowance
+                if ((airborne && heightAboveFloor < -AIRBORNE_PENETRATION_EPSILON)
+                        || heightAboveFloor < -GROUNDED_PENETRATION_TOLERANCE) {
+                    reconciled = true;
+                    reason = "FLOOR_PENETRATION";
+                }
+            } else if (!airborne) {
+                // Grounded entities always stay on the floor; eliminate the (maxStep, maxJump] floating dead zone
                 finalY = floorY;
-            } else if (heightAboveFloor > maxJump) {
-                // Exceeded allowable vertical jump/flight height -> snap to max jump height
-                finalY = floorY - maxJump;
-                reconciled = true;
-                reason = "EXCEEDED_MAX_JUMP_HEIGHT";
+                if (heightAboveFloor > maxStep) {
+                    reconciled = true;
+                    reason = (heightAboveFloor > maxJump) ? "EXCEEDED_MAX_JUMP_HEIGHT" : "FLOATING_CLAMP";
+                }
+            } else {
+                // Airborne (JUMP or FALLING): distinguish upward gain (fly/jump cap) from downward free-fall
+                if (finalY < startY) {
+                    if (heightAboveFloor > maxJump) {
+                        finalY = (startHeightAboveFloor <= maxJump) ? (floorY - maxJump) : startY;
+                        reconciled = true;
+                        reason = "EXCEEDED_MAX_JUMP_HEIGHT";
+                    }
+                } else if (finalY > startY) {
+                    float downwardDrop = finalY - startY;
+                    if (downwardDrop > MAX_TERMINAL_FALL_STEP) {
+                        finalY = startY + MAX_TERMINAL_FALL_STEP;
+                        reconciled = true;
+                        reason = "EXCEEDED_TERMINAL_FALL_VELOCITY";
+                    }
+                } else if (heightAboveFloor > maxJump && (moveFlags & MovementFlags.FALLING) == 0) {
+                    finalY = (startHeightAboveFloor <= maxJump) ? (floorY - maxJump) : startY;
+                    reconciled = true;
+                    reason = "EXCEEDED_MAX_JUMP_HEIGHT";
+                }
             }
         }
 

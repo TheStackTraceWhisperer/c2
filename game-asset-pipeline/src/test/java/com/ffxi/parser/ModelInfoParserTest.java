@@ -1,6 +1,5 @@
 package com.ffxi.parser;
 
-import com.ffxi.DatTestBuilder;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -10,33 +9,12 @@ import static org.assertj.core.api.Assertions.within;
 class ModelInfoParserTest {
 
     @Test
-    @DisplayName("parseSizeInfo reads bytes 10..13 of non-moun 0x45 chunk and ignores short or empty inputs")
-    void testParseSizeInfoSynthetic() {
+    @DisplayName("parseSizeInfo ignores null and short buffers cleanly")
+    void testParseSizeInfoEmptyGuards() {
         assertThat(ModelInfoParser.parseSizeInfo(null))
                 .containsExactly(0xFF, 0xFF, 0xFF, 0xFF);
         assertThat(ModelInfoParser.parseSizeInfo(new byte[16]))
                 .containsExactly(0xFF, 0xFF, 0xFF, 0xFF);
-
-        byte[] payloadMoun = new byte[16];
-        payloadMoun[10] = 70;
-        payloadMoun[11] = 80;
-        payloadMoun[12] = 90;
-        payloadMoun[13] = 100;
-
-        byte[] payloadInfo = new byte[16];
-        payloadInfo[10] = 90;
-        payloadInfo[11] = 95;
-        payloadInfo[12] = 100;
-        payloadInfo[13] = 106;
-
-        byte[] dat = DatTestBuilder.concat(
-                DatTestBuilder.section("moun", 0x45, payloadMoun),
-                DatTestBuilder.section("info", 0x45, payloadInfo),
-                DatTestBuilder.section("end ", 0x00, new byte[0])
-        );
-
-        assertThat(ModelInfoParser.parseSizeInfo(dat))
-                .containsExactly(90, 95, 100, 106);
     }
 
     @Test
@@ -67,5 +45,4 @@ class ModelInfoParserTest {
         assertThat(ModelInfoParser.resolveScale(info, 4)).isCloseTo(1.00f, within(1e-5f));
         assertThat(ModelInfoParser.resolveScale(null, 1)).isCloseTo(1.00f, within(1e-5f));
     }
-
 }

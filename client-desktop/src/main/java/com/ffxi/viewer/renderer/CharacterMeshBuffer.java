@@ -55,7 +55,14 @@ public final class CharacterMeshBuffer implements AutoCloseable {
         glBindVertexArray(0);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
 
-        log.info(String.format("[MESH] %-30s  srcVerts=%d  expandedVerts=%d  triangles=%d  strip=%b", textureName.isBlank() ? "(no texture)" : textureName, mesh.vertices().size(), expanded.count(), expanded.count() / 3, expanded.wasStrip()));
+        if (log.isDebugEnabled()) {
+            log.debug("[MESH] {}  srcVerts={}  expandedVerts={}  triangles={}  strip={}",
+                    textureName.isBlank() ? "(no texture)" : textureName,
+                    mesh.vertices().size(),
+                    expanded.count(),
+                    expanded.count() / 3,
+                    expanded.wasStrip());
+        }
     }
 
     public String textureName() {

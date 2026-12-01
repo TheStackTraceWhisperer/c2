@@ -39,12 +39,14 @@ public abstract class GlTextureAtlas implements AutoCloseable {
     /** Memoized results (raw requested name -> texture id) so per-frame lookups never re-normalize or scan. */
     private final Map<String, Integer> lookupCache = new HashMap<>();
     private final int defaultTextureId;
+    private int uploadedTextureCount;
     private boolean closed;
 
     protected GlTextureAtlas(Map<String, CharacterTextureLoader.TextureSource> textureSources, int wrapMode) {
         ByteBuffer defaultPixel = BufferUtils.createByteBuffer(4);
         defaultPixel.put((byte) 0xFF).put((byte) 0xFF).put((byte) 0xFF).put((byte) 0xFF).flip();
         this.defaultTextureId = createTexture(defaultPixel, 1, 1, wrapMode);
+        this.uploadedTextureCount = 1;
 
         for (Map.Entry<String, CharacterTextureLoader.TextureSource> entry : textureSources.entrySet()) {
             String normalized = normalizeName(entry.getKey());
@@ -60,7 +62,15 @@ public abstract class GlTextureAtlas implements AutoCloseable {
             ByteBuffer bytes = BufferUtils.createByteBuffer(rgba.length);
             bytes.put(rgba).flip();
             texturesByName.put(normalized, createTexture(bytes, source.resource().width(), source.resource().height(), wrapMode));
+            this.uploadedTextureCount++;
         }
+    }
+
+    /**
+     * Returns the number of live OpenGL texture objects currently held by this atlas (including the default 1x1 white texture).
+     */
+    public int textureCount() {
+        return closed ? 0 : uploadedTextureCount;
     }
 
     public int textureId(String textureName) {
@@ -103,6 +113,7 @@ public abstract class GlTextureAtlas implements AutoCloseable {
         }
         texturesByName.clear();
         lookupCache.clear();
+        uploadedTextureCount = 0;
     }
 
     /** Trims, strips trailing underscores and lower-cases (no regex; safe for hot paths). */

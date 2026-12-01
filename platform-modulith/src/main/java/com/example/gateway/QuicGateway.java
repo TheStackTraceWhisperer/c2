@@ -17,6 +17,12 @@ import com.example.server.codec.BackendForySerializationProvider;
 import com.example.server.protocol.BackendEnvelope;
 import com.example.server.protocol.SessionDisconnectedEvent;
 import com.example.server.protocol.SetSessionAuthStateControlMessage;
+import com.example.server.protocol.SetSessionZoneControlMessage;
+import com.example.server.protocol.ZoneTransferAbortedControlMessage;
+import com.example.server.protocol.ZoneTransferFailedControlMessage;
+import com.example.server.protocol.ZoneTransferRequestControlMessage;
+import com.example.world.dto.ZoneTransferNotification;
+import com.example.world.dto.ZoneTransferRejectedNotification;
 import io.micronaut.context.annotation.Context;
 import io.micronaut.context.annotation.Requires;
 import io.netty.bootstrap.Bootstrap;
@@ -63,15 +69,23 @@ public class QuicGateway {
     controlRouter.register(MessageType.CTRL_SET_CHARACTER, characterHandler);
     controlRouter.register(MessageType.CTRL_SET_WORLD, worldHandler);
     controlRouter.register(MessageType.CTRL_SET_ZONE, zoneHandler);
+    controlRouter.register(MessageType.CTRL_ZONE_TRANSFER_REQUEST, zoneHandler::handleTransferRequest);
+    controlRouter.register(MessageType.CTRL_ZONE_TRANSFER_ABORTED, zoneHandler::handleTransferAborted);
 
     sessionIdGenerator = new SessionIdGenerator(properties.getNodeId());
     group = new NioEventLoopGroup(2);
     group.next().submit(() -> {
       var backendFory = BackendForySerializationProvider.get();
       backendFory.deserialize(backendFory.serialize(new SetSessionAuthStateControlMessage(true, 0L)));
+      backendFory.deserialize(backendFory.serialize(new SetSessionZoneControlMessage(0, "", 0)));
+      backendFory.deserialize(backendFory.serialize(new ZoneTransferRequestControlMessage(0, 0, 0f, 0f, 0f, 0f, 0f, 1000)));
+      backendFory.deserialize(backendFory.serialize(new ZoneTransferAbortedControlMessage(0, 0, "warmup")));
+      backendFory.deserialize(backendFory.serialize(new ZoneTransferFailedControlMessage(0, 0, "warmup")));
       backendFory.deserialize(backendFory.serialize(new SessionDisconnectedEvent(0L, 0L)));
       var clientFory = ForySerializationProvider.get();
       clientFory.deserialize(clientFory.serialize(new GatewayErrorResponse((short) 0, (short) 0, (short) 0, "warmup")));
+      clientFory.deserialize(clientFory.serialize(new ZoneTransferNotification(0, "", 0, 0f, 0f, 0f, 0f, 0f, 1000)));
+      clientFory.deserialize(clientFory.serialize(new ZoneTransferRejectedNotification(0, ZoneTransferRejectedNotification.ZONE_UNAVAILABLE, "warmup")));
     }).sync();
     connectionManager.init(group);
 

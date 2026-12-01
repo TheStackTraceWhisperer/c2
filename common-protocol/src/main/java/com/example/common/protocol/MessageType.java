@@ -6,6 +6,9 @@ public final class MessageType {
   public static final short CTRL_SET_CHARACTER = 2;
   public static final short CTRL_SET_WORLD = 3;
   public static final short CTRL_SET_ZONE = 4;
+  public static final short CTRL_ZONE_TRANSFER_REQUEST = 5;
+  public static final short CTRL_ZONE_TRANSFER_ABORTED = 6;
+  public static final short CTRL_ZONE_TRANSFER_FAILED = 7;
 
   // Diagnostics / System (50 - 99)
   public static final short PING = 50;
@@ -32,6 +35,8 @@ public final class MessageType {
   public static final short JOIN_WORLD_REQUEST = 300;
   public static final short JOIN_WORLD_RESPONSE = 301;
   public static final short ZONE_TRANSFER_NOTIFICATION = 302;
+  public static final short ZONE_TRANSFER_REJECTED = 303;
+  public static final short WORLD_WARP_REQUEST = 304;
 
   // Zone Service / Authoritative Simulation (400 - 499)
   public static final short PLAYER_MOVEMENT_REQUEST = 400;

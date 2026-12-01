@@ -10,6 +10,9 @@ import com.example.login.dto.LoginRequest;
 import com.example.server.entity.CharacterRecord;
 import com.example.support.BaseIntegrationTest;
 import com.example.world.dto.JoinWorldRequest;
+import com.example.world.dto.WorldWarpRequest;
+import com.example.world.dto.ZoneTransferNotification;
+import com.example.world.dto.ZoneTransferRejectedNotification;
 import com.example.zone.dto.PlayerMovementRequest;
 import com.example.zone.dto.PlayerMovementResponse;
 import org.junit.jupiter.api.DisplayName;
@@ -165,5 +168,53 @@ public class ZoneSimulationIT extends BaseIntegrationTest {
     } finally {
       clientB.close();
     }
+  }
+
+  @Test
+  @DisplayName("World-Authoritative Warp: unavailable zone rejects cleanly without corrupting DB, online zone transfers live across pods")
+  void testWorldWarpUnavailableZoneRejectionAndOnlineTransfer() throws Exception {
+    client.send(new LoginRequest(TEST_USERNAME, TEST_PASSWORD));
+    await().atMost(LOGIN_TIMEOUT_SECONDS, TimeUnit.SECONDS).until(() ->
+      client.getState().getConnectionState() == ClientConnectionState.AUTHENTICATED
+    );
+    client.send(new SelectCharacterRequest(client.getState().getAuthToken(), 1001L));
+    await().atMost(5, TimeUnit.SECONDS).until(() ->
+      client.getState().getConnectionState() == ClientConnectionState.IN_WORLD
+    );
+    client.send(new JoinWorldRequest(client.getState().getAuthToken()));
+    await().atMost(5, TimeUnit.SECONDS).until(() ->
+      client.getState().getConnectionState() == ClientConnectionState.IN_ZONE
+    );
+    assertThat(client.getState().getCurrentZoneId()).isEqualTo(230);
+
+    // 1. Warp to unavailable Zone 232 (no pod running) -> receives ZoneTransferRejectedNotification without disconnecting or touching DB
+    CompletableFuture<ZoneTransferRejectedNotification> rejectedFuture = new CompletableFuture<>();
+    client.on(MessageType.ZONE_TRANSFER_REJECTED, (ctx, packet) ->
+      rejectedFuture.complete((ZoneTransferRejectedNotification) packet)
+    );
+    client.send(new WorldWarpRequest(232));
+
+    ZoneTransferRejectedNotification rejected = rejectedFuture.get(5, TimeUnit.SECONDS);
+    assertThat(rejected.targetZoneId()).isEqualTo(232);
+    assertThat(rejected.reasonCode()).isEqualTo(ZoneTransferRejectedNotification.ZONE_UNAVAILABLE);
+    assertThat(client.getState().getConnectionState()).isEqualTo(ClientConnectionState.IN_ZONE);
+    assertThat(client.getState().getCurrentZoneId()).isEqualTo(230);
+    assertThat(characterRepository.findById(1001L).orElseThrow().zoneId()).isEqualTo(230);
+
+    // 2. Warp to online Zone 231 (Northern San d'Oria) -> receives ZoneTransferNotification and persists zone_id = 231
+    CompletableFuture<ZoneTransferNotification> transferFuture = new CompletableFuture<>();
+    client.on(MessageType.ZONE_TRANSFER_NOTIFICATION, (ctx, packet) ->
+      transferFuture.complete((ZoneTransferNotification) packet)
+    );
+    client.send(new WorldWarpRequest(231));
+
+    ZoneTransferNotification transfer = transferFuture.get(5, TimeUnit.SECONDS);
+    assertThat(transfer.targetZoneId()).isEqualTo(231);
+    assertThat(transfer.zonePort()).isGreaterThan(0);
+
+    await().atMost(5, TimeUnit.SECONDS).untilAsserted(() -> {
+      CharacterRecord rec = characterRepository.findById(1001L).orElseThrow();
+      assertThat(rec.zoneId()).isEqualTo(231);
+    });
   }
 }

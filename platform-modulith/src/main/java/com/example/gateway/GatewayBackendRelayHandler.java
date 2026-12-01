@@ -35,6 +35,9 @@ public class GatewayBackendRelayHandler extends SimpleChannelInboundHandler<Back
 
         if (controlMsg instanceof PacketMessage packetMessage) {
           ctx.channel().attr(ClientSession.KEY).set(session);
+          if (session != null && clientStreamChannel != null) {
+            session.setClientStreamChannel(clientStreamChannel);
+          }
           controlRouter.route(ctx, packetMessage);
         }
       }

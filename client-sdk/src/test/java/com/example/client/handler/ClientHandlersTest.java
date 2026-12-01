@@ -7,6 +7,7 @@ import com.example.lobby.dto.CreateCharacterResponse;
 import com.example.login.dto.LoginResponse;
 import com.example.world.dto.JoinWorldResponse;
 import com.example.world.dto.ZoneTransferNotification;
+import com.example.world.dto.ZoneTransferRejectedNotification;
 import com.example.zone.dto.ActorAppearance;
 import com.example.zone.dto.EntitySpawnRecord;
 import com.example.zone.dto.ZoneStateDeltaMessage;
@@ -35,16 +36,43 @@ class ClientHandlersTest {
     state.onStateChange(s -> notifications.incrementAndGet());
 
     ZoneTransferNotificationHandler handler = new ZoneTransferNotificationHandler(state);
-    handler.handle(null, new ZoneTransferNotification(231, "127.0.0.1", 9002, 10f, 1f, -20f));
+    handler.handle(null, new ZoneTransferNotification(231, "127.0.0.1", 9002, 10f, 1f, -20f, 180f, 5f, 800));
 
     assertEquals(1, notifications.get());
     assertEquals(231, state.getCurrentZoneId());
     assertEquals(10f, state.getX());
     assertEquals(1f, state.getY());
     assertEquals(-20f, state.getZ());
+    assertEquals(180f, state.getYaw());
+    assertEquals(5f, state.getPitch());
     assertTrue(state.getRemoteEntities().isEmpty());
     assertNull(state.sampleInterpolatedEntity(2001L, System.currentTimeMillis()));
     assertEquals(ClientConnectionState.IN_ZONE, state.getConnectionState());
+  }
+
+  @Test
+  @DisplayName("ZoneTransferRejectedNotificationHandler preserves IN_ZONE state and remote entities while reporting error")
+  void testZoneTransferRejectedNotificationHandler() {
+    ClientState state = new ClientState();
+    state.setCurrentZoneId(230);
+    state.setConnectionState(ClientConnectionState.IN_ZONE);
+    state.addOrUpdateRemoteEntity(new EntitySpawnRecord(
+      2001L, "NPC", (short) 99, (short) 0, 1, 1f, 0f, 1f, 0f, 0f, 0f, 0f, 0f,
+      ActorAppearance.NONE
+    ));
+    AtomicInteger notifications = new AtomicInteger();
+    state.onStateChange(s -> notifications.incrementAndGet());
+
+    ZoneTransferRejectedNotificationHandler handler = new ZoneTransferRejectedNotificationHandler(state);
+    handler.handle(null, new ZoneTransferRejectedNotification(
+      232, ZoneTransferRejectedNotification.ZONE_UNAVAILABLE, "Port San d'Oria is offline"
+    ));
+
+    assertEquals(1, notifications.get());
+    assertEquals(230, state.getCurrentZoneId());
+    assertEquals(ClientConnectionState.IN_ZONE, state.getConnectionState());
+    assertEquals("Port San d'Oria is offline", state.getLastErrorMessage());
+    assertTrue(state.getRemoteEntities().containsKey(2001L));
   }
 
   @Test

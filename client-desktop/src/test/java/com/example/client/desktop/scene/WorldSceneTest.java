@@ -1,5 +1,16 @@
 package com.example.client.desktop.scene;
 
+import com.example.asset.collision.CollisionMap;
+import com.example.asset.collision.CollisionMesh;
+import com.example.asset.collision.CollisionObject;
+import com.example.asset.collision.CollisionObjectGroup;
+import com.example.asset.collision.CollisionTransform;
+import com.example.asset.geometry.BoundingBox;
+import com.example.asset.geometry.CollisionTriangle;
+import com.example.asset.geometry.TerrainType;
+import com.example.asset.geometry.TriFlags;
+import com.example.asset.interaction.ZoneInteraction;
+import com.example.client.desktop.renderer.ZoneLineRenderer;
 import com.ffxi.model.SkeletonResource;
 import com.ffxi.viewer.AuthenticCharacterInstance;
 import com.ffxi.viewer.model.LoadedCharacter;
@@ -134,5 +145,109 @@ class WorldSceneTest {
             assertEquals(expectedDir.y, actualAxis.y, 1e-4f);
             assertEquals(expectedDir.z, actualAxis.z, 1e-4f);
         }
+    }
+
+    @Test
+    @DisplayName("WorldScene defaults renderZoneLines=true, swaps/unloads local player visuals leak-free, and clears stale state on missing zone")
+    void testWorldSceneZoneLineToggleVisualSwapAndFailedLoadCleanup() {
+        LoadedCharacter dummyChar = new LoadedCharacter(
+                new SkeletonResource("skel", "29", 0, 0, 0, 0, 0, 0, 0, 0, 0),
+                List.of(), Map.of(), List.of(), List.of(),
+                1.0f, 0.0f, new Vector3f(), Map.of(), 1.0f
+        );
+        AtomicBoolean firstClosed = new AtomicBoolean(false);
+        AtomicBoolean secondClosed = new AtomicBoolean(false);
+        AuthenticCharacterInstance visual1 = new AuthenticCharacterInstance(
+                dummyChar, List.of(), null, false, () -> firstClosed.set(true));
+        AuthenticCharacterInstance visual2 = new AuthenticCharacterInstance(
+                dummyChar, List.of(), null, false, () -> secondClosed.set(true));
+
+        try (WorldScene scene = new WorldScene()) {
+            assertTrue(scene.isRenderZoneLines(), "1px zone line renderer must be enabled by default");
+            scene.setRenderZoneLines(false);
+            assertFalse(scene.isRenderZoneLines());
+            scene.setRenderZoneLines(true);
+            assertTrue(scene.isRenderZoneLines());
+
+            SceneActor player = new SceneActor(1L, "Aldo", SceneActor.ActorType.PLAYER);
+            player.setVisualModel(visual1);
+            scene.setLocalPlayer(player);
+
+            scene.replaceLocalPlayerVisual(visual2);
+            assertTrue(firstClosed.get(), "Previous local visual must be closed on swap");
+            assertFalse(secondClosed.get());
+            assertSame(visual2, player.getVisualModel());
+
+            scene.unloadLocalPlayerVisual();
+            assertTrue(secondClosed.get(), "Current local visual must be closed on unload");
+            assertNull(player.getVisualModel());
+
+            // Loading a non-existent zone must clear stale loadedZone & zoneInteractions
+            scene.loadZone(java.nio.file.Path.of("/nonexistent-ffxi-root"), 99999);
+            assertNull(scene.getLoadedZone());
+            assertTrue(scene.getZoneInteractions().isEmpty());
+        }
+    }
+
+    @Test
+    @DisplayName("ZoneLineRenderer builds floor-sampled 1px vertices with -0.05f FFXI upward offset and excludes Mog House/entrances")
+    void testZoneLineRendererBuildsFloorSampledVerticesExcludingMogHouse() {
+        // Build a flat floor at y = -2.0f in native FFXI coords (-Y = Up)
+        var v0 = new com.example.asset.geometry.Vector3f(-50f, -2.0f, -50f);
+        var v1 = new com.example.asset.geometry.Vector3f(50f, -2.0f, -50f);
+        var v2 = new com.example.asset.geometry.Vector3f(50f, -2.0f, 50f);
+        var v3 = new com.example.asset.geometry.Vector3f(-50f, -2.0f, 50f);
+        var upNormal = new com.example.asset.geometry.Vector3f(0f, -1f, 0f);
+        List<CollisionTriangle> floorTris = List.of(
+                new CollisionTriangle(v0, v1, v2, upNormal, new TriFlags(0), TerrainType.STONE),
+                new CollisionTriangle(v0, v2, v3, upNormal, new TriFlags(0), TerrainType.STONE)
+        );
+        BoundingBox bbox = BoundingBox.builder().include(v0).include(v1).include(v2).include(v3).build();
+        CollisionMesh mesh = new CollisionMesh(0, floorTris, bbox);
+        var identity = com.example.asset.geometry.Matrix4f.translation(0f, 0f, 0f);
+        CollisionObject obj = new CollisionObject(
+                0,
+                mesh,
+                new CollisionTransform(0, identity, identity, 0, 0, null, 0, "")
+        );
+        CollisionMap flatFloor = new CollisionMap(
+                1, 1, 100, 100, 1, 1,
+                new CollisionObjectGroup[][]{ { new CollisionObjectGroup(0, List.of(obj)) } }
+        );
+
+        ZoneInteraction realGate = new ZoneInteraction(
+                new com.example.asset.geometry.Vector3f(0f, -5.0f, 10f),
+                new com.example.asset.geometry.Vector3f(0f, 0f, 0f),
+                new com.example.asset.geometry.Vector3f(8f, 10f, 2f),
+                "z6e4", "z6f1", 0, 0
+        );
+        ZoneInteraction mogHouseGate = new ZoneInteraction(
+                new com.example.asset.geometry.Vector3f(10f, -5.0f, 10f),
+                new com.example.asset.geometry.Vector3f(0f, 0f, 0f),
+                new com.example.asset.geometry.Vector3f(8f, 10f, 2f),
+                "zmr0", "zmr1", 0, 0
+        );
+        ZoneInteraction entranceOnly = new ZoneInteraction(
+                new com.example.asset.geometry.Vector3f(0f, -2.0f, 5f),
+                new com.example.asset.geometry.Vector3f(0f, 0f, 0f),
+                new com.example.asset.geometry.Vector3f(2f, 4f, 4f),
+                "z6e5", null, 0, 0
+        );
+
+        float[] verts = ZoneLineRenderer.buildZoneLineVertices(
+                List.of(realGate, mogHouseGate, entranceOnly),
+                flatFloor
+        );
+        assertTrue(verts.length > 0);
+        assertEquals(0, verts.length % 14, "Must emit complete GL_LINES vertex pairs (2 vertices * 7 floats)");
+
+        // Mog House and entrance-only interactions must produce zero vertices
+        float[] skippedOnly = ZoneLineRenderer.buildZoneLineVertices(List.of(mogHouseGate, entranceOnly), flatFloor);
+        assertEquals(0, skippedOnly.length);
+
+        // First segment lies on floorY (-2.0) offset -0.05f upward (-2.05f) in FFXI -Y=Up coordinates
+        assertEquals(-4.0f, verts[0], 1e-3f);
+        assertEquals(-2.05f, verts[1], 1e-3f);
+        assertEquals(10.0f, verts[2], 1e-3f);
     }
 }

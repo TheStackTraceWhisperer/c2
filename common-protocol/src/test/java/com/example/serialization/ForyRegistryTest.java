@@ -12,7 +12,9 @@ import com.example.login.dto.ReconnectRequest;
 import com.example.login.dto.ReconnectResponse;
 import com.example.world.dto.JoinWorldRequest;
 import com.example.world.dto.JoinWorldResponse;
+import com.example.world.dto.WorldWarpRequest;
 import com.example.world.dto.ZoneTransferNotification;
+import com.example.world.dto.ZoneTransferRejectedNotification;
 import com.example.zone.dto.ActorAppearance;
 import com.example.zone.dto.ActorLookType;
 import com.example.zone.dto.EntityMovementUpdate;
@@ -79,7 +81,9 @@ public class ForyRegistryTest {
       new CreateCharacterResponse(true, 1002L, "Character created"),
       new JoinWorldRequest("token-abc"),
       new JoinWorldResponse(true, 230, "zone-host", 9001, "welcome to zone"),
-      new ZoneTransferNotification(231, "zone-host-2", 9002, 10.0f, 20.0f, 30.0f),
+      new ZoneTransferNotification(231, "zone-host-2", 9002, 10.0f, 20.0f, 30.0f, 180.0f, 0.0f, 1000),
+      new ZoneTransferRejectedNotification(232, ZoneTransferRejectedNotification.ZONE_UNAVAILABLE, "Zone offline"),
+      new WorldWarpRequest(231),
       new PlayerMovementRequest(1.0f, 2.0f, 3.0f, 0.1f, 0.2f, 0.3f, 90.0f, 0.0f, 1, 100L),
       new PlayerMovementResponse(1001L, 1.0f, 2.0f, 3.0f, 0.1f, 0.2f, 0.3f, 90.0f, 0.0f, 1, 500L, 100L, true),
       ActorLookType.NONE,

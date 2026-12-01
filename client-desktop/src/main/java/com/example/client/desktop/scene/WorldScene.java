@@ -5,6 +5,7 @@ import com.example.asset.config.FfxiPathConfig;
 import com.example.asset.interaction.ZoneInteraction;
 import com.example.asset.interaction.ZoneInteractionParser;
 import com.example.client.desktop.renderer.CollisionMeshRenderer;
+import com.example.client.desktop.renderer.ZoneLineRenderer;
 import com.example.common.time.VanadielTime;
 import com.example.zone.dto.ActorAppearance;
 import com.ffxi.io.FileTableManager;
@@ -117,6 +118,7 @@ public class WorldScene implements AutoCloseable {
 
     // Collision & Zone Boundary Visuals
     private CollisionMeshRenderer collisionRenderer;
+    private ZoneLineRenderer zoneLineRenderer;
 
     // In-Scene Font Moji Renderer
     private FontMojiGlRenderer fontMojiGlRenderer;
@@ -129,6 +131,7 @@ public class WorldScene implements AutoCloseable {
     @Setter private boolean showCharacterModels = true;
     @Setter private boolean showCollisionMesh = false;
     @Setter private boolean showCollisionMarkers = false;
+    @Setter private boolean renderZoneLines = true;
     @Setter private boolean showSkyDome = true;
     @Setter private boolean showWeather = true;
     @Setter private boolean enableFog = true;
@@ -166,6 +169,13 @@ public class WorldScene implements AutoCloseable {
             this.characterShader = new CharacterShader();
             this.collisionRenderer = new CollisionMeshRenderer();
             this.collisionRenderer.init();
+            try {
+                this.zoneLineRenderer = new ZoneLineRenderer();
+                this.zoneLineRenderer.init();
+            } catch (Exception e) {
+                log.warn("ZoneLineRenderer unavailable in current GL context: {}", e.getMessage());
+                this.zoneLineRenderer = null;
+            }
 
             try {
                 this.shadowRenderer = new ShadowMapRenderer();
@@ -268,6 +278,8 @@ public class WorldScene implements AutoCloseable {
         }
 
         this.currentZoneId = zoneId;
+        this.loadedZone = null;
+        this.zoneInteractions = List.of();
         this.zoneSpaceTreeRoot = null;
         this.indexedZoneObjectIds = null;
         this.lastDrawnZoneChunkCount = 0;
@@ -277,6 +289,9 @@ public class WorldScene implements AutoCloseable {
         this.lastSkyUpdateMinute = Float.NaN;
 
         disposeZoneRenderChunks();
+        if (this.zoneLineRenderer != null) {
+            this.zoneLineRenderer.clear();
+        }
 
         if (initialized && ffxiRoot != null && Files.isDirectory(ffxiRoot)) {
             try {
@@ -321,6 +336,10 @@ public class WorldScene implements AutoCloseable {
                         loadedZone.pointLights().size(), weatherSkyRenderChunks.size());
             } catch (Exception e) {
                 log.error("Failed loading authentic zone #{}", zoneId, e);
+                this.loadedZone = null;
+                this.zoneSpaceTreeRoot = null;
+                this.indexedZoneObjectIds = null;
+                disposeZoneRenderChunks();
             }
         }
 
@@ -331,8 +350,44 @@ public class WorldScene implements AutoCloseable {
                 log.info("WorldScene: Parsed {} zone interactions for zone #{}", zoneInteractions.size(), zoneId);
             } catch (Exception e) {
                 log.warn("Failed parsing zone interactions for zone #{}: {}", zoneId, e.getMessage());
+                this.zoneInteractions = List.of();
             }
         }
+
+        if (this.zoneLineRenderer != null && !this.zoneInteractions.isEmpty()) {
+            var collisionMap = (this.loadedZone != null && this.loadedZone.collisionSystem() != null)
+                    ? this.loadedZone.collisionSystem().collisionMap()
+                    : null;
+            this.zoneLineRenderer.upload(this.zoneInteractions, collisionMap);
+        }
+    }
+
+    /**
+     * Replaces the local player actor's visual model without leaking the previous
+     * {@link AuthenticCharacterInstance}.
+     */
+    public void replaceLocalPlayerVisual(AuthenticCharacterInstance nextVisual) {
+        if (this.localPlayerActor == null) {
+            if (nextVisual != null) {
+                try { nextVisual.close(); } catch (Exception ignored) {}
+            }
+            return;
+        }
+        AuthenticCharacterInstance prev = this.localPlayerActor.getVisualModel();
+        if (prev == nextVisual) {
+            return;
+        }
+        this.localPlayerActor.setVisualModel(nextVisual);
+        if (prev != null) {
+            try { prev.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    /**
+     * Unloads and disposes the local player actor's current visual model while keeping the actor node.
+     */
+    public void unloadLocalPlayerVisual() {
+        replaceLocalPlayerVisual(null);
     }
 
     public void setLocalPlayer(SceneActor player) {
@@ -697,6 +752,11 @@ public class WorldScene implements AutoCloseable {
             }
         }
 
+        // 8b. 1px Active Retail Zone Line Overlay Pass
+        if (renderZoneLines && zoneLineRenderer != null) {
+            zoneLineRenderer.render(proj, view);
+        }
+
         // 9. Weather Particles Pass
         if (showWeather && weatherParticleSystem != null) {
             weatherParticleSystem.render(pMat, vMat, weatherPreset);
@@ -762,6 +822,10 @@ public class WorldScene implements AutoCloseable {
         if (collisionRenderer != null) {
             try { collisionRenderer.close(); } catch (Exception ignored) {}
             collisionRenderer = null;
+        }
+        if (zoneLineRenderer != null) {
+            try { zoneLineRenderer.close(); } catch (Exception ignored) {}
+            zoneLineRenderer = null;
         }
         if (shadowRenderer != null) {
             try { shadowRenderer.close(); } catch (Exception ignored) {}

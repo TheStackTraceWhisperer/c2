@@ -4,7 +4,16 @@ import com.example.common.codec.ForySerializationProvider;
 import com.example.common.protocol.MessageType;
 import com.example.config.ZoneServerProperties;
 import com.example.server.AbstractBackendServer;
+import com.example.server.SessionContext;
+import com.example.server.codec.BackendForySerializationProvider;
 import com.example.server.handler.SessionDisconnectedHandler;
+import com.example.server.protocol.SetSessionZoneControlMessage;
+import com.example.server.protocol.ZoneTransferAbortedControlMessage;
+import com.example.server.protocol.ZoneTransferFailedControlMessage;
+import com.example.server.protocol.ZoneTransferRequestControlMessage;
+import com.example.world.dto.WorldWarpRequest;
+import com.example.world.dto.ZoneTransferNotification;
+import com.example.world.dto.ZoneTransferRejectedNotification;
 import com.example.zone.dto.PlayerMovementRequest;
 import com.example.zone.dto.PlayerMovementResponse;
 import com.example.zone.dto.ZoneStateDeltaMessage;
@@ -41,10 +50,19 @@ public class ZoneServer extends AbstractBackendServer {
   public void init() throws Exception {
     router.register(MessageType.PLAYER_MOVEMENT_REQUEST, movementHandler);
     router.register(MessageType.SESSION_DISCONNECTED, sessionDisconnectedHandler);
+    router.register(MessageType.CTRL_ZONE_TRANSFER_ABORTED, (ctx, msg) -> {
+      ZoneTransferAbortedControlMessage aborted = (ZoneTransferAbortedControlMessage) msg;
+      Long sessionId = ctx.channel().attr(SessionContext.SESSION_ID).get();
+      Long characterId = ctx.channel().attr(SessionContext.CHARACTER_ID).get();
+      if (sessionId != null && characterId != null) {
+        simulationEngine.abortZoneTransfer(sessionId, characterId, aborted.targetZoneId(), aborted.reason());
+      }
+    });
 
     sessionDisconnectedHandler.onDisconnect(event -> {
-      log.info("[ZONE-SERVER] Evicting entity for disconnected Session #{}", event.sessionId());
-      simulationEngine.removeEntityBySession(event.sessionId());
+      log.info("[ZONE-SERVER] Evicting entity for disconnected Session #{} (zoneTransfer={})",
+        event.sessionId(), event.zoneTransfer());
+      simulationEngine.removeEntityBySession(event.sessionId(), event.zoneTransfer());
     });
 
     start();
@@ -57,5 +75,14 @@ public class ZoneServer extends AbstractBackendServer {
     fory.deserialize(fory.serialize(new PlayerMovementRequest(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0, 0L)));
     fory.deserialize(fory.serialize(new PlayerMovementResponse(0L, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0, 0L, 0L, false)));
     fory.deserialize(fory.serialize(new ZoneStateDeltaMessage(0L, List.of(), List.of(), List.of())));
+    fory.deserialize(fory.serialize(new ZoneTransferNotification(0, "", 0, 0f, 0f, 0f, 0f, 0f, 1000)));
+    fory.deserialize(fory.serialize(new ZoneTransferRejectedNotification(0, ZoneTransferRejectedNotification.ZONE_UNAVAILABLE, "warmup")));
+    fory.deserialize(fory.serialize(new WorldWarpRequest(0)));
+
+    var backendFory = BackendForySerializationProvider.get();
+    backendFory.deserialize(backendFory.serialize(new SetSessionZoneControlMessage(0, "", 0)));
+    backendFory.deserialize(backendFory.serialize(new ZoneTransferRequestControlMessage(0, 0, 0f, 0f, 0f, 0f, 0f, 1000)));
+    backendFory.deserialize(backendFory.serialize(new ZoneTransferAbortedControlMessage(0, 0, "warmup")));
+    backendFory.deserialize(backendFory.serialize(new ZoneTransferFailedControlMessage(0, 0, "warmup")));
   }
 }

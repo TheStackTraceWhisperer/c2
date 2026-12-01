@@ -10,7 +10,9 @@ import com.example.login.dto.ReconnectRequest;
 import com.example.login.dto.ReconnectResponse;
 import com.example.world.dto.JoinWorldRequest;
 import com.example.world.dto.JoinWorldResponse;
+import com.example.world.dto.WorldWarpRequest;
 import com.example.world.dto.ZoneTransferNotification;
+import com.example.world.dto.ZoneTransferRejectedNotification;
 import com.example.zone.dto.ActorAppearance;
 import com.example.zone.dto.ActorLookType;
 import com.example.zone.dto.EntityMovementUpdate;
@@ -56,6 +58,8 @@ public final class ForySerializationProvider {
     register(map, 300, JoinWorldRequest.class);
     register(map, 301, JoinWorldResponse.class);
     register(map, 302, ZoneTransferNotification.class);
+    register(map, 303, ZoneTransferRejectedNotification.class);
+    register(map, 304, WorldWarpRequest.class);
 
     // Zone Service / Simulation (400 - 499)
     register(map, 400, PlayerMovementRequest.class);

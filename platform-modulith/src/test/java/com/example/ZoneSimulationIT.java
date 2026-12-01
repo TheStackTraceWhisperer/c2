@@ -5,6 +5,7 @@ import com.example.client.state.ClientConnectionState;
 import com.example.client.state.ClientState;
 import com.example.common.protocol.MessageType;
 import com.example.common.protocol.MovementFlags;
+import com.example.lobby.NationStartingLocation;
 import com.example.lobby.dto.SelectCharacterRequest;
 import com.example.login.dto.LoginRequest;
 import com.example.server.entity.CharacterRecord;
@@ -49,28 +50,38 @@ public class ZoneSimulationIT extends BaseIntegrationTest {
     CompletableFuture<PlayerMovementResponse> moveFuture = new CompletableFuture<>();
     client.on(MessageType.PLAYER_MOVEMENT_RESPONSE, (ctx, packet) -> moveFuture.complete((PlayerMovementResponse) packet));
 
-    client.send(new PlayerMovementRequest(66.5f, -1.0f, -40.0f, 1.0f, 0.0f, 0.0f, 180.0f, 0.0f, MovementFlags.FORWARD, 1L));
+    NationStartingLocation sandoria = NationStartingLocation.SANDORIA;
+    float targetX = sandoria.posX + 0.5f;
+    float expectedX = targetX + 1.0f * 0.05f;
+    client.send(new PlayerMovementRequest(
+      targetX, sandoria.posY, sandoria.posZ,
+      1.0f, 0.0f, 0.0f,
+      sandoria.rotYaw, sandoria.rotPitch,
+      MovementFlags.FORWARD, 1L
+    ));
     PlayerMovementResponse moveResp = moveFuture.get(5, TimeUnit.SECONDS);
     assertThat(moveResp.characterId()).isEqualTo(1001L);
     assertThat(moveResp.reconciled()).isFalse();
-    assertThat(moveResp.x()).isCloseTo(66.55f, org.assertj.core.data.Offset.offset(0.01f));
+    assertThat(moveResp.x()).isCloseTo(expectedX, org.assertj.core.data.Offset.offset(0.01f));
 
     client.close();
 
     await().atMost(5, TimeUnit.SECONDS).untilAsserted(() -> {
       Optional<CharacterRecord> record = characterRepository.findById(1001L);
       assertThat(record).isPresent();
-      assertThat(record.get().posX()).isCloseTo(66.55f, org.assertj.core.data.Offset.offset(0.01f));
-      assertThat(record.get().posY()).isEqualTo(-1.0f);
-      assertThat(record.get().posZ()).isEqualTo(-40.0f);
-      assertThat(record.get().zoneId()).isEqualTo(230);
+      assertThat(record.get().posX()).isCloseTo(expectedX, org.assertj.core.data.Offset.offset(0.01f));
+      assertThat(record.get().posY()).isEqualTo(sandoria.posY);
+      assertThat(record.get().posZ()).isEqualTo(sandoria.posZ);
+      assertThat(record.get().zoneId()).isEqualTo(sandoria.zoneId);
     });
   }
 
   @Test
   @DisplayName("20 Hz Multiplayer AoI: Moving in S. San d'Oria streams updates to distinct account observer")
   void testMultiplayerSpatialAoIBroadcast() throws Exception {
-    // 1. Client A (Account 1: admin, Character 1001: Elvaan WAR at 66.0, -1.0, -40.0)
+    NationStartingLocation sandoria = NationStartingLocation.SANDORIA;
+
+    // 1. Client A (Account 1: admin, Character 1001: Elvaan WAR at NationStartingLocation.SANDORIA)
     client.send(new LoginRequest(TEST_USERNAME, TEST_PASSWORD));
     await().atMost(LOGIN_TIMEOUT_SECONDS, TimeUnit.SECONDS).until(() -> client.getState().getConnectionState() == ClientConnectionState.AUTHENTICATED);
     client.send(new SelectCharacterRequest(client.getState().getAuthToken(), 1001L));
@@ -80,12 +91,17 @@ public class ZoneSimulationIT extends BaseIntegrationTest {
 
     CompletableFuture<PlayerMovementResponse> clientAMove1 = new CompletableFuture<>();
     client.on(MessageType.PLAYER_MOVEMENT_RESPONSE, (ctx, packet) -> clientAMove1.complete((PlayerMovementResponse) packet));
-    client.send(new PlayerMovementRequest(66.0f, -1.0f, -40.0f, 0, 0, 0, 180.0f, 0, MovementFlags.IDLE, 1L));
+    client.send(new PlayerMovementRequest(
+      sandoria.posX, sandoria.posY, sandoria.posZ,
+      0, 0, 0,
+      sandoria.rotYaw, sandoria.rotPitch,
+      MovementFlags.IDLE, 1L
+    ));
     PlayerMovementResponse respA1 = clientAMove1.get(5, TimeUnit.SECONDS);
     assertThat(respA1.characterId()).isEqualTo(1001L);
     assertThat(respA1.reconciled()).isFalse();
 
-    // 2. Client B (Account 2: player2, Character 1002: Tarutaru BLM at 68.0, -1.0, -40.0 - 2m away in same AoI cell)
+    // 2. Client B (Account 2: player2, Character 1002: Tarutaru BLM at posX + 2.0m in same AoI cell)
     QuicClient clientB = createIsolatedQuicClient();
     clientB.connect().sync();
 
@@ -99,13 +115,25 @@ public class ZoneSimulationIT extends BaseIntegrationTest {
 
       CompletableFuture<PlayerMovementResponse> clientBMove1 = new CompletableFuture<>();
       clientB.on(MessageType.PLAYER_MOVEMENT_RESPONSE, (ctx, packet) -> clientBMove1.complete((PlayerMovementResponse) packet));
-      clientB.send(new PlayerMovementRequest(68.0f, -1.0f, -40.0f, 0, 0, 0, 0, 0, MovementFlags.IDLE, 1L));
+      clientB.send(new PlayerMovementRequest(
+        sandoria.posX + 2.0f, sandoria.posY, sandoria.posZ,
+        0, 0, 0,
+        0, 0,
+        MovementFlags.IDLE, 1L
+      ));
       PlayerMovementResponse respB1 = clientBMove1.get(5, TimeUnit.SECONDS);
       assertThat(respB1.characterId()).isEqualTo(1002L);
       assertThat(respB1.reconciled()).isFalse();
 
       // 3. Client A moves slightly within Client B's AoI
-      client.send(new PlayerMovementRequest(66.8f, -1.0f, -40.0f, 2.0f, 0.0f, 0.0f, 180.0f, 0.0f, MovementFlags.FORWARD, 2L));
+      float moveX = sandoria.posX + 0.8f;
+      float expectedRemoteX = moveX + 2.0f * 0.05f;
+      client.send(new PlayerMovementRequest(
+        moveX, sandoria.posY, sandoria.posZ,
+        2.0f, 0.0f, 0.0f,
+        sandoria.rotYaw, sandoria.rotPitch,
+        MovementFlags.FORWARD, 2L
+      ));
 
       // 4. Verify Client B receives AoI delta with Client A's updated coordinates & state
       await().atMost(5, TimeUnit.SECONDS).untilAsserted(() -> {
@@ -113,9 +141,9 @@ public class ZoneSimulationIT extends BaseIntegrationTest {
         ClientState.RemoteEntityState warriorRemote = clientB.getState().getRemoteEntities().get(1001L);
         assertThat(warriorRemote.mainJobId()).isEqualTo((short) 1);
         assertThat(warriorRemote.name()).isEqualTo("ElvaanKnight");
-        assertThat(warriorRemote.x()).isCloseTo(66.9f, org.assertj.core.data.Offset.offset(0.02f));
-        assertThat(warriorRemote.y()).isEqualTo(-1.0f);
-        assertThat(warriorRemote.z()).isEqualTo(-40.0f);
+        assertThat(warriorRemote.x()).isCloseTo(expectedRemoteX, org.assertj.core.data.Offset.offset(0.02f));
+        assertThat(warriorRemote.y()).isEqualTo(sandoria.posY);
+        assertThat(warriorRemote.z()).isEqualTo(sandoria.posZ);
       });
     } finally {
       clientB.close();
@@ -125,6 +153,8 @@ public class ZoneSimulationIT extends BaseIntegrationTest {
   @Test
   @DisplayName("Identity Isolation: Concurrent sessions independently resolve authoritative character context without spoofing")
   void testConcurrentMultiPlayerSessionCharacterIsolation() throws Exception {
+    NationStartingLocation sandoria = NationStartingLocation.SANDORIA;
+
     // 1. Setup Session A (Account 1 -> Character 1001)
     client.send(new LoginRequest(TEST_USERNAME, TEST_PASSWORD));
     await().atMost(LOGIN_TIMEOUT_SECONDS, TimeUnit.SECONDS).until(() -> client.getState().getConnectionState() == ClientConnectionState.AUTHENTICATED);
@@ -152,8 +182,18 @@ public class ZoneSimulationIT extends BaseIntegrationTest {
       clientB.on(MessageType.PLAYER_MOVEMENT_RESPONSE, (ctx, packet) -> clientBRespFuture.complete((PlayerMovementResponse) packet));
 
       // 3. Dispatch movements without any client-asserted character IDs in the payload
-      client.send(new PlayerMovementRequest(66.0f, -1.0f, -40.0f, 0, 0, 0, 180.0f, 0, MovementFlags.IDLE, 1L));
-      clientB.send(new PlayerMovementRequest(68.0f, -1.0f, -40.0f, 0, 0, 0, 0, 0, MovementFlags.IDLE, 1L));
+      client.send(new PlayerMovementRequest(
+        sandoria.posX, sandoria.posY, sandoria.posZ,
+        0, 0, 0,
+        sandoria.rotYaw, sandoria.rotPitch,
+        MovementFlags.IDLE, 1L
+      ));
+      clientB.send(new PlayerMovementRequest(
+        sandoria.posX + 2.0f, sandoria.posY, sandoria.posZ,
+        0, 0, 0,
+        0, 0,
+        MovementFlags.IDLE, 1L
+      ));
 
       PlayerMovementResponse respA = clientARespFuture.get(5, TimeUnit.SECONDS);
       PlayerMovementResponse respB = clientBRespFuture.get(5, TimeUnit.SECONDS);

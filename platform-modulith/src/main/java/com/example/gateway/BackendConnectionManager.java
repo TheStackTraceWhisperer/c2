@@ -22,11 +22,14 @@ import java.net.InetSocketAddress;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 @Slf4j
 @Singleton
 @RequiredArgsConstructor
 public class BackendConnectionManager {
+
+  public static final long CONNECT_TIMEOUT_MS = 3_000L;
 
   public record EndpointKey(short serviceId, String host, int port) {}
 
@@ -96,7 +99,18 @@ public class BackendConnectionManager {
       return promise;
     }
 
+    io.netty.util.concurrent.ScheduledFuture<?> timeoutFuture = eventLoop.schedule(() -> {
+      if (!promise.isDone()) {
+        log.error("[BACKEND-CONN-MGR] Timed out connecting to service {} ({}:{}) after {}ms",
+          key.serviceId(), key.host(), key.port(), CONNECT_TIMEOUT_MS);
+        connectionFutures.remove(key, promise);
+        promise.tryFailure(new TimeoutException(
+          "Timed out connecting to service " + key.serviceId() + " at " + key.host() + ":" + key.port()));
+      }
+    }, CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+
     QuicChannel.newBootstrap(outboundDatagramChannel)
+      .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, (int) CONNECT_TIMEOUT_MS)
       .handler(new ChannelInboundHandlerAdapter() {
         @Override
         public void channelInactive(ChannelHandlerContext ctx) {
@@ -115,14 +129,21 @@ public class BackendConnectionManager {
       .remoteAddress(new InetSocketAddress(key.host(), key.port()))
       .connect()
       .addListener((Future<QuicChannel> future) -> {
+        timeoutFuture.cancel(false);
         if (future.isSuccess()) {
-          log.info("[BACKEND-CONN-MGR] Connected to service {} at {}:{}", key.serviceId(), key.host(), key.port());
-          promise.setSuccess(future.getNow());
+          QuicChannel ch = future.getNow();
+          if (promise.trySuccess(ch)) {
+            log.info("[BACKEND-CONN-MGR] Connected to service {} at {}:{}", key.serviceId(), key.host(), key.port());
+          } else {
+            log.warn("[BACKEND-CONN-MGR] Closing late connection to service {} ({}:{}) after timeout",
+              key.serviceId(), key.host(), key.port());
+            ch.close();
+          }
         } else {
           log.error("[BACKEND-CONN-MGR] Failed connection to service {} ({}:{}): {}",
             key.serviceId(), key.host(), key.port(), future.cause().getMessage());
           connectionFutures.remove(key, promise);
-          promise.setFailure(future.cause());
+          promise.tryFailure(future.cause());
         }
       });
 

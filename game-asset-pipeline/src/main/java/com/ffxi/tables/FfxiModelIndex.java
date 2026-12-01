@@ -10,9 +10,13 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -23,13 +27,32 @@ import java.util.concurrent.ConcurrentHashMap;
  * {@link FileTableManager} once per normalized FFXI install root.
  */
 public final class FfxiModelIndex {
+    public static final long MIN_EQUIPMENT_DAT_BYTES = 1024L;
+
+    /**
+     * Retail FTABLE offsets relative to each playable race's {@code skeletonFileIndex} containing
+     * dual-slot ({@code *0}/{@code *1}) emote and action motion DATs (bow, wave, cheer, clap, dance,
+     * laugh, salute, kneel, job emotes, sitchair, etc.), verified across all 8 playable races.
+     */
+    public static final int[] EMOTE_ANIMATION_FILE_OFFSETS = {
+            2984, 2985, 2986, 2987, 2988, 2989, 2990, 2991,
+            2992, 2993, 2995, 2996, 2997,
+            3001, 3002, 3003, 3004, 3005, 3006, 3007, 3008, 3009,
+            3011, 3013
+    };
+
     private static final ConcurrentHashMap<Path, FfxiModelIndex> CACHE = new ConcurrentHashMap<>();
+
+    private record SlotKey(RaceGenderConfig race, ItemModelSlot slot) {
+    }
 
     private final Path ffxiRoot;
     private final FileTableManager fileTableManager;
     private final EquipmentModelTable equipmentModelTable;
     private final int raceConfigTableOffset;
     private final Map<RaceGenderConfig, Integer> skeletonFileIndices;
+    private final ConcurrentHashMap<SlotKey, List<Integer>> populatedModelIdsCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<RaceGenderConfig, List<String>> emoteAnimationPathsCache = new ConcurrentHashMap<>();
 
     private FfxiModelIndex(
             Path ffxiRoot,
@@ -176,6 +199,91 @@ public final class FfxiModelIndex {
 
     public String getEquipmentModelPath(RaceGenderConfig config, ItemModelSlot slot, int modelId) {
         return equipmentModelTable.getItemModelPath(config, slot, modelId, fileTableManager);
+    }
+
+    /**
+     * Lazily enumerates and caches all equipment model IDs for {@code config} and {@code slot}
+     * whose DAT file resolves in {@link FileTableManager}, exists on disk with size
+     * {@code >= MIN_EQUIPMENT_DAT_BYTES}, and does not point to the race's skeleton or upper-body
+     * animation dummy DAT.
+     */
+    public List<Integer> getPopulatedModelIds(RaceGenderConfig config, ItemModelSlot slot) {
+        if (config == null || slot == null) {
+            return List.of();
+        }
+        return populatedModelIdsCache.computeIfAbsent(new SlotKey(config, slot), key -> computePopulatedModelIds(key.race(), key.slot()));
+    }
+
+    private List<Integer> computePopulatedModelIds(RaceGenderConfig config, ItemModelSlot slot) {
+        List<Integer> candidates = equipmentModelTable.getPopulatedModelIds(config, slot);
+        if (candidates.isEmpty()) {
+            return List.of();
+        }
+        String skeletonPath = getSkeletonPath(config);
+        String upperAnimPath = getUpperBodyAnimationPath(config);
+
+        List<Integer> valid = new ArrayList<>(candidates.size());
+        for (int modelId : candidates) {
+            int fileIndex = equipmentModelTable.getFileTableIndex(config, slot, modelId);
+            if (fileIndex < 0) {
+                continue;
+            }
+            Path datPath = fileTableManager.getFileNioPath(fileIndex);
+            if (!isValidNonDummyDat(datPath, skeletonPath, upperAnimPath)) {
+                continue;
+            }
+            valid.add(modelId);
+        }
+        return List.copyOf(valid);
+    }
+
+    /**
+     * Lazily resolves and caches the retail emote / action motion DAT paths for a playable race,
+     * deduplicated and filtered to existing non-dummy DAT files. Returns an empty list for
+     * non-playable races or {@code null}.
+     */
+    public List<String> getEmoteAnimationPaths(RaceGenderConfig config) {
+        if (config == null || !config.isPlayableRace()) {
+            return List.of();
+        }
+        return emoteAnimationPathsCache.computeIfAbsent(config, this::computeEmoteAnimationPaths);
+    }
+
+    private List<String> computeEmoteAnimationPaths(RaceGenderConfig config) {
+        int baseIndex = getSkeletonFileIndex(config);
+        if (baseIndex < 0) {
+            return List.of();
+        }
+        String skeletonPath = getSkeletonPath(config);
+        String upperAnimPath = getUpperBodyAnimationPath(config);
+        Set<String> resolvedPaths = new LinkedHashSet<>();
+
+        for (int offset : EMOTE_ANIMATION_FILE_OFFSETS) {
+            Path datPath = fileTableManager.getFileNioPath(baseIndex + offset);
+            if (!isValidNonDummyDat(datPath, skeletonPath, upperAnimPath)) {
+                continue;
+            }
+            resolvedPaths.add(datPath.toString());
+        }
+        return List.copyOf(resolvedPaths);
+    }
+
+    private static boolean isValidNonDummyDat(Path datPath, String skeletonPath, String upperAnimPath) {
+        if (datPath == null) {
+            return false;
+        }
+        String pathStr = datPath.toString();
+        if (skeletonPath != null && pathStr.equalsIgnoreCase(skeletonPath)) {
+            return false;
+        }
+        if (upperAnimPath != null && pathStr.equalsIgnoreCase(upperAnimPath)) {
+            return false;
+        }
+        try {
+            return Files.isRegularFile(datPath) && Files.size(datPath) >= MIN_EQUIPMENT_DAT_BYTES;
+        } catch (IOException ignored) {
+            return false;
+        }
     }
 
     public int getNpcModelFileIndex(int modelId) {

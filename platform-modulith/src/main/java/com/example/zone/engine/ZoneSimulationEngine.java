@@ -11,16 +11,15 @@ import com.example.server.concurrent.VirtualThreadTaskDispatcher;
 import com.example.server.entity.CharacterRecord;
 import com.example.server.entity.CharacterStateSnapshot;
 import com.example.server.entity.NpcRecord;
-import com.example.server.entity.ZoneInstanceRecord;
 import com.example.server.entity.ZoneLineRecord;
-import com.example.server.protocol.SetSessionZoneControlMessage;
+import com.example.server.protocol.ZoneTransferRequestControlMessage;
 import com.example.server.repository.CharacterRepository;
 import com.example.server.repository.NpcJdbcRepository;
 import com.example.server.repository.ZoneInstanceJdbcRepository;
 import com.example.server.repository.ZoneLineJdbcRepository;
-import com.example.world.dto.ZoneTransferNotification;
 import com.example.zone.ZoneDatLoader;
 import com.example.zone.collision.ZoneCollisionService;
+import com.example.zone.collision.ZoneMovementValidator;
 import com.example.zone.dto.EntityMovementUpdate;
 import com.example.zone.dto.EntitySpawnRecord;
 import com.example.zone.dto.PlayerMovementRequest;
@@ -73,6 +72,8 @@ public class ZoneSimulationEngine {
   private static final int NPC_MOVING_NO_GROUND_SNAP_MASK = 0x8000;
   private static final float NPC_FLOOR_RAY_OFFSET_Y = 0.5f;
   private static final float NPC_FLOOR_RAY_MAX_DISTANCE = 5.0f;
+  public static final long ZONELINE_COOLDOWN_MS = 2_000L;
+  private static final long PENDING_TRANSFER_TIMEOUT_MS = 10_000L;
 
   private final ZoneServerProperties properties;
   private final SpatialGrid spatialGrid;
@@ -95,7 +96,18 @@ public class ZoneSimulationEngine {
   private final Map<Long, List<QueuedMovement>> deferredMovements = new HashMap<>();
   private final List<QueuedMovement> readyDeferredMovements = new ArrayList<>();
   private final List<ZoneLineRecord> cachedZoneLines = new CopyOnWriteArrayList<>();
+  private final Map<Long, PendingTransfer> pendingTransfers = new ConcurrentHashMap<>();
+  private final Map<Long, Long> zonelineCooldownUntilMs = new ConcurrentHashMap<>();
   private ScheduledExecutorService tickExecutor;
+
+  private record PendingTransfer(
+    long sessionId,
+    int targetZoneId,
+    float safeX,
+    float safeY,
+    float safeZ,
+    long startedAtMs
+  ) {}
 
   @Inject
   public ZoneSimulationEngine(
@@ -229,6 +241,13 @@ public class ZoneSimulationEngine {
       float initYaw = recordOpt.map(CharacterRecord::rotYaw).orElse(0.0f);
       float initPitch = recordOpt.map(CharacterRecord::rotPitch).orElse(0.0f);
 
+      if (collisionService != null && properties.isCollisionEnabled()) {
+        Optional<Float> groundedY = collisionService.findGroundedFloorY(zoneId, initX, initY, initZ);
+        if (groundedY.isPresent() && Float.isFinite(groundedY.get())) {
+          initY = groundedY.get();
+        }
+      }
+
       ZoneEntityState state = new ZoneEntityState(
         sessionId, characterId, zoneId,
         initX, initY, initZ,
@@ -344,6 +363,18 @@ public class ZoneSimulationEngine {
 
     state.setChannelContext(ctx);
 
+    PendingTransfer pendingTransfer = pendingTransfers.get(charId);
+    if (pendingTransfer != null) {
+      long elapsedMs = System.currentTimeMillis() - pendingTransfer.startedAtMs();
+      if (elapsedMs < PENDING_TRANSFER_TIMEOUT_MS) {
+        return;
+      }
+      log.warn("[ZONE-LINE] Pending transfer for Char #{} -> Zone #{} timed out after {}ms; resuming simulation",
+        charId, pendingTransfer.targetZoneId(), elapsedMs);
+      pendingTransfers.remove(charId, pendingTransfer);
+      zonelineCooldownUntilMs.put(charId, System.currentTimeMillis() + ZONELINE_COOLDOWN_MS);
+    }
+
     if (!isFinite(req)) {
       log.warn("[ZONE-KINEMATICS] Rejected non-finite movement values from Char #{}", charId);
       sendPlayerMovementResponse(ctx, sid, charId, state, tickNumber, req.clientTick(), true);
@@ -368,17 +399,12 @@ public class ZoneSimulationEngine {
     float startY = state.getY();
     float startZ = state.getZ();
 
-    // Clamp client velocity magnitude before delay-lead prediction
-    float vx = req.vx();
-    float vy = req.vy();
-    float vz = req.vz();
-    double speed = Math.sqrt((double) vx * vx + (double) vy * vy + (double) vz * vz);
-    if (speed > MAX_SPEED_UNITS_PER_SEC) {
-      double scale = MAX_SPEED_UNITS_PER_SEC / speed;
-      vx = (float) (vx * scale);
-      vy = (float) (vy * scale);
-      vz = (float) (vz * scale);
-    }
+    // Clamp horizontal (XZ) and vertical (Y) velocities independently before delay-lead prediction
+    ZoneMovementValidator.ClampedVelocity clampedVel =
+      ZoneMovementValidator.clampVelocity(req.vx(), req.vy(), req.vz());
+    float vx = clampedVel.vx();
+    float vy = clampedVel.vy();
+    float vz = clampedVel.vz();
 
     float predX = req.x();
     float predY = req.y();
@@ -392,16 +418,21 @@ public class ZoneSimulationEngine {
       predZ += vz * delayLeadSec;
     }
 
-    double dx = (double) predX - startX;
-    double dy = (double) predY - startY;
-    double dz = (double) predZ - startZ;
-    double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-
     boolean reconciled = false;
     boolean movementRejected = false;
-    if (!zoneChanged && (state.getTickDisplacement() + dist) > MAX_DISTANCE_PER_TICK) {
-      log.warn("[ZONE-KINEMATICS] Client #{} exceeded max movement distance (dist={}, tickTotal={}, max={}). Reconciling.",
-        charId, String.format("%.2f", dist), String.format("%.2f", state.getTickDisplacement() + dist), MAX_DISTANCE_PER_TICK);
+    ZoneMovementValidator.DisplacementValidationResult dispVal =
+      ZoneMovementValidator.validateDisplacement(
+        startX, startY, startZ,
+        predX, predY, predZ,
+        state.getTickDisplacement(),
+        delayLeadSec
+      );
+    if (!zoneChanged && !dispVal.allowed()) {
+      log.warn("[ZONE-KINEMATICS] Client #{} movement rejected ({}, horizDist={}, dy={}, tickHorizTotal={}). Reconciling.",
+        charId, dispVal.reason(),
+        String.format("%.2f", dispVal.horizontalDistance()),
+        String.format("%.2f", dispVal.verticalDeltaY()),
+        String.format("%.2f", state.getTickDisplacement() + dispVal.horizontalDistance()));
       reconciled = true;
       movementRejected = true;
     } else {
@@ -411,15 +442,11 @@ public class ZoneSimulationEngine {
         predX, predY, predZ,
         req.moveFlags()
       );
-      double actualDist = Math.sqrt(
-        (double) (val.x() - startX) * (val.x() - startX)
-          + (double) (val.y() - startY) * (val.y() - startY)
-          + (double) (val.z() - startZ) * (val.z() - startZ)
-      );
+      double actualHorizDist = ZoneMovementValidator.horizontalDistance(startX, startZ, val.x(), val.z());
       state.setX(val.x());
       state.setY(val.y());
       state.setZ(val.z());
-      state.setTickDisplacement(state.getTickDisplacement() + actualDist);
+      state.setTickDisplacement(state.getTickDisplacement() + actualHorizDist);
       if (val.reconciled()) {
         reconciled = true;
         log.debug("[ZONE-KINEMATICS] Client #{} movement reconciled: {}", charId, val.reason());
@@ -448,7 +475,7 @@ public class ZoneSimulationEngine {
     }
 
     // Swept-OBB Collision Checks
-    if (!movementRejected) {
+    if (!movementRejected && System.currentTimeMillis() >= zonelineCooldownUntilMs.getOrDefault(charId, 0L)) {
       for (ZoneLineRecord line : cachedZoneLines) {
         if (FastMath3D.lineSegmentIntersectsObb(
           startX, startY, startZ,
@@ -515,75 +542,111 @@ public class ZoneSimulationEngine {
       float startX,
       float startY,
       float startZ) {
-    log.info("[ZONE-LINE] Player #{} triggered zone transition '{}' -> Target Zone #{}",
-      charId, line.name(), line.targetZoneId());
+    int sourceZoneId = properties.getZoneId();
+    int targetZoneId = line.targetZoneId();
+    log.info("[ZONE-LINE] Player #{} entered zone line '{}' (Zone #{} -> Zone #{}); requesting World-authoritative transfer",
+      charId, line.name(), sourceZoneId, targetZoneId);
 
-    final int targetZone = line.targetZoneId();
-    final int worldId = state.getWorldId();
-    final float destX = line.destX();
-    final float destY = line.destY();
-    final float destZ = line.destZ();
-    final float rotYaw = state.getYaw();
-    final float rotPitch = state.getPitch();
-    final String fallbackHost = properties.getHost() != null ? properties.getHost() : "127.0.0.1";
-    final int fallbackPort = properties.getPort();
+    float[] safeReturn = computeSafeReturnPosition(startX, startY, startZ, line);
+    pendingTransfers.put(charId, new PendingTransfer(
+      sid,
+      targetZoneId,
+      safeReturn[0],
+      safeReturn[1],
+      safeReturn[2],
+      System.currentTimeMillis()
+    ));
 
-    // Deregister from current zone simulation immediately so subsequent ticks do not re-trigger
-    sessionToCharacter.remove(sid);
-    deferredMovements.remove(charId);
-    spatialGrid.removeEntity(charId);
-    entities.remove(charId);
+    float destYaw = line.destYaw();
+    float destPitch = line.destPitch();
+    int fadeDurationMs = line.fadeDurationMs() > 0 ? line.fadeDurationMs() : 1000;
 
-    // Sequence persistence BEFORE emitting gateway/client transfer messages
-    dispatcher.dispatch(() -> {
-      try {
-        String targetHost = fallbackHost;
-        int targetPort = fallbackPort;
-        if (zoneInstanceRepository != null) {
-          Optional<ZoneInstanceRecord> targetInstance =
-            zoneInstanceRepository.findByWorldIdAndZoneIdAndIsStaticTrue(worldId, targetZone);
-          if (targetInstance.isPresent()
-              && targetInstance.get().host() != null
-              && !targetInstance.get().host().isBlank()
-              && targetInstance.get().port() > 0) {
-            targetHost = targetInstance.get().host();
-            targetPort = targetInstance.get().port();
-          }
-        }
+    ZoneTransferRequestControlMessage request = new ZoneTransferRequestControlMessage(
+      sourceZoneId,
+      targetZoneId,
+      line.destX(),
+      line.destY(),
+      line.destZ(),
+      destYaw,
+      destPitch,
+      fadeDurationMs
+    );
 
-        characterRepository.updatePosition(charId, targetZone, destX, destY, destZ, rotYaw, rotPitch);
-        log.info("[ZONE-TRANSFER] Saved character #{} to target zone #{} at ({}, {}, {}) -> {}:{}",
-          charId, targetZone, destX, destY, destZ, targetHost, targetPort);
-
-        final String resolvedHost = targetHost;
-        final int resolvedPort = targetPort;
-        runOnChannelEventLoop(ctx, () -> {
-          if (ctx.channel() != null) {
-            ctx.channel().attr(SessionContext.SESSION_ID).set(sid);
-            ctx.channel().attr(SessionContext.CHARACTER_ID).set(charId);
-          }
-          ctx.writeAndFlush(new SetSessionZoneControlMessage(targetZone, resolvedHost, resolvedPort));
-          ctx.writeAndFlush(new ZoneTransferNotification(targetZone, resolvedHost, resolvedPort, destX, destY, destZ));
-        });
-      } catch (Exception e) {
-        log.error("[ZONE-TRANSFER] Failed to persist zone transfer for character #{} to Zone #{}; aborting transfer: {}",
-          charId, targetZone, e.getMessage(), e);
-        commandQueue.offer(() -> {
-          if (ctx != null && ctx.channel() != null && !ctx.channel().isActive()) {
-            return;
-          }
-          state.setX(startX);
-          state.setY(startY);
-          state.setZ(startZ);
-          state.setVx(0f);
-          state.setVy(0f);
-          state.setVz(0f);
-          sessionToCharacter.put(sid, charId);
-          entities.put(charId, state);
-          spatialGrid.updatePosition(charId, startX, startZ);
-        });
+    runOnChannelEventLoop(ctx, () -> {
+      if (ctx != null && ctx.channel() != null && ctx.channel().isActive()) {
+        ctx.channel().attr(SessionContext.SESSION_ID).set(sid);
+        ctx.channel().attr(SessionContext.CHARACTER_ID).set(charId);
+        ctx.writeAndFlush(request);
       }
     });
+  }
+
+  /**
+   * Aborts an in-flight zone transfer (e.g. target zone offline/unreachable), clears transferPending,
+   * pushes the player safely outside the trigger OBB, sends a reconciled movement response, and sets
+   * a per-player cooldown to prevent immediate re-trigger loops.
+   */
+  public void abortZoneTransfer(long sessionId, long characterId, int targetZoneId, String reason) {
+    commandQueue.offer(() -> {
+      PendingTransfer pending = pendingTransfers.remove(characterId);
+      ZoneEntityState state = entities.get(characterId);
+      if (state == null) {
+        return;
+      }
+
+      if (pending != null) {
+        state.setX(pending.safeX());
+        state.setY(pending.safeY());
+        state.setZ(pending.safeZ());
+      }
+      state.setVx(0.0f);
+      state.setVy(0.0f);
+      state.setVz(0.0f);
+      state.setNetworkDirty(true);
+      spatialGrid.updatePosition(characterId, state.getX(), state.getZ());
+      zonelineCooldownUntilMs.put(characterId, System.currentTimeMillis() + ZONELINE_COOLDOWN_MS);
+
+      log.info("[ZONE-LINE] Aborted transfer for Char #{} -> Zone #{} ({}); pushed to ({}, {}, {}) with {}ms cooldown",
+        characterId, targetZoneId, reason, state.getX(), state.getY(), state.getZ(), ZONELINE_COOLDOWN_MS);
+
+      ChannelHandlerContext ctx = state.getChannelContext();
+      if (ctx != null && ctx.channel() != null && ctx.channel().isActive()) {
+        sendPlayerMovementResponse(ctx, sessionId, characterId, state, currentTick.get(), 0L, true);
+      }
+    });
+  }
+
+  private static float[] computeSafeReturnPosition(float startX, float startY, float startZ, ZoneLineRecord line) {
+    boolean startInsideObb = FastMath3D.lineSegmentIntersectsObb(
+      startX, startY, startZ,
+      startX, startY, startZ,
+      line.centerX(), line.centerY(), line.centerZ(),
+      line.extentX(), line.extentY(), line.extentZ(),
+      line.rotationYaw()
+    );
+    if (!startInsideObb) {
+      return new float[]{startX, startY, startZ};
+    }
+
+    float dx = startX - line.centerX();
+    float dz = startZ - line.centerZ();
+    float len = (float) Math.hypot(dx, dz);
+    float dirX;
+    float dirZ;
+    if (len > 1e-4f) {
+      dirX = dx / len;
+      dirZ = dz / len;
+    } else {
+      double rad = Math.toRadians(line.rotationYaw());
+      dirX = (float) Math.sin(rad);
+      dirZ = (float) Math.cos(rad);
+    }
+    float pushDist = (float) Math.hypot(line.extentX(), line.extentZ()) + 1.5f;
+    return new float[]{
+      line.centerX() + dirX * pushDist,
+      startY,
+      line.centerZ() + dirZ * pushDist
+    };
   }
 
   private void sendPlayerMovementResponse(
@@ -741,7 +804,7 @@ public class ZoneSimulationEngine {
   private void flushDirtyEntitiesAsync() {
     List<CharacterStateSnapshot> dirtySnapshots = new ArrayList<>();
     for (ZoneEntityState state : entities.values()) {
-      if (state.isNpc()) {
+      if (state.isNpc() || pendingTransfers.containsKey(state.getCharacterId())) {
         continue;
       }
       if (state.isDirty()) {
@@ -760,14 +823,20 @@ public class ZoneSimulationEngine {
   }
 
   public void removeEntityBySession(long sessionId) {
+    removeEntityBySession(sessionId, false);
+  }
+
+  public void removeEntityBySession(long sessionId, boolean zoneTransfer) {
     commandQueue.offer(() -> {
       Long characterId = sessionToCharacter.remove(sessionId);
       if (characterId != null) {
         deferredMovements.remove(characterId);
+        pendingTransfers.remove(characterId);
+        zonelineCooldownUntilMs.remove(characterId);
         ZoneEntityState state = entities.remove(characterId);
         spatialGrid.removeEntity(characterId);
 
-        if (state != null && state.isDirty() && !state.isNpc()) {
+        if (!zoneTransfer && state != null && state.isDirty() && !state.isNpc()) {
           CharacterStateSnapshot snapshot = new CharacterStateSnapshot(
             state.getCharacterId(),
             state.getZoneId(),
@@ -787,43 +856,36 @@ public class ZoneSimulationEngine {
     }
     List<ZoneInteraction> interactions = ZoneInteractionParser.parseInteractions(zoneBytes);
     int idx = 1;
+    int sourceZoneId = properties.getZoneId();
     for (ZoneInteraction zi : interactions) {
-      if (zi.isZoneLine()) {
-        Integer resolvedTarget = zi.getTargetZoneId();
-        int targetZoneId = (resolvedTarget != null) ? resolvedTarget : parseTargetZoneId(zi.getDestId(), properties.getZoneId());
-        float halfX = Math.max(0.5f, Math.abs(zi.getSize().x()) / 2.0f);
-        float halfY = Math.max(1.0f, Math.abs(zi.getSize().y()) / 2.0f);
-        float halfZ = Math.max(0.5f, Math.abs(zi.getSize().z()) / 2.0f);
-        float yaw = (float) Math.toDegrees(zi.getOrientation().y());
-
-        cachedZoneLines.add(new ZoneLineRecord(
-          idx++,
-          properties.getZoneId(),
-          targetZoneId,
-          zi.getSourceId() + "->" + zi.getDestId(),
-          "NORMAL",
-          zi.getPosition().x(), zi.getPosition().y(), zi.getPosition().z(),
-          halfX, halfY, halfZ,
-          yaw,
-          0f, 0f, 0f, 0f, 0f,
-          0f, 0f, 0f,
-          1000,
-          0.5f
-        ));
+      if (!zi.isZoneLine() || zi.isMogHouse()) {
+        continue;
       }
-    }
-    log.info("[ZONE-ENGINE] Harvested {} authentic DAT zonelines for Zone #{}", cachedZoneLines.size(), properties.getZoneId());
-  }
+      Integer resolvedTarget = zi.getTargetZoneId();
+      if (resolvedTarget == null || resolvedTarget <= 0 || resolvedTarget == sourceZoneId) {
+        continue;
+      }
+      float halfX = Math.max(0.5f, Math.abs(zi.getSize().x()) / 2.0f);
+      float halfY = Math.max(1.0f, Math.abs(zi.getSize().y()) / 2.0f);
+      float halfZ = Math.max(0.5f, Math.abs(zi.getSize().z()) / 2.0f);
+      float yaw = (float) -Math.toDegrees(zi.getOrientation().y());
 
-  private int parseTargetZoneId(String destId, int fallback) {
-    if (destId == null) return fallback;
-    String digits = destId.replaceAll("\\D+", "");
-    if (!digits.isEmpty()) {
-      try {
-        return Integer.parseInt(digits);
-      } catch (NumberFormatException ignored) {}
+      cachedZoneLines.add(new ZoneLineRecord(
+        idx++,
+        sourceZoneId,
+        resolvedTarget,
+        zi.getSourceId() + "->" + zi.getDestId(),
+        "DISCRETE",
+        zi.getPosition().x(), zi.getPosition().y(), zi.getPosition().z(),
+        halfX, halfY, halfZ,
+        yaw,
+        0f, 0f, 0f, 0f, 0f,
+        0f, 0f, 0f,
+        1000,
+        0.5f
+      ));
     }
-    return fallback;
+    log.info("[ZONE-ENGINE] Harvested {} authentic DAT zonelines for Zone #{}", cachedZoneLines.size(), sourceZoneId);
   }
 
   @PreDestroy
@@ -842,7 +904,7 @@ public class ZoneSimulationEngine {
       }
     }
     List<CharacterStateSnapshot> remaining = entities.values().stream()
-      .filter(s -> !s.isNpc())
+      .filter(s -> !s.isNpc() && !pendingTransfers.containsKey(s.getCharacterId()))
       .map(s -> new CharacterStateSnapshot(s.getCharacterId(), s.getZoneId(), s.getX(), s.getY(), s.getZ(), s.getYaw(), s.getPitch()))
       .toList();
     if (!remaining.isEmpty()) {
@@ -853,6 +915,8 @@ public class ZoneSimulationEngine {
     movementQueue.clear();
     movementQueueSize.set(0);
     pendingLoads.clear();
+    pendingTransfers.clear();
+    zonelineCooldownUntilMs.clear();
     deferredMovements.clear();
     readyDeferredMovements.clear();
     sessionToCharacter.clear();

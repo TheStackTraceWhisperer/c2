@@ -1,9 +1,9 @@
 package com.example.lobby;
 
 public enum NationStartingLocation {
-  SANDORIA((short) 0, 230,  66.0f, -1.0f,  -40.0f, 180.0f, 0.0f), // Southern San d'Oria
-  BASTOK(  (short) 1, 234, 110.0f,  0.0f,  -60.0f,  90.0f, 0.0f), // Bastok Mines
-  WINDURST((short) 2, 238, -60.0f, -5.0f,  -20.0f,   0.0f, 0.0f); // Windurst Waters
+  SANDORIA((short) 0, 230,  70.0f,  2.0f,    -42.0f, 180.0f, 0.0f), // Southern San d'Oria (grounded plaza)
+  BASTOK(  (short) 1, 234, 110.0f,  0.9944f, -60.0f,  90.0f, 0.0f), // Bastok Mines (grounded floor)
+  WINDURST((short) 2, 238, -60.0f,  2.5f,    -20.0f,   0.0f, 0.0f); // Windurst Waters (grounded floor)
 
   public final short nationId;
   public final int zoneId;

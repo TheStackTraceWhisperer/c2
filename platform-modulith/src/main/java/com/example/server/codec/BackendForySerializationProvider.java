@@ -6,6 +6,9 @@ import com.example.server.protocol.SetSessionAuthStateControlMessage;
 import com.example.server.protocol.SetSessionCharacterControlMessage;
 import com.example.server.protocol.SetSessionWorldControlMessage;
 import com.example.server.protocol.SetSessionZoneControlMessage;
+import com.example.server.protocol.ZoneTransferAbortedControlMessage;
+import com.example.server.protocol.ZoneTransferFailedControlMessage;
+import com.example.server.protocol.ZoneTransferRequestControlMessage;
 import org.apache.fory.ThreadSafeFory;
 
 import java.util.Map;
@@ -18,6 +21,9 @@ public final class BackendForySerializationProvider {
     2, SetSessionCharacterControlMessage.class,
     3, SetSessionWorldControlMessage.class,
     4, SetSessionZoneControlMessage.class,
+    5, ZoneTransferRequestControlMessage.class,
+    6, ZoneTransferAbortedControlMessage.class,
+    7, ZoneTransferFailedControlMessage.class,
     // Backend-only events (50 - 99 range)
     99, SessionDisconnectedEvent.class
   ));

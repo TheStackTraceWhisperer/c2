@@ -6,6 +6,7 @@ import com.example.client.desktop.concurrent.TaskSchedulerService;
 import com.example.client.desktop.engine.services.state.ApplicationStateService;
 import com.example.client.state.ClientConnectionState;
 import com.example.client.state.ClientState;
+import com.example.common.dto.GatewayErrorResponse;
 import com.example.common.dto.PongMessage;
 import com.example.common.handler.PacketHandler;
 import com.example.common.protocol.MessageType;
@@ -13,7 +14,14 @@ import com.example.common.protocol.PacketMessage;
 import com.example.lobby.dto.CharacterSummary;
 import com.example.login.dto.LoginResponse;
 import com.example.login.dto.ReconnectResponse;
+import com.example.world.dto.WorldWarpRequest;
+import com.example.world.dto.ZoneTransferNotification;
+import com.example.world.dto.ZoneTransferRejectedNotification;
+import com.example.zone.dto.ActorAppearance;
+import com.example.zone.dto.EntitySpawnRecord;
 import com.example.zone.dto.PlayerMovementRequest;
+import com.example.zone.dto.PlayerMovementResponse;
+import com.example.zone.dto.ZoneStateDeltaMessage;
 import io.netty.util.concurrent.DefaultPromise;
 import io.netty.util.concurrent.GlobalEventExecutor;
 import org.awaitility.Awaitility;
@@ -229,5 +237,113 @@ class DesktopNetworkAdapterTest {
         assertEquals(101L, clientState.getSelectedCharacterId());
         assertEquals("Character deletion is not yet supported by server", clientState.getLastErrorMessage());
         verify(quicClient, never()).send(any());
+    }
+
+    @Test
+    @DisplayName("ZoneTransferNotification defers ClientState mutation until commitZoneTransfer and drops stale old-zone packets during transition")
+    void testDeferredZoneTransferAndStalePacketDropGuard() {
+        clientState.setCurrentZoneId(230);
+        clientState.setConnectionState(ClientConnectionState.IN_ZONE);
+        clientState.updatePosition(10.0f, -2.0f, 20.0f, 90.0f, 0.0f, 5L);
+        clientState.addOrUpdateRemoteEntity(new EntitySpawnRecord(
+                2001L, "OldZoneNpc", (short) 99, (short) 0, 1,
+                12f, -2f, 22f, 0f, 0f, 0f, 0f, 0f, ActorAppearance.NONE
+        ));
+
+        ZoneTransferNotification transfer = new ZoneTransferNotification(
+                231, "10.0.0.231", 9231, 0.13f, 0.0f, -28.64f, 1.8f, 0.0f, 1000
+        );
+        adapter.onPacketReceived(transfer);
+        taskScheduler.processForegroundTasks();
+
+        // Must NOT mutate ClientState or clear remote entities before black-screen swap callback!
+        assertTrue(adapter.isTransitionInProgress());
+        assertEquals(231, adapter.getExpectedZoneId());
+        assertEquals(230, clientState.getCurrentZoneId());
+        assertEquals(10.0f, clientState.getX(), 1e-4f);
+        assertTrue(clientState.getRemoteEntities().containsKey(2001L));
+        verify(stateService, times(1)).handlePacket(transfer);
+
+        // Stale old-zone movement & AoI delta arriving mid-fade MUST be dropped
+        PlayerMovementResponse staleMove = new PlayerMovementResponse(
+                1001L, 11f, -2f, 20f, 0f, 0f, 0f, 0f, 0f, 0, 99L, 50L, false
+        );
+        ZoneStateDeltaMessage staleDelta = new ZoneStateDeltaMessage(
+                100L,
+                List.of(new EntitySpawnRecord(
+                        2002L, "StaleOldNpc", (short) 99, (short) 0, 1,
+                        15f, -2f, 25f, 0f, 0f, 0f, 0f, 0f, ActorAppearance.NONE
+                )),
+                List.of(),
+                List.of()
+        );
+        adapter.onPacketReceived(staleMove);
+        adapter.onPacketReceived(staleDelta);
+        taskScheduler.processForegroundTasks();
+
+        assertEquals(5L, clientState.getLastServerTick(), "Stale movement tick must be ignored during transition");
+        assertFalse(clientState.getRemoteEntities().containsKey(2002L), "Stale AoI delta must be ignored during transition");
+        verify(stateService, never()).handlePacket(staleMove);
+        verify(stateService, never()).handlePacket(staleDelta);
+
+        // Black-screen swap commits transfer and lifts stale-packet guard
+        adapter.commitZoneTransfer(transfer);
+        assertFalse(adapter.isTransitionInProgress());
+        assertEquals(231, clientState.getCurrentZoneId());
+        assertEquals(0.13f, clientState.getX(), 1e-4f);
+        assertEquals(0.0f, clientState.getY(), 1e-4f);
+        assertEquals(-28.64f, clientState.getZ(), 1e-4f);
+        assertEquals(1.8f, clientState.getYaw(), 1e-4f);
+        assertTrue(clientState.getRemoteEntities().isEmpty());
+
+        // New-zone packets are now accepted normally
+        PlayerMovementResponse newZoneMove = new PlayerMovementResponse(
+                1001L, 0.13f, 0.0f, -28.64f, 0f, 0f, 0f, 1.8f, 0f, 0, 1L, 1L, false
+        );
+        adapter.onPacketReceived(newZoneMove);
+        taskScheduler.processForegroundTasks();
+        assertEquals(1L, clientState.getLastServerTick());
+        verify(stateService, times(1)).handlePacket(newZoneMove);
+    }
+
+    @Test
+    @DisplayName("sendWorldWarpRequest sends WorldWarpRequest and ZoneTransferRejectedNotification triggers alert without disconnecting")
+    void testWorldWarpRequestAndTransferRejectedAlert() {
+        when(quicClient.isConnected()).thenReturn(true);
+        clientState.setCurrentZoneId(230);
+        clientState.setConnectionState(ClientConnectionState.IN_ZONE);
+
+        List<String> alerts = new ArrayList<>();
+        List<Boolean> alertErrors = new ArrayList<>();
+        adapter.setAlertListener((msg, isError) -> {
+            alerts.add(msg);
+            alertErrors.add(isError);
+        });
+
+        adapter.sendWorldWarpRequest(232);
+        Awaitility.await().atMost(Duration.ofSeconds(2))
+                .untilAsserted(() -> verify(quicClient).send(eq(new WorldWarpRequest(232))));
+
+        ZoneTransferRejectedNotification rejected = new ZoneTransferRejectedNotification(
+                232, ZoneTransferRejectedNotification.ZONE_UNAVAILABLE, "Zone #232 is currently unavailable"
+        );
+        adapter.onPacketReceived(rejected);
+        taskScheduler.processForegroundTasks();
+
+        assertEquals(ClientConnectionState.IN_ZONE, clientState.getConnectionState());
+        assertEquals(230, clientState.getCurrentZoneId());
+        assertEquals("Zone #232 is currently unavailable", clientState.getLastErrorMessage());
+        assertEquals(List.of("Zone #232 is currently unavailable"), alerts);
+        assertEquals(List.of(true), alertErrors);
+
+        // Non-fatal GatewayErrorResponse.ERROR_SERVICE_UNAVAILABLE also fires alert without disconnecting
+        adapter.onPacketReceived(new GatewayErrorResponse(
+                GatewayErrorResponse.ERROR_SERVICE_UNAVAILABLE, (short) 4, (short) 400, "Zone pod restarting"
+        ));
+        taskScheduler.processForegroundTasks();
+
+        assertEquals(ClientConnectionState.IN_ZONE, clientState.getConnectionState());
+        assertEquals(2, alerts.size());
+        assertEquals("Zone pod restarting", alerts.get(1));
     }
 }

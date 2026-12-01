@@ -8,6 +8,8 @@ import com.example.server.concurrent.VirtualThreadTaskDispatcher;
 import com.example.server.entity.AccountRecord;
 import com.example.server.entity.CharacterRecord;
 import com.example.server.entity.NpcRecord;
+import com.example.server.entity.ZoneLineRecord;
+import com.example.server.protocol.ZoneTransferRequestControlMessage;
 import com.example.server.repository.CharacterJdbcRepository;
 import com.example.server.repository.CharacterRepository;
 import com.example.server.repository.NpcJdbcRepository;
@@ -870,6 +872,227 @@ class ZoneSimulationEngineIT {
       assertThat(collectUpdatesFor(observer, 17719328L)).isEmpty();
     } finally {
       patrolEngine.stop();
+    }
+  }
+
+  @Test
+  @DisplayName("Zone-line OBB entry emits ZoneTransferRequestControlMessage without clobbering DB, abort pushes player back with cooldown, and zoneTransfer disconnect skips stale DB flush")
+  void testZoneLineTransferRequestAbortCooldownAndTransferDisconnectNoFlush() {
+    // Load authentic V6 S. San d'Oria (230) -> N. San d'Oria (231) gate
+    ZoneLineRecord gate = zoneLineRepo.findBySourceZoneId(230).stream()
+      .filter(l -> l.targetZoneId() == 231)
+      .findFirst()
+      .orElseThrow();
+
+    ZoneServerProperties z230Props = new ZoneServerProperties();
+    z230Props.setHost("127.0.0.1");
+    z230Props.setPort(9230);
+    z230Props.setZoneId(230);
+    z230Props.setCollisionEnabled(false);
+    z230Props.setNpcPatrolsEnabled(false);
+
+    // Spawn player just outside the OBB (in front of the gate along -Z)
+    float outsideX = gate.centerX();
+    float outsideY = gate.centerY();
+    float outsideZ = gate.centerZ() - gate.extentZ() - 1.0f;
+    CharacterRecord traveler = seedCharacter(defaultAccount.id(), 1, "ZoneTraveler", 230, outsideX, outsideY, outsideZ);
+
+    ZoneSimulationEngine z230Engine = createEngine(
+      z230Props, new SpatialGrid(), charRepo, new ZoneCollisionService(z230Props), new NpcPatrolSimulation()
+    );
+    try (var harness = TestEmbeddedChannelUtil.createHarness()) {
+      z230Engine.start();
+      // Wait for initial async character load via IDLE movement outside the OBB
+      z230Engine.enqueueMovement(harness.ctx(), 960L, traveler.characterId(),
+        new PlayerMovementRequest(outsideX, outsideY, outsideZ, 0f, 0f, 0f, 0f, 0f, MovementFlags.IDLE, 1L));
+      await().atMost(3, TimeUnit.SECONDS).untilAsserted(() -> {
+        harness.drain();
+        assertThat(collectMovementResponses(harness)).isNotEmpty();
+      });
+      harness.outbound().clear();
+
+      // 1. Walk into the zone-line OBB -> emits ZoneTransferRequestControlMessage without mutating Postgres zone_id
+      z230Engine.enqueueMovement(harness.ctx(), 960L, traveler.characterId(),
+        new PlayerMovementRequest(gate.centerX(), gate.centerY(), gate.centerZ(), 0f, 0f, 0f, 0f, 0f, MovementFlags.FORWARD, 2L));
+      await().atMost(3, TimeUnit.SECONDS).untilAsserted(() -> {
+        harness.drain();
+        assertThat(harness.outbound()).anySatisfy(p -> assertThat(p).isInstanceOf(ZoneTransferRequestControlMessage.class));
+      });
+      ZoneTransferRequestControlMessage req = harness.outbound().stream()
+        .filter(ZoneTransferRequestControlMessage.class::isInstance)
+        .map(ZoneTransferRequestControlMessage.class::cast)
+        .findFirst()
+        .orElseThrow();
+      assertThat(req.sourceZoneId()).isEqualTo(230);
+      assertThat(req.targetZoneId()).isEqualTo(231);
+      assertThat(req.destX()).isCloseTo(gate.destX(), within(0.01f));
+      assertThat(req.destZ()).isCloseTo(gate.destZ(), within(0.01f));
+      assertThat(charRepo.findById(traveler.characterId()).orElseThrow().zoneId()).isEqualTo(230);
+
+      // 2. Abort transfer -> pushes player safely outside OBB, sends reconciled PlayerMovementResponse, and sets cooldown
+      harness.outbound().clear();
+      z230Engine.abortZoneTransfer(960L, traveler.characterId(), 231, "Target zone unavailable");
+      await().atMost(3, TimeUnit.SECONDS).untilAsserted(() -> {
+        harness.drain();
+        assertThat(collectMovementResponses(harness)).anySatisfy(r -> {
+          assertThat(r.reconciled()).isTrue();
+          assertThat(r.z()).isCloseTo(outsideZ, within(0.05f));
+        });
+      });
+
+      // 3. Walking back into the OBB within 2s cooldown must NOT re-emit ZoneTransferRequestControlMessage
+      harness.outbound().clear();
+      z230Engine.enqueueMovement(harness.ctx(), 960L, traveler.characterId(),
+        new PlayerMovementRequest(gate.centerX(), gate.centerY(), gate.centerZ(), 0f, 0f, 0f, 0f, 0f, MovementFlags.FORWARD, 3L));
+      await().atMost(2, TimeUnit.SECONDS).untilAsserted(() -> {
+        harness.drain();
+        assertThat(collectMovementResponses(harness)).anySatisfy(r -> assertThat(r.clientTick()).isEqualTo(3L));
+      });
+      assertThat(harness.outbound().stream().filter(ZoneTransferRequestControlMessage.class::isInstance)).isEmpty();
+
+      // 4. Simulate World updating DB to Zone 231, then Old Zone receiving zoneTransfer=true disconnect:
+      // Old Zone MUST NOT clobber Postgres back to Zone 230!
+      charRepo.updatePosition(traveler.characterId(), 231, gate.destX(), gate.destY(), gate.destZ(), gate.destYaw(), 0f);
+      z230Engine.removeEntityBySession(960L, true);
+      // Wait for at least one tick to drain commandQueue cleanly
+      await().atMost(2, TimeUnit.SECONDS).untilAsserted(() -> {
+        CharacterRecord persisted = charRepo.findById(traveler.characterId()).orElseThrow();
+        assertThat(persisted.zoneId()).isEqualTo(231);
+        assertThat(persisted.posZ()).isCloseTo(gate.destZ(), within(0.01f));
+      });
+    } finally {
+      z230Engine.stop();
+    }
+    // Even after engine.stop(), Postgres must still reflect Zone 231 (not overwritten by Zone 230)
+    assertThat(charRepo.findById(traveler.characterId()).orElseThrow().zoneId()).isEqualTo(231);
+  }
+
+  @Test
+  @DisplayName("Physics integration: high spawns ground onto collision floor via findGroundedFloorY and 40m free-falls never rubberband")
+  void testHighSpawnGroundingAndNonRubberbandedLargeDrop() {
+    ZoneServerProperties colProps = new ZoneServerProperties();
+    colProps.setHost("127.0.0.1");
+    colProps.setPort(9000);
+    colProps.setZoneId(TEST_ZONE_ID);
+    colProps.setCollisionEnabled(true);
+
+    // Flat lower floor at y = +10.0f across [-45, 45], plus a high ledge at y = -30.0f for x <= 0
+    var up = new com.example.asset.geometry.Vector3f(0f, -1f, 0f);
+    var flags0 = new com.example.asset.geometry.TriFlags(0);
+    List<com.example.asset.geometry.CollisionTriangle> ledgeTris = List.of(
+      new com.example.asset.geometry.CollisionTriangle(
+        new com.example.asset.geometry.Vector3f(-45f, 10f, -45f),
+        new com.example.asset.geometry.Vector3f(45f, 10f, -45f),
+        new com.example.asset.geometry.Vector3f(45f, 10f, 45f),
+        up, flags0, com.example.asset.geometry.TerrainType.STONE
+      ),
+      new com.example.asset.geometry.CollisionTriangle(
+        new com.example.asset.geometry.Vector3f(-45f, 10f, -45f),
+        new com.example.asset.geometry.Vector3f(45f, 10f, 45f),
+        new com.example.asset.geometry.Vector3f(-45f, 10f, 45f),
+        up, flags0, com.example.asset.geometry.TerrainType.STONE
+      ),
+      new com.example.asset.geometry.CollisionTriangle(
+        new com.example.asset.geometry.Vector3f(-45f, -30f, -45f),
+        new com.example.asset.geometry.Vector3f(0f, -30f, -45f),
+        new com.example.asset.geometry.Vector3f(0f, -30f, 45f),
+        up, flags0, com.example.asset.geometry.TerrainType.STONE
+      ),
+      new com.example.asset.geometry.CollisionTriangle(
+        new com.example.asset.geometry.Vector3f(-45f, -30f, -45f),
+        new com.example.asset.geometry.Vector3f(0f, -30f, 45f),
+        new com.example.asset.geometry.Vector3f(-45f, -30f, 45f),
+        up, flags0, com.example.asset.geometry.TerrainType.STONE
+      )
+    );
+    var bbox = new com.example.asset.geometry.BoundingBox(
+      new com.example.asset.geometry.Vector3f(-45f, -30f, -45f),
+      new com.example.asset.geometry.Vector3f(45f, 10f, 45f)
+    );
+    var mesh = new com.example.asset.collision.CollisionMesh(1, ledgeTris, bbox);
+    var idMat = new com.example.asset.geometry.Matrix4f();
+    var obj = new com.example.asset.collision.CollisionObject(
+      1, mesh, new com.example.asset.collision.CollisionTransform(1, idMat, idMat, 0, 0, null, 0, "")
+    );
+    var ledgeFloor = new com.example.asset.collision.CollisionMap(
+      1, 1, 100, 100, 1, 1,
+      new com.example.asset.collision.CollisionObjectGroup[][]{{ new com.example.asset.collision.CollisionObjectGroup(1, List.of(obj)) }}
+    );
+    ZoneCollisionService colSvc = new ZoneCollisionService(
+      colProps,
+      zoneId -> zoneId == TEST_ZONE_ID ? Optional.of(ledgeFloor) : Optional.empty()
+    );
+    colSvc.init();
+
+    // 1. High-spawn grounding: character persisted 20m above the lower floor (x=10, y=-10) settles onto y=+10.0 on registration
+    CharacterRecord highSpawner = seedCharacter(defaultAccount.id(), 1, "HighSpawner", TEST_ZONE_ID, 10.0f, -10.0f, 0.0f);
+    // 2. Large drop runner: starts grounded on the -30.0f ledge at x=-1.0, walks off to x=+2.0 and falls 40m to y=+10.0f
+    CharacterRecord cliffDiver = seedCharacter(defaultAccount.id(), 1, "CliffDiver", TEST_ZONE_ID, -1.0f, -30.0f, 0.0f);
+
+    ZoneSimulationEngine physicsEngine = createEngine(
+      colProps, new SpatialGrid(), charRepo, colSvc, new NpcPatrolSimulation()
+    );
+    try (var spawnHarness = TestEmbeddedChannelUtil.createHarness();
+         var dropHarness = TestEmbeddedChannelUtil.createHarness()) {
+
+      // Verify high spawn grounds onto +10.0f floor immediately upon first movement registration
+      physicsEngine.enqueueMovement(spawnHarness.ctx(), 970L, highSpawner.characterId(),
+        new PlayerMovementRequest(10.0f, 10.0f, 0.0f, 0f, 0f, 0f, 0f, 0f, MovementFlags.IDLE, 1L));
+      await().atMost(2, TimeUnit.SECONDS).untilAsserted(() -> {
+        physicsEngine.tick();
+        List<PlayerMovementResponse> resps = collectMovementResponses(spawnHarness);
+        assertThat(resps).isNotEmpty();
+        assertThat(resps.get(0).y()).isCloseTo(10.0f, within(0.01f));
+        assertThat(resps.get(0).reconciled()).isFalse();
+      });
+
+      // Register CliffDiver on the -30.0f ledge
+      registerPlayerViaMovement(physicsEngine, dropHarness, 971L, cliffDiver);
+      dropHarness.outbound().clear();
+
+      // Walk off the ledge (x = +1.0) and fall 40m (+Y = Down) across 20Hz ticks at realistic gravity acceleration
+      float curX = 1.0f;
+      float curY = -30.0f;
+      float vy = 0.0f;
+      long clientTick = 2L;
+      while (curY < 10.0f) {
+        vy = Math.min(50.0f, vy + 20.0f * 0.05f);
+        float nextY = Math.min(10.0f, curY + vy * 0.05f);
+        boolean landed = nextY >= 10.0f;
+        float sendVy = landed ? 0.0f : vy;
+        int flags = landed ? MovementFlags.IDLE : MovementFlags.FALLING;
+        // Compensate for server's 50ms delay-lead prediction when mid-air so predY stays above floor
+        float sendY = landed ? 10.0f : Math.min(9.9f, nextY);
+        physicsEngine.enqueueMovement(dropHarness.ctx(), 971L, cliffDiver.characterId(),
+          new PlayerMovementRequest(curX, sendY, 0.0f, 0f, sendVy, 0f, 0f, 0f, flags, clientTick++));
+        physicsEngine.tick();
+        curY = nextY;
+      }
+
+      List<PlayerMovementResponse> dropResponses = collectMovementResponses(dropHarness);
+      assertThat(dropResponses.size()).isGreaterThan(30);
+      // Every mid-air tick must descend monotonically without upward rubberbanding;
+      // only the ground-contact clamp at y=+10.0f may reconcile
+      float prevY = -30.0f;
+      int midAirAcceptedTicks = 0;
+      for (int i = 0; i < dropResponses.size(); i++) {
+        PlayerMovementResponse r = dropResponses.get(i);
+        assertThat(r.y())
+          .as("Drop tick %d must descend monotonically without rubberbanding upward", i)
+          .isGreaterThanOrEqualTo(prevY - 1e-4f);
+        if (r.y() < 9.95f) {
+          assertThat(r.reconciled())
+            .as("Mid-air drop tick %d at y=%.2f must not rubberband", i, r.y())
+            .isFalse();
+          midAirAcceptedTicks++;
+        }
+        prevY = r.y();
+      }
+      assertThat(midAirAcceptedTicks).isGreaterThan(30);
+      PlayerMovementResponse landing = dropResponses.get(dropResponses.size() - 1);
+      assertThat(landing.y()).isCloseTo(10.0f, within(0.01f));
+    } finally {
+      physicsEngine.stop();
     }
   }
 

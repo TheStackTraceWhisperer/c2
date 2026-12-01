@@ -51,4 +51,39 @@ class ZoneRegistryIT {
     // World 2 entry remains untouched
     assertThat(registry.getZoneEndpoint(2, 230)).isEqualTo(new EndpointTarget("10.2.0.230", 9230));
   }
+
+  @Test
+  @DisplayName("Strict ONLINE check: ignores PENDING, OFFLINE, and blank-host zone instances")
+  void testStrictOnlineStatusEnforcement() {
+    ZoneInstanceJdbcRepository repo = PostgresTestSupport.bean(ZoneInstanceJdbcRepository.class);
+    ZoneInstanceRecord z230 = repo.findByWorldIdAndZoneIdAndIsStaticTrue(1, 230).orElseThrow();
+    ZoneInstanceRecord z231 = repo.findByWorldIdAndZoneIdAndIsStaticTrue(1, 231).orElseThrow();
+    ZoneInstanceRecord z234 = repo.findByWorldIdAndZoneIdAndIsStaticTrue(1, 234).orElseThrow();
+
+    repo.updateEndpoint(z230.id(), "10.1.0.230", 9230, "ONLINE");
+    repo.updateEndpoint(z231.id(), "10.1.0.231", 9231, "OFFLINE");
+    repo.updateEndpoint(z234.id(), "10.1.0.234", 9234, "PENDING");
+
+    ZoneRegistry registry = new ZoneRegistry(repo);
+    registry.refreshFromDatabase(1);
+
+    assertThat(registry.getZoneEndpoint(1, 230)).isEqualTo(new EndpointTarget("10.1.0.230", 9230));
+    assertThat(registry.getZoneEndpoint(1, 231)).isNull();
+    assertThat(registry.getZoneEndpoint(1, 234)).isNull();
+    assertThat(registry.getZoneEndpoint(1, 232)).isNull(); // unprovisioned zone
+
+    // Transition 230 -> OFFLINE and verify refreshZoneEndpoint immediately stops routing to it
+    repo.updateEndpoint(z230.id(), "10.1.0.230", 9230, "OFFLINE");
+    assertThat(registry.refreshZoneEndpoint(1, 230)).isNull();
+
+    // Transition 231 -> ONLINE with blank or wildcard 0.0.0.0 host -> still rejected
+    repo.updateEndpoint(z231.id(), "   ", 9231, "ONLINE");
+    assertThat(registry.refreshZoneEndpoint(1, 231)).isNull();
+    repo.updateEndpoint(z231.id(), "0.0.0.0", 9231, "ONLINE");
+    assertThat(registry.refreshZoneEndpoint(1, 231)).isNull();
+
+    // Transition 231 -> ONLINE with valid host -> accepted
+    repo.updateEndpoint(z231.id(), "10.1.0.231", 9231, "ONLINE");
+    assertThat(registry.refreshZoneEndpoint(1, 231)).isEqualTo(new EndpointTarget("10.1.0.231", 9231));
+  }
 }

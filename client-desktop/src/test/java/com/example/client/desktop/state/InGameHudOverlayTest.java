@@ -1,6 +1,8 @@
 package com.example.client.desktop.state;
 
+import com.example.asset.interaction.ZoneInteraction;
 import com.example.client.desktop.scene.SceneActor;
+import com.example.client.desktop.util.ZoneNameRegistry;
 import com.ffxi.model.Quat4f;
 import com.ffxi.model.SkeletonBoundingBox;
 import com.ffxi.model.SkeletonJoint;
@@ -17,6 +19,9 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class InGameHudOverlayTest {
 
@@ -88,5 +93,48 @@ class InGameHudOverlayTest {
             float expected = (0.8f - (-1.2f)) * 1.0f;
             assertEquals(expected, InGameHudOverlay.resolveActorNameplateOffsetY(jointRefActor, 1.9f), 1e-4f);
         }
+    }
+
+    @Test
+    @DisplayName("formatZonelineDestination resolves human-readable zone names via ZoneNameRegistry and handles Mog House")
+    void testFormatZonelineDestination() {
+        var pos = new com.example.asset.geometry.Vector3f(0f, 0f, 0f);
+        var ori = new com.example.asset.geometry.Vector3f(0f, 0f, 0f);
+        var size = new com.example.asset.geometry.Vector3f(10f, 10f, 2f);
+
+        ZoneInteraction toNorthSandoria = new ZoneInteraction(pos, ori, size, "z6e4", "z6f1", 0, 0);
+        assertEquals(ZoneNameRegistry.getZoneName(231), InGameHudOverlay.formatZonelineDestination(toNorthSandoria));
+
+        ZoneInteraction mogHouse = new ZoneInteraction(pos, ori, size, "zmr0", "zmr1", 0, 0);
+        assertEquals("Mog House", InGameHudOverlay.formatZonelineDestination(mogHouse));
+
+        assertEquals("", InGameHudOverlay.formatZonelineDestination(null));
+    }
+
+    @Test
+    @DisplayName("Timed HUD alert banner fades out smoothly during final second and expires cleanly")
+    void testTimedAlertBannerLifecycle() {
+        InGameHudOverlay overlay = new InGameHudOverlay();
+        assertFalse(overlay.hasActiveAlert());
+        assertEquals(0.0f, overlay.getActiveAlertAlpha(), 1e-4f);
+
+        overlay.showAlert("Zone #232 is currently unavailable", true, 3.0f);
+        assertTrue(overlay.hasActiveAlert());
+        assertTrue(overlay.isActiveAlertError());
+        assertEquals("Zone #232 is currently unavailable", overlay.getActiveAlertMessage());
+        assertEquals(1.0f, overlay.getActiveAlertAlpha(), 1e-4f);
+
+        overlay.updateAlerts(2.0f); // 1.0s remaining -> full alpha right at fade start
+        assertTrue(overlay.hasActiveAlert());
+        assertEquals(1.0f, overlay.getActiveAlertAlpha(), 1e-4f);
+
+        overlay.updateAlerts(0.5f); // 0.5s remaining -> half alpha
+        assertTrue(overlay.hasActiveAlert());
+        assertEquals(0.5f, overlay.getActiveAlertAlpha(), 1e-4f);
+
+        overlay.updateAlerts(0.6f); // expired
+        assertFalse(overlay.hasActiveAlert());
+        assertNull(overlay.getActiveAlertMessage());
+        assertEquals(0.0f, overlay.getActiveAlertAlpha(), 1e-4f);
     }
 }

@@ -18,13 +18,16 @@ public class ZoneTransferNotificationHandler implements PacketHandler<ZoneTransf
 
   @Override
   public void handle(ChannelHandlerContext ctx, ZoneTransferNotification packet) {
-    log.info("[CLIENT-HANDLER] ZoneTransferNotification received: targetZoneId={}, spawn=({}, {}, {})",
-      packet.targetZoneId(), packet.spawnX(), packet.spawnY(), packet.spawnZ());
+    log.info("[CLIENT-HANDLER] ZoneTransferNotification received: targetZoneId={}, spawn=({}, {}, {}), yaw={}, pitch={}, fadeMs={}",
+      packet.targetZoneId(), packet.spawnX(), packet.spawnY(), packet.spawnZ(),
+      packet.spawnYaw(), packet.spawnPitch(), packet.fadeDurationMs());
 
     clientState.setCurrentZoneId(packet.targetZoneId());
     clientState.setX(packet.spawnX());
     clientState.setY(packet.spawnY());
     clientState.setZ(packet.spawnZ());
+    clientState.setYaw(packet.spawnYaw());
+    clientState.setPitch(packet.spawnPitch());
     clientState.setConnectionState(ClientConnectionState.IN_ZONE, false);
     clientState.clearRemoteEntities();
   }

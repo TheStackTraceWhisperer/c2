@@ -47,6 +47,7 @@ public class QuicClient implements AutoCloseable {
   private final ReconnectResponseHandler defaultReconnectHandler;
   private final JoinWorldResponseHandler defaultJoinWorldHandler;
   private final ZoneTransferNotificationHandler defaultZoneTransferHandler;
+  private final ZoneTransferRejectedNotificationHandler defaultZoneTransferRejectedHandler;
   private final PlayerMovementResponseHandler defaultPlayerMovementHandler;
   private final ZoneStateDeltaHandler defaultZoneStateDeltaHandler;
   private final GatewayErrorResponseHandler defaultGatewayErrorHandler;
@@ -67,6 +68,7 @@ public class QuicClient implements AutoCloseable {
     ReconnectResponseHandler reconnectHandler,
     JoinWorldResponseHandler joinWorldHandler,
     ZoneTransferNotificationHandler zoneTransferHandler,
+    ZoneTransferRejectedNotificationHandler zoneTransferRejectedHandler,
     PlayerMovementResponseHandler playerMovementHandler,
     ZoneStateDeltaHandler zoneStateDeltaHandler,
     GatewayErrorResponseHandler gatewayErrorHandler) {
@@ -82,6 +84,7 @@ public class QuicClient implements AutoCloseable {
     this.defaultReconnectHandler = reconnectHandler;
     this.defaultJoinWorldHandler = joinWorldHandler;
     this.defaultZoneTransferHandler = zoneTransferHandler;
+    this.defaultZoneTransferRejectedHandler = zoneTransferRejectedHandler;
     this.defaultPlayerMovementHandler = playerMovementHandler;
     this.defaultZoneStateDeltaHandler = zoneStateDeltaHandler;
     this.defaultGatewayErrorHandler = gatewayErrorHandler;
@@ -99,6 +102,7 @@ public class QuicClient implements AutoCloseable {
     this.router.register(MessageType.RECONNECT_RESPONSE, defaultReconnectHandler);
     this.router.register(MessageType.JOIN_WORLD_RESPONSE, defaultJoinWorldHandler);
     this.router.register(MessageType.ZONE_TRANSFER_NOTIFICATION, defaultZoneTransferHandler);
+    this.router.register(MessageType.ZONE_TRANSFER_REJECTED, defaultZoneTransferRejectedHandler);
     this.router.register(MessageType.PLAYER_MOVEMENT_RESPONSE, defaultPlayerMovementHandler);
     this.router.register(MessageType.ZONE_STATE_DELTA_BROADCAST, defaultZoneStateDeltaHandler);
   }

@@ -115,6 +115,7 @@ public abstract class BaseIntegrationTest implements TestPropertyProvider {
       new ReconnectResponseHandler(state),
       new JoinWorldResponseHandler(state),
       new ZoneTransferNotificationHandler(state),
+      new ZoneTransferRejectedNotificationHandler(state),
       new PlayerMovementResponseHandler(state),
       new ZoneStateDeltaHandler(state),
       new GatewayErrorResponseHandler(state)

@@ -75,6 +75,40 @@ public final class EquipmentModelTable {
     }
 
     /**
+     * Enumerates all non-hole equipment model IDs defined in the lookup table for {@code config} and {@code slot},
+     * in ascending order. Disallowed race/slot combinations return an empty list.
+     */
+    public List<Integer> getPopulatedModelIds(RaceGenderConfig config, ItemModelSlot slot) {
+        if (config == null || slot == null || isDisallowedSlot(config, slot)) {
+            return List.of();
+        }
+        Map<ItemModelSlot, List<TableEntry>> raceTable = tables.get(config);
+        if (raceTable == null) {
+            return List.of();
+        }
+        List<TableEntry> slotEntries = raceTable.get(slot);
+        if (slotEntries == null || slotEntries.isEmpty()) {
+            return List.of();
+        }
+
+        List<Integer> modelIds = new ArrayList<>();
+        int cumulativeCount = 0;
+        for (TableEntry entry : slotEntries) {
+            int count = entry.entryCount();
+            if (count <= 0) {
+                continue;
+            }
+            if (entry.tableOffset() != 0) {
+                for (int i = 0; i < count; i++) {
+                    modelIds.add(cumulativeCount + i);
+                }
+            }
+            cumulativeCount += count;
+        }
+        return List.copyOf(modelIds);
+    }
+
+    /**
      * Resolves the DAT file path for a specific race, equipment slot, and model ID using this parsed table.
      */
     public String getItemModelPath(RaceGenderConfig config, ItemModelSlot slot, int modelId, FileTableManager ftm) {

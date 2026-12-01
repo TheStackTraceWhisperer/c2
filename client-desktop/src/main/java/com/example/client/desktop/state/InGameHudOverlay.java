@@ -4,6 +4,7 @@ import com.example.asset.interaction.ZoneInteraction;
 import com.example.client.desktop.scene.SceneActor;
 import com.example.client.desktop.scene.WorldScene;
 import com.example.client.desktop.util.MatrixMath;
+import com.example.client.desktop.util.ZoneNameRegistry;
 import com.example.client.interp.InterpolatedEntityState;
 import com.example.client.state.ClientState;
 import com.example.common.protocol.JobId;
@@ -11,6 +12,7 @@ import com.example.common.time.VanadielTime;
 import com.example.common.time.WeatherType;
 import com.ffxi.viewer.renderer.FontMojiGlRenderer;
 import imgui.ImGui;
+import imgui.flag.ImGuiCol;
 import imgui.flag.ImGuiCond;
 import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImInt;
@@ -20,19 +22,125 @@ import lombok.Setter;
 import java.util.Arrays;
 
 /**
- * Renders the in-game Vana'diel environment HUD banner (diurnal time, weather override, active zoneline alert)
- * and 3D-projected floating actor nameplates. Extracted from {@link InGameState} to keep state lifecycle orchestration cohesive.
+ * Renders the in-game Vana'diel environment HUD banner (diurnal time, weather override, active zoneline alert),
+ * timed fade-out HUD alert banners, and 3D-projected floating actor nameplates.
+ * Extracted from {@link InGameState} to keep state lifecycle orchestration cohesive.
  */
 @Getter
 @Setter
 public final class InGameHudOverlay {
 
+    private static final float DEFAULT_ALERT_DURATION_SECONDS = 4.0f;
+    private static final float ALERT_FADE_OUT_WINDOW_SECONDS = 1.0f;
+
     private WeatherType currentWeather = WeatherType.CLEAR;
     private boolean manualTimeOverride = false;
     private float manualTimeHour = 12.0f;
 
+    private String activeAlertMessage = null;
+    private boolean activeAlertError = false;
+    private float activeAlertRemainingSeconds = 0.0f;
+
     public VanadielTime resolveCurrentTime() {
         return manualTimeOverride ? VanadielTime.ofHour(manualTimeHour) : VanadielTime.now();
+    }
+
+    public void showAlert(String message, boolean error) {
+        showAlert(message, error, DEFAULT_ALERT_DURATION_SECONDS);
+    }
+
+    public void showAlert(String message, boolean error, float durationSeconds) {
+        if (message == null || message.isBlank()) {
+            clearAlert();
+            return;
+        }
+        this.activeAlertMessage = message;
+        this.activeAlertError = error;
+        this.activeAlertRemainingSeconds = Math.max(0.5f, durationSeconds);
+    }
+
+    public void clearAlert() {
+        this.activeAlertMessage = null;
+        this.activeAlertError = false;
+        this.activeAlertRemainingSeconds = 0.0f;
+    }
+
+    public void updateAlerts(float dt) {
+        if (activeAlertRemainingSeconds <= 0.0f || activeAlertMessage == null) {
+            return;
+        }
+        activeAlertRemainingSeconds -= Math.max(0.0f, dt);
+        if (activeAlertRemainingSeconds <= 0.0f) {
+            clearAlert();
+        }
+    }
+
+    public boolean hasActiveAlert() {
+        return activeAlertMessage != null && activeAlertRemainingSeconds > 0.0f;
+    }
+
+    public float getActiveAlertAlpha() {
+        if (!hasActiveAlert()) {
+            return 0.0f;
+        }
+        if (activeAlertRemainingSeconds >= ALERT_FADE_OUT_WINDOW_SECONDS) {
+            return 1.0f;
+        }
+        return Math.clamp(activeAlertRemainingSeconds / ALERT_FADE_OUT_WINDOW_SECONDS, 0.0f, 1.0f);
+    }
+
+    public void renderAlertBanner(int viewportWidth, int viewportHeight) {
+        if (!hasActiveAlert()) {
+            return;
+        }
+        float alpha = getActiveAlertAlpha();
+        if (alpha <= 0.01f) {
+            return;
+        }
+
+        int flags = ImGuiWindowFlags.NoDecoration
+                | ImGuiWindowFlags.NoInputs
+                | ImGuiWindowFlags.AlwaysAutoResize
+                | ImGuiWindowFlags.NoSavedSettings
+                | ImGuiWindowFlags.NoFocusOnAppearing
+                | ImGuiWindowFlags.NoNav;
+
+        ImGui.setNextWindowPos(viewportWidth * 0.5f, 92.0f, ImGuiCond.Always, 0.5f, 0.0f);
+        ImGui.setNextWindowBgAlpha(0.82f * alpha);
+
+        if (activeAlertError) {
+            ImGui.pushStyleColor(ImGuiCol.WindowBg, 0.30f, 0.06f, 0.06f, 0.85f * alpha);
+            ImGui.pushStyleColor(ImGuiCol.Border, 0.95f, 0.35f, 0.30f, alpha);
+        } else {
+            ImGui.pushStyleColor(ImGuiCol.WindowBg, 0.06f, 0.16f, 0.28f, 0.85f * alpha);
+            ImGui.pushStyleColor(ImGuiCol.Border, 0.35f, 0.82f, 1.00f, alpha);
+        }
+        try {
+            if (ImGui.begin("##hud_alert_banner", flags)) {
+                if (activeAlertError) {
+                    ImGui.textColored(1.0f, 0.55f, 0.50f, alpha, activeAlertMessage);
+                } else {
+                    ImGui.textColored(0.55f, 0.92f, 1.0f, alpha, activeAlertMessage);
+                }
+            }
+            ImGui.end();
+        } finally {
+            ImGui.popStyleColor(2);
+        }
+    }
+
+    public static String formatZonelineDestination(ZoneInteraction activeZoneline) {
+        if (activeZoneline == null) {
+            return "";
+        }
+        if (activeZoneline.isMogHouse()) {
+            return "Mog House";
+        }
+        Integer targetZoneId = activeZoneline.getTargetZoneId();
+        if (targetZoneId != null && targetZoneId > 0) {
+            return ZoneNameRegistry.getZoneName(targetZoneId);
+        }
+        return activeZoneline.getDestId() != null ? activeZoneline.getDestId() : "Unknown Zone";
     }
 
     public void renderClockBanner(VanadielTime vTime, ZoneInteraction activeZoneline) {
@@ -71,7 +179,7 @@ public final class InGameHudOverlay {
         if (activeZoneline != null) {
             ImGui.separator();
             ImGui.textColored(0.2f, 1.0f, 0.4f, 1.0f,
-                    ">>> [ZONELINE] Gate to " + activeZoneline.getDestId() + " (Walk across to change zone) <<<");
+                    ">>> [ZONELINE] Gate to " + formatZonelineDestination(activeZoneline) + " (Walk across to change zone) <<<");
         }
         ImGui.end();
     }
@@ -161,7 +269,7 @@ public final class InGameHudOverlay {
         if (useFontMoji) {
             if (activeZoneline != null) {
                 fontMojiGlRenderer.queueCenteredText(
-                        "[ZONELINE] Gate to Zone #" + activeZoneline.getDestId(),
+                        "[ZONELINE] Gate to " + formatZonelineDestination(activeZoneline),
                         fbWidth * 0.5f,
                         36.0f,
                         1.0f,

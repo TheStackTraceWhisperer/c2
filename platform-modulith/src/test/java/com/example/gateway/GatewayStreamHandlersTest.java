@@ -13,6 +13,8 @@ import com.example.gateway.session.ClientSession;
 import com.example.server.ServerEnvelopePayloadDecoder;
 import com.example.server.codec.BackendForySerializationProvider;
 import com.example.server.protocol.*;
+import com.example.world.dto.ZoneTransferNotification;
+import com.example.world.dto.ZoneTransferRejectedNotification;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.*;
@@ -48,7 +50,7 @@ class GatewayStreamHandlersTest {
       new SetSessionAuthStateHandler(),
       new SetSessionCharacterHandler(),
       new SetSessionWorldHandler(),
-      new SetSessionZoneHandler()
+      new SetSessionZoneHandler(connMgr)
     );
   }
 
@@ -331,7 +333,7 @@ class GatewayStreamHandlersTest {
     ChannelHandlerContext ctx = ctxCh.pipeline().firstContext();
 
     try {
-      SetSessionZoneHandler handler = new SetSessionZoneHandler();
+      SetSessionZoneHandler handler = new SetSessionZoneHandler(createStubConnManager(null, false));
       handler.handle(ctx, new SetSessionZoneControlMessage(231, "127.0.0.1", 9996));
 
       assertThat(session.getCurrentZoneId()).isEqualTo(231);
@@ -353,6 +355,233 @@ class GatewayStreamHandlersTest {
     } finally {
       oldZoneEmbedded.finishAndReleaseAll();
       ctxCh.finishAndReleaseAll();
+    }
+  }
+
+  private static Object decodeClientPacket(EmbeddedChannel clientChannel) {
+    ByteBuf frame = clientChannel.readOutbound();
+    assertThat(frame).isNotNull();
+    EmbeddedChannel decodeCh = new EmbeddedChannel(new ClientEnvelopeCodec());
+    try {
+      assertThat(decodeCh.writeInbound(frame)).isTrue();
+      ClientEnvelope env = decodeCh.readInbound();
+      assertThat(env).isNotNull();
+      byte[] bytes = new byte[env.payload().readableBytes()];
+      env.payload().readBytes(bytes);
+      Object decoded = ForySerializationProvider.get().deserialize(bytes);
+      assertThat(env.release()).isTrue();
+      assertThat(frame.refCnt()).isZero();
+      return decoded;
+    } finally {
+      decodeCh.finishAndReleaseAll();
+    }
+  }
+
+  private static Object decodeBackendPacket(EmbeddedChannel backendChannel) {
+    ByteBuf frame = backendChannel.readOutbound();
+    assertThat(frame).isNotNull();
+    EmbeddedChannel serverDecoder = new EmbeddedChannel(new BackendEnvelopeCodec(), new ServerEnvelopePayloadDecoder());
+    try {
+      assertThat(serverDecoder.writeInbound(frame)).isTrue();
+      Object decoded = serverDecoder.readInbound();
+      assertThat(decoded).isNotNull();
+      assertThat(frame.refCnt()).isZero();
+      return decoded;
+    } finally {
+      serverDecoder.finishAndReleaseAll();
+    }
+  }
+
+  @Test
+  @DisplayName("SetSessionZoneHandler pre-connect failure keeps old zone active and emits Failed(World), Aborted(OldZone), Rejected(Client)")
+  void testSetSessionZoneHandlerPreConnectFailureRollsBackCleanly() {
+    ClientSession session = new ClientSession(401L, null, 100, 100);
+    session.setCharacterId(1001L);
+    session.setCurrentZoneId(230);
+    session.setZoneEndpoint(new EndpointTarget("127.0.0.1", 9995));
+
+    EmbeddedChannel clientChannel = new EmbeddedChannel(new ClientEnvelopeCodec());
+    session.setClientStreamChannel(clientChannel);
+
+    EmbeddedChannel oldZoneChannel = new EmbeddedChannel(new BackendEnvelopeCodec());
+    BackendConnectionManager.EndpointKey oldKey =
+      new BackendConnectionManager.EndpointKey(ServiceType.ZONE, "127.0.0.1", 9995);
+    session.getBackendStreams().put(oldKey, oldZoneChannel);
+
+    EmbeddedChannel worldChannel = new EmbeddedChannel(new BackendEnvelopeCodec(), new ChannelInboundHandlerAdapter());
+    worldChannel.attr(ClientSession.KEY).set(session);
+    ChannelHandlerContext worldCtx = worldChannel.pipeline().lastContext();
+
+    try {
+      SetSessionZoneHandler handler = new SetSessionZoneHandler(createStubConnManager(null, true));
+      handler.handle(worldCtx, new SetSessionZoneControlMessage(
+        230, 232, "10.0.0.232", 9232, 1f, 2f, 3f, 90f, 0f, 1000, true
+      ));
+      worldChannel.runPendingTasks();
+
+      // Old zone stream & session routing MUST remain untouched!
+      assertThat(session.getCurrentZoneId()).isEqualTo(230);
+      assertThat(session.getZoneEndpoint()).isEqualTo(new EndpointTarget("127.0.0.1", 9995));
+      assertThat(session.getBackendStreams().get(oldKey)).isSameAs(oldZoneChannel);
+      assertThat(oldZoneChannel.isActive()).isTrue();
+
+      // World receives ZoneTransferFailedControlMessage
+      Object worldOut = decodeBackendPacket(worldChannel);
+      assertThat(worldOut).isInstanceOf(ZoneTransferFailedControlMessage.class);
+      ZoneTransferFailedControlMessage failed = (ZoneTransferFailedControlMessage) worldOut;
+      assertThat(failed.sourceZoneId()).isEqualTo(230);
+      assertThat(failed.targetZoneId()).isEqualTo(232);
+
+      // Old Zone receives ZoneTransferAbortedControlMessage
+      Object oldZoneOut = decodeBackendPacket(oldZoneChannel);
+      assertThat(oldZoneOut).isInstanceOf(ZoneTransferAbortedControlMessage.class);
+      ZoneTransferAbortedControlMessage aborted = (ZoneTransferAbortedControlMessage) oldZoneOut;
+      assertThat(aborted.sourceZoneId()).isEqualTo(230);
+      assertThat(aborted.targetZoneId()).isEqualTo(232);
+
+      // Client receives non-fatal ZoneTransferRejectedNotification
+      Object clientOut = decodeClientPacket(clientChannel);
+      assertThat(clientOut).isInstanceOf(ZoneTransferRejectedNotification.class);
+      ZoneTransferRejectedNotification rejected = (ZoneTransferRejectedNotification) clientOut;
+      assertThat(rejected.targetZoneId()).isEqualTo(232);
+      assertThat(rejected.reasonCode()).isEqualTo(ZoneTransferRejectedNotification.TARGET_ZONE_UNREACHABLE);
+    } finally {
+      worldChannel.finishAndReleaseAll();
+      oldZoneChannel.finishAndReleaseAll();
+      clientChannel.finishAndReleaseAll();
+    }
+  }
+
+  @Test
+  @DisplayName("SetSessionZoneHandler pre-connect success swaps routing, disconnects old zone, and sends ZoneTransferNotification directly to client")
+  void testSetSessionZoneHandlerPreConnectSuccessAndSameEndpointGuard() {
+    AtomicReference<Promise<QuicChannel>> connectPromise = new AtomicReference<>();
+    ClientSession session = new ClientSession(402L, null, 100, 100);
+    session.setCharacterId(1001L);
+    session.setCurrentZoneId(230);
+    session.setZoneEndpoint(new EndpointTarget("127.0.0.1", 9995));
+
+    EmbeddedChannel clientChannel = new EmbeddedChannel(new ClientEnvelopeCodec());
+    session.setClientStreamChannel(clientChannel);
+
+    EmbeddedChannel oldZoneChannel = new EmbeddedChannel(new BackendEnvelopeCodec());
+    BackendConnectionManager.EndpointKey oldKey =
+      new BackendConnectionManager.EndpointKey(ServiceType.ZONE, "127.0.0.1", 9995);
+    session.getBackendStreams().put(oldKey, oldZoneChannel);
+
+    EmbeddedChannel worldChannel = new EmbeddedChannel(new BackendEnvelopeCodec(), new ChannelInboundHandlerAdapter());
+    worldChannel.attr(ClientSession.KEY).set(session);
+    ChannelHandlerContext worldCtx = worldChannel.pipeline().lastContext();
+
+    try {
+      SetSessionZoneHandler handler = new SetSessionZoneHandler(createStubConnManager(connectPromise, false));
+
+      // 1. Same-endpoint guard keeps oldZoneChannel active and sends ZoneTransferNotification
+      handler.handle(worldCtx, new SetSessionZoneControlMessage(
+        230, 230, "127.0.0.1", 9995, 5f, -2f, 6f, 45f, 0f, 800, true
+      ));
+      assertThat(oldZoneChannel.isActive()).isTrue();
+      assertThat(session.getBackendStreams().get(oldKey)).isSameAs(oldZoneChannel);
+      ZoneTransferNotification sameEpNotif = (ZoneTransferNotification) decodeClientPacket(clientChannel);
+      assertThat(sameEpNotif.targetZoneId()).isEqualTo(230);
+      assertThat(sameEpNotif.spawnYaw()).isEqualTo(45f);
+
+      // 2. Cross-pod transfer waits for pre-connect before swapping or closing oldZoneChannel
+      handler.handle(worldCtx, new SetSessionZoneControlMessage(
+        230, 231, "10.0.0.231", 9231, 0.13f, 0.0f, -28.64f, 1.8f, 0.0f, 1000, true
+      ));
+      assertThat(session.getCurrentZoneId()).isEqualTo(230);
+      assertThat(oldZoneChannel.isActive()).isTrue();
+
+      connectPromise.get().setSuccess(null);
+      worldChannel.runPendingTasks();
+
+      assertThat(session.getCurrentZoneId()).isEqualTo(231);
+      assertThat(session.getZoneEndpoint()).isEqualTo(new EndpointTarget("10.0.0.231", 9231));
+      assertThat(session.getBackendStreams().containsKey(oldKey)).isFalse();
+
+      SessionDisconnectedEvent disc = (SessionDisconnectedEvent) decodeBackendPacket(oldZoneChannel);
+      assertThat(disc.zoneTransfer()).isTrue();
+
+      ZoneTransferNotification notif = (ZoneTransferNotification) decodeClientPacket(clientChannel);
+      assertThat(notif.targetZoneId()).isEqualTo(231);
+      assertThat(notif.zoneHost()).isEqualTo("10.0.0.231");
+      assertThat(notif.zonePort()).isEqualTo(9231);
+      assertThat(notif.spawnX()).isEqualTo(0.13f);
+      assertThat(notif.spawnZ()).isEqualTo(-28.64f);
+      assertThat(notif.spawnYaw()).isEqualTo(1.8f);
+
+      // 3. Concurrent swap race: if session already moved to newEndpoint before connFuture completes, do NOT tear down newZoneChannel
+      EmbeddedChannel newZoneChannel = new EmbeddedChannel(new BackendEnvelopeCodec());
+      BackendConnectionManager.EndpointKey newKey =
+        new BackendConnectionManager.EndpointKey(ServiceType.ZONE, "10.0.0.235", 9235);
+      try {
+        handler.handle(worldCtx, new SetSessionZoneControlMessage(
+          231, 235, "10.0.0.235", 9235, 10f, 0f, 20f, 0f, 0f, 1000, true
+        ));
+        // Simulate concurrent transfer having already installed 10.0.0.235:9235 stream before connFuture completes
+        session.swapZone(235, new EndpointTarget("10.0.0.235", 9235));
+        session.getBackendStreams().put(newKey, newZoneChannel);
+
+        connectPromise.get().setSuccess(null);
+        worldChannel.runPendingTasks();
+
+        assertThat(newZoneChannel.isActive()).isTrue();
+        assertThat(session.getBackendStreams().get(newKey)).isSameAs(newZoneChannel);
+        assertThat((Object) newZoneChannel.readOutbound()).isNull();
+        ZoneTransferNotification notif235 = (ZoneTransferNotification) decodeClientPacket(clientChannel);
+        assertThat(notif235.targetZoneId()).isEqualTo(235);
+      } finally {
+        newZoneChannel.finishAndReleaseAll();
+      }
+    } finally {
+      worldChannel.finishAndReleaseAll();
+      oldZoneChannel.finishAndReleaseAll();
+      clientChannel.finishAndReleaseAll();
+    }
+  }
+
+  @Test
+  @DisplayName("SetSessionZoneHandler.handleTransferRequest forwards to active WORLD stream and aborts cleanly if WORLD stream is missing")
+  void testTransferRequestForwardingAndMissingWorldAbort() {
+    ClientSession session = new ClientSession(403L, null, 100, 100);
+    session.setCharacterId(1001L);
+    session.setWorldEndpoint(new EndpointTarget("127.0.0.1", 9996));
+
+    EmbeddedChannel clientChannel = new EmbeddedChannel(new ClientEnvelopeCodec());
+    session.setClientStreamChannel(clientChannel);
+
+    EmbeddedChannel oldZoneChannel = new EmbeddedChannel(new BackendEnvelopeCodec(), new ChannelInboundHandlerAdapter());
+    oldZoneChannel.attr(ClientSession.KEY).set(session);
+    ChannelHandlerContext oldZoneCtx = oldZoneChannel.pipeline().lastContext();
+
+    EmbeddedChannel worldChannel = new EmbeddedChannel(new BackendEnvelopeCodec());
+
+    try {
+      SetSessionZoneHandler handler = new SetSessionZoneHandler(createStubConnManager(null, false));
+      ZoneTransferRequestControlMessage req = new ZoneTransferRequestControlMessage(230, 231, 1f, 2f, 3f, 90f, 0f, 1000);
+
+      // 1. Missing WORLD stream -> aborts back to Old Zone & rejects Client
+      handler.handleTransferRequest(oldZoneCtx, req);
+      ZoneTransferAbortedControlMessage aborted = (ZoneTransferAbortedControlMessage) decodeBackendPacket(oldZoneChannel);
+      assertThat(aborted.sourceZoneId()).isEqualTo(230);
+      assertThat(aborted.targetZoneId()).isEqualTo(231);
+      ZoneTransferRejectedNotification rejected = (ZoneTransferRejectedNotification) decodeClientPacket(clientChannel);
+      assertThat(rejected.targetZoneId()).isEqualTo(231);
+      assertThat(rejected.reasonCode()).isEqualTo(ZoneTransferRejectedNotification.ZONE_UNAVAILABLE);
+
+      // 2. Active WORLD stream -> forwards ZoneTransferRequestControlMessage to WORLD
+      session.getBackendStreams().put(
+        new BackendConnectionManager.EndpointKey(ServiceType.WORLD, "127.0.0.1", 9996),
+        worldChannel
+      );
+      handler.handleTransferRequest(oldZoneCtx, req);
+      ZoneTransferRequestControlMessage forwarded = (ZoneTransferRequestControlMessage) decodeBackendPacket(worldChannel);
+      assertThat(forwarded).isEqualTo(req);
+    } finally {
+      worldChannel.finishAndReleaseAll();
+      oldZoneChannel.finishAndReleaseAll();
+      clientChannel.finishAndReleaseAll();
     }
   }
 }

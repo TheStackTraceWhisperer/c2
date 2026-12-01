@@ -44,6 +44,9 @@ public class GatewayInboundStreamHandler extends SimpleChannelInboundHandler<Cli
   protected void channelRead0(ChannelHandlerContext ctx, ClientEnvelope msg) {
     Channel clientStream = ctx.channel();
     ClientSession session = resolveSession(clientStream);
+    if (session != null) {
+      session.setClientStreamChannel(clientStream);
+    }
     long sessionId = (session != null) ? session.getSessionId() : 0L;
 
     if (session != null && !session.getRateLimiter().tryConsume()) {
@@ -232,6 +235,20 @@ public class GatewayInboundStreamHandler extends SimpleChannelInboundHandler<Cli
       ch.close();
       drainAndRelease(endpointKey);
       return;
+    }
+
+    if (session != null && endpointKey.serviceId() == ServiceType.ZONE) {
+      EndpointTarget currentTarget = session.getZoneEndpoint();
+      if (currentTarget == null
+          || !currentTarget.host().equals(endpointKey.host())
+          || currentTarget.port() != endpointKey.port()) {
+        log.info("[GATEWAY] Dropping stale zone stream for {} after zone target moved to {}",
+          endpointKey, currentTarget);
+        connectingFlags.remove(endpointKey);
+        ch.close();
+        drainAndRelease(endpointKey);
+        return;
+      }
     }
 
     if (session != null) {

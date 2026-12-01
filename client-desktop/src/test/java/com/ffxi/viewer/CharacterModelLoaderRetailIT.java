@@ -7,13 +7,17 @@ import com.ffxi.io.ByteReader;
 import com.ffxi.model.DatResourceGraph;
 import com.ffxi.model.DirectoryResource;
 import com.ffxi.model.ResourceNode;
+import com.ffxi.model.SkeletonAnimationResource;
+import com.ffxi.model.SkeletonMeshOcclusion;
 import com.ffxi.model.SkeletonMeshResource;
 import com.ffxi.parser.DatParser;
 import com.ffxi.parser.InitSchedulerParser;
 import com.ffxi.tables.FfxiModelIndex;
 import com.ffxi.tables.ItemModelSlot;
+import com.ffxi.tables.RaceGenderConfig;
 import com.ffxi.viewer.model.CharacterModelLoader;
 import com.ffxi.viewer.model.LoadedCharacter;
+import org.joml.Matrix4f;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -202,6 +206,109 @@ class CharacterModelLoaderRetailIT {
         assertEquals(0.95f, CharacterModelLoader.loadActor(FFXI_ROOT, ActorAppearance.forPlayer(1, 2, 0)).modelScale(), 1e-4f);
         assertEquals(1.00f, CharacterModelLoader.loadActor(FFXI_ROOT, ActorAppearance.forPlayer(1, 2, 1)).modelScale(), 1e-4f);
         assertEquals(1.05f, CharacterModelLoader.loadActor(FFXI_ROOT, ActorAppearance.forPlayer(1, 2, 2)).modelScale(), 1e-4f);
+    }
+
+    @Test
+    @DisplayName("Retail: SlotLoadInfo records populated vs fallback slots and hiddenWeaponMask=0 reveals ranged wep2 meshes")
+    void testSlotLoadInfoAndHiddenWeaponMaskOverride() throws Exception {
+        FfxiModelIndex index = FfxiModelIndex.getOrLoad(FFXI_ROOT);
+        List<Integer> populatedRangeIds = index.getPopulatedModelIds(RaceGenderConfig.HumeM, ItemModelSlot.Range);
+        assertFalse(populatedRangeIds.isEmpty(), "HumeM must have populated Range weapon models");
+        // Retail HumeM Range model 24 (ROM/31/83.DAT) carries a real wep2 bow mesh
+        int rangeId = 24;
+        assertTrue(populatedRangeIds.contains(rangeId), "HumeM populated Range IDs must include retail bow model 24");
+
+        // Request an out-of-range 12-bit Body ID (3999 -> fallback to default torso 0), populated Hands (1), and populated Range weapon
+        ActorAppearance archerWithInvalidBody = new ActorAppearance(
+                ActorLookType.EQUIPPED,
+                RaceGenderConfig.HumeM.index,
+                1,
+                0,
+                3999,
+                1,
+                0,
+                0,
+                0,
+                0,
+                rangeId,
+                0,
+                1,
+                0,
+                0,
+                0
+        );
+
+        LoadedCharacter defaultMasked = CharacterModelLoader.loadActor(
+                FFXI_ROOT,
+                archerWithInvalidBody,
+                SkeletonMeshOcclusion.DEFAULT_HIDDEN_WEAPON_MASK
+        );
+        LoadedCharacter unmasked = CharacterModelLoader.loadActor(FFXI_ROOT, archerWithInvalidBody, 0);
+
+        assertValidActor(defaultMasked, "HumeM defaultMasked");
+        assertValidActor(unmasked, "HumeM unmasked");
+
+        LoadedCharacter.SlotLoadInfo bodyInfo = defaultMasked.slotLoadInfos().get(ItemModelSlot.Body);
+        assertNotNull(bodyInfo);
+        assertEquals(3999, bodyInfo.requestedId());
+        assertEquals(0, bodyInfo.actualId());
+        assertTrue(bodyInfo.fallbackToZero(), "Out-of-range Body model 3999 must record fallbackToZero=true");
+        assertTrue(bodyInfo.meshCount() > 0, "Fallback Body 0 must have torso meshes");
+        assertNotNull(bodyInfo.datPath());
+
+        LoadedCharacter.SlotLoadInfo handsInfo = defaultMasked.slotLoadInfos().get(ItemModelSlot.Hands);
+        assertNotNull(handsInfo);
+        assertEquals(1, handsInfo.requestedId());
+        assertEquals(1, handsInfo.actualId());
+        assertFalse(handsInfo.fallbackToZero());
+        assertTrue(handsInfo.meshCount() > 0);
+
+        LoadedCharacter.SlotLoadInfo rangeInfo = unmasked.slotLoadInfos().get(ItemModelSlot.Range);
+        assertNotNull(rangeInfo);
+        assertEquals(rangeId, rangeInfo.requestedId());
+        assertEquals(rangeId, rangeInfo.actualId());
+        assertTrue(rangeInfo.meshCount() > 0, "Populated ranged weapon DAT must have meshes");
+        assertTrue(
+                unmasked.meshes().size() > defaultMasked.meshes().size(),
+                "hiddenWeaponMask=0 must reveal hidden wep2 ranged weapon meshes (" + unmasked.meshes().size()
+                        + " vs " + defaultMasked.meshes().size() + ")"
+        );
+    }
+
+    @Test
+    @DisplayName("Retail: CharacterAssetCache lazily loads per-race emotes and drives AuthenticLocomotionController poses")
+    void testLazyRaceEmotesAndCacheStats() throws Exception {
+        try (CharacterAssetCache cache = new CharacterAssetCache()) {
+            ActorAppearance hume = ActorAppearance.forPlayer(RaceGenderConfig.HumeM.index, 0, 1);
+            LoadedCharacter loaded = cache.getOrLoadActor(FFXI_ROOT, hume);
+            assertValidActor(loaded, "HumeM");
+
+            // Normal character loading must NOT eagerly load emote DATs
+            assertFalse(cache.hasLoadedRaceEmotes(FFXI_ROOT, RaceGenderConfig.HumeM));
+            assertEquals(1, cache.getStats().cpuEntries());
+
+            // Lazy emote load populates and caches authentic retail clips
+            List<SkeletonAnimationResource> emotes = cache.getOrLoadRaceEmotes(FFXI_ROOT, RaceGenderConfig.HumeM);
+            assertTrue(cache.hasLoadedRaceEmotes(FFXI_ROOT, RaceGenderConfig.HumeM));
+            assertFalse(emotes.isEmpty());
+            assertSame(emotes, cache.getOrLoadRaceEmotes(FFXI_ROOT, RaceGenderConfig.HumeM));
+
+            AuthenticLocomotionController controller = new AuthenticLocomotionController(
+                    loaded.skeleton(),
+                    loaded.slot0Animations(),
+                    loaded.slot1Animations()
+            );
+            controller.setExtraAnimations(emotes);
+
+            for (String clipId : List.of("bow", "wav", "che", "clp", "dc0", "lau", "sl1", "kne", "si1", "rx1")) {
+                assertTrue(controller.setOverrideClip(clipId), "Expected authentic clip " + clipId + " to be available");
+                controller.update(0.25f, 0, 0.0f);
+                Matrix4f[] pose = controller.computePoseMatrices();
+                assertEquals(loaded.skeleton().joints().size(), pose.length);
+                assertTrue(Float.isFinite(pose[0].m30()) && Float.isFinite(pose[0].m31()) && Float.isFinite(pose[0].m32()),
+                        "Root joint matrix must remain finite for clip " + clipId);
+            }
+        }
     }
 
     private static ActorAppearance standardModel(int modelId, int animationSub, int entityFlags, int namePrefix) {

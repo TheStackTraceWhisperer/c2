@@ -20,10 +20,20 @@ public class ZoneRegistry {
   private final ZoneInstanceJdbcRepository instanceRepository;
   private final Map<ZoneKey, EndpointTarget> activeZones = new ConcurrentHashMap<>();
 
+  private static boolean isOnlineAndRoutable(ZoneInstanceRecord record) {
+    return record != null
+      && record.isStatic()
+      && "ONLINE".equalsIgnoreCase(record.status())
+      && record.host() != null
+      && !record.host().isBlank()
+      && !"0.0.0.0".equals(record.host().trim())
+      && record.port() > 0;
+  }
+
   public void refreshFromDatabase(int worldId) {
     activeZones.keySet().removeIf(key -> key.worldId() == worldId);
     for (ZoneInstanceRecord record : instanceRepository.findByWorldId(worldId)) {
-      if (record.isStatic() && record.host() != null && !record.host().isBlank() && record.port() > 0) {
+      if (isOnlineAndRoutable(record)) {
         registerZone(worldId, record.zoneId(), record.host(), record.port());
       }
     }
@@ -55,7 +65,7 @@ public class ZoneRegistry {
       return cached;
     }
     return instanceRepository.findByWorldIdAndZoneIdAndIsStaticTrue(worldId, zoneId)
-      .filter(z -> z.host() != null && !z.host().isBlank() && z.port() > 0)
+      .filter(ZoneRegistry::isOnlineAndRoutable)
       .map(z -> {
         EndpointTarget target = new EndpointTarget(z.host(), z.port());
         activeZones.put(key, target);

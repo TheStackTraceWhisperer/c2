@@ -367,6 +367,273 @@ class MovementInputHandlerTest {
         assertTrue(res.z() < 0.5f, "Client predicted position must honor TriFlags.isHitWall()");
     }
 
+    @Test
+    @DisplayName("High spawn settles smoothly under gravity even when completely idle, emitting FALLING then landing IDLE")
+    void testHighSpawnIdleFallsAndLandsCleanly() {
+        ZoneCollisionSystem floorAt0 = flatFloorCollision(0.0f);
+        MovementInputHandler handler = new MovementInputHandler();
+        handler.resetForZoneTransition(0.0f, -50.0f, 0.0f, 0.0f, 0.0f);
+
+        boolean sawFalling = false;
+        int packetsSent = 0;
+        MovementInputHandler.MovementResult last = null;
+        long nowMs = 0L;
+
+        for (int i = 0; i < 80; i++) {
+            nowMs += 50L;
+            last = handler.compute(0.0f, 0.0f, false, 0.0f, 0.05f, nowMs, floorAt0);
+            if ((last.moveFlags() & MovementFlags.FALLING) != 0) {
+                sawFalling = true;
+                assertTrue(last.vy() > 0.0f, "Falling velocity must be positive (+Y=Down)");
+                assertFalse(handler.isGrounded());
+            }
+            if (last.shouldSendPacket()) {
+                packetsSent++;
+            }
+            if (handler.isGrounded() && last.simY() == 0.0f && i > 50) {
+                break;
+            }
+        }
+
+        assertNotNull(last);
+        assertTrue(sawFalling, "Idle character spawned 50m high must immediately fall under gravity");
+        assertTrue(packetsSent >= 20, "Idle fall must dispatch 20 Hz network updates to server");
+        assertTrue(handler.isGrounded(), "Character must land grounded on floor");
+        assertEquals(0.0f, last.simY(), 0.001f);
+        assertEquals(0.0f, last.vy(), 0.001f);
+        assertEquals(MovementFlags.IDLE, last.moveFlags());
+    }
+
+    @Test
+    @DisplayName("80m cliff drop reaches terminal velocity without exceeding it and lands cleanly at floorY")
+    void test80mDropReachesTerminalVelocityAndLandsCleanly() {
+        // High ledge at y = -80 for z <= 1.0, lower ground at y = 0.0 everywhere
+        List<CollisionTriangle> tris = List.of(
+                tri(-50f, 0f, -50f, 50f, 0f, -50f, 50f, 0f, 50f, 0f, -1f, 0f, 0),
+                tri(-50f, 0f, -50f, 50f, 0f, 50f, -50f, 0f, 50f, 0f, -1f, 0f, 0),
+                tri(-50f, -80f, -50f, 50f, -80f, -50f, 50f, -80f, 1f, 0f, -1f, 0f, 0),
+                tri(-50f, -80f, -50f, 50f, -80f, 1f, -50f, -80f, 1f, 0f, -1f, 0f, 0)
+        );
+        ZoneCollisionSystem cliffCollision = singleObjectCollision(tris);
+
+        MovementInputHandler handler = new MovementInputHandler();
+        handler.resetForZoneTransition(0.0f, -80.0f, 0.5f, 0.0f, 0.0f);
+
+        // Step 1: Establish grounded on cliff top at y = -80.0
+        var onLedge = handler.compute(0.0f, 0.0f, false, 0.0f, 0.05f, 50L, cliffCollision);
+        assertTrue(handler.isGrounded());
+        assertEquals(-80.0f, onLedge.simY(), 0.001f);
+
+        // Walk forward off the cliff (past z = 1.0) and fall 80m to ground at y = 0.0
+        float maxObservedVy = 0.0f;
+        boolean sawFalling = false;
+        long nowMs = 50L;
+        MovementInputHandler.MovementResult res = onLedge;
+        for (int i = 0; i < 80; i++) {
+            nowMs += 50L;
+            float fwd = (i < 4) ? 1.0f : 0.0f; // Walk off edge, then free-fall
+            res = handler.compute(fwd, 0.0f, false, 0.0f, 0.05f, nowMs, cliffCollision);
+            if ((res.moveFlags() & MovementFlags.FALLING) != 0) {
+                sawFalling = true;
+            }
+            maxObservedVy = Math.max(maxObservedVy, res.vy());
+            assertTrue(res.vy() <= MovementInputHandler.TERMINAL_VELOCITY + 0.001f,
+                    "Downward speed must never exceed TERMINAL_VELOCITY");
+            if (handler.isGrounded() && res.simY() >= -0.001f) {
+                break;
+            }
+        }
+
+        assertTrue(sawFalling, "Stepping off 80m ledge must enter FALLING");
+        assertEquals(MovementInputHandler.TERMINAL_VELOCITY, maxObservedVy, 0.01f,
+                "80m drop must reach terminal velocity (50 m/s)");
+        assertTrue(handler.isGrounded());
+        assertEquals(0.0f, res.simY(), 0.001f);
+        assertEquals(0.0f, res.vy(), 0.001f);
+    }
+
+    @Test
+    @DisplayName("Jump applies upward impulse, transitions JUMP -> FALLING -> grounded IDLE, and prevents mid-air double jump")
+    void testJumpAndFallTransitionsNoDoubleJump() {
+        ZoneCollisionSystem floorAt0 = flatFloorCollision(0.0f);
+        MovementInputHandler handler = new MovementInputHandler();
+        handler.resetForZoneTransition(0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+
+        // Press jump on ground
+        var jumpStart = handler.compute(0.0f, 0.0f, true, 0.0f, 0.05f, 50L, floorAt0);
+        assertEquals(MovementFlags.JUMP, jumpStart.moveFlags() & MovementFlags.JUMP);
+        assertTrue(jumpStart.simY() < 0.0f, "Jump must lift character upward (-Y=Up)");
+        assertTrue(jumpStart.vy() < 0.0f);
+        assertFalse(handler.isGrounded());
+
+        // Release jump then try re-pressing mid-air -> must NOT re-impulse (no double jump)
+        float minY = jumpStart.simY();
+        boolean sawFalling = false;
+        long nowMs = 50L;
+        MovementInputHandler.MovementResult res = jumpStart;
+        for (int i = 0; i < 40; i++) {
+            nowMs += 50L;
+            boolean midAirRepress = (i == 5); // Attempt double-jump mid-air
+            res = handler.compute(0.0f, 0.0f, midAirRepress, 0.0f, 0.05f, nowMs, floorAt0);
+            minY = Math.min(minY, res.simY());
+            if ((res.moveFlags() & MovementFlags.FALLING) != 0) {
+                sawFalling = true;
+            }
+            if (handler.isGrounded()) {
+                break;
+            }
+        }
+
+        // Peak height for v0=-7.5, g=20 is 7.5^2 / 40 = 1.40625m (no double-jump boost!)
+        assertEquals(-1.40625f, minY, 0.05f);
+        assertTrue(sawFalling, "Descending phase of jump must emit MovementFlags.FALLING");
+        assertTrue(handler.isGrounded(), "Jump must land back on floor");
+        assertEquals(0.0f, res.simY(), 0.001f);
+        assertEquals(0.0f, res.vy(), 0.001f);
+        assertEquals(MovementFlags.IDLE, res.moveFlags());
+    }
+
+    @Test
+    @DisplayName("Analog input overload scales speed proportionally below 1.0 and clamps combined vector magnitude to <= 1.0")
+    void testAnalogInputClampingAndProportionalSpeed() {
+        MovementInputHandler handler = new MovementInputHandler();
+        handler.resetForZoneTransition(0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+
+        // Half stick forward (0.5, 0.0) -> 50% of MOVE_SPEED = 3.0 m/s North (+Z)
+        var walk = handler.compute(0.5f, 0.0f, false, 0.0f, 0.1f, 100L, null);
+        assertEquals(0.0f, walk.vx(), 0.001f);
+        assertEquals(MovementInputHandler.MOVE_SPEED * 0.5f, walk.vz(), 0.001f);
+        assertEquals(0.3f, walk.z(), 0.001f);
+
+        // Oversaturated combined keyboard + stick (1.5, 1.5) -> clamped to unit diagonal magnitude 1.0
+        var clamped = handler.compute(1.5f, 1.5f, false, 0.0f, 0.1f, 200L, null);
+        double speed = Math.hypot(clamped.vx(), clamped.vz());
+        assertEquals(MovementInputHandler.MOVE_SPEED, speed, 0.001f);
+        assertEquals(45.0f, clamped.yaw(), 0.01f);
+    }
+
+    @Test
+    @DisplayName("resetForZoneTransition clears vy, wasMoving, lastPacketTimeMs, grounded and applies arrival pose")
+    void testResetForZoneTransitionClearsState() {
+        ZoneCollisionSystem floorAt0 = flatFloorCollision(0.0f);
+        MovementInputHandler handler = new MovementInputHandler();
+        handler.setPosition(0.0f, -20.0f, 0.0f);
+
+        // Fall & move to dirty internal velocity/packet state
+        var falling = handler.compute(1.0f, 0.0f, false, 0.0f, 0.1f, 500L, floorAt0);
+        assertTrue(falling.vy() > 0.0f);
+        assertTrue(handler.isWasMoving());
+        assertEquals(500L, handler.getLastPacketTimeMs());
+
+        handler.resetForZoneTransition(10.0f, -2.0f, 20.0f, 90.0f, 5.0f);
+        assertEquals(10.0f, handler.getSimX(), 0.001f);
+        assertEquals(-2.0f, handler.getSimY(), 0.001f);
+        assertEquals(20.0f, handler.getSimZ(), 0.001f);
+        assertEquals(0.0f, handler.getSimVy(), 0.001f);
+        assertEquals(90.0f, handler.getSimYaw(), 0.001f);
+        assertEquals(5.0f, handler.getSimPitch(), 0.001f);
+        assertFalse(handler.isGrounded());
+        assertFalse(handler.isWasMoving());
+        assertEquals(-1000L, handler.getLastPacketTimeMs());
+    }
+
+    @Test
+    @DisplayName("Walking and jumping under a 1.8m overpass stays below the bridge deck")
+    void testWalkingAndJumpingUnderOverpassNeverTeleportsOntoBridge() {
+        List<CollisionTriangle> tris = List.of(
+                // Ground at y = 0.0
+                tri(-50f, 0f, -50f, 50f, 0f, -50f, 50f, 0f, 50f, 0f, -1f, 0f, 0),
+                tri(-50f, 0f, -50f, 50f, 0f, 50f, -50f, 0f, 50f, 0f, -1f, 0f, 0),
+                // Bridge deck 1.8m above ground
+                tri(-50f, -1.8f, -50f, 50f, -1.8f, -50f, 50f, -1.8f, 50f, 0f, -1f, 0f, 0),
+                tri(-50f, -1.8f, -50f, 50f, -1.8f, 50f, -50f, -1.8f, 50f, 0f, -1f, 0f, 0)
+        );
+        ZoneCollisionSystem bridgeCollision = singleObjectCollision(tris);
+
+        MovementInputHandler handler = new MovementInputHandler();
+        handler.resetForZoneTransition(0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+
+        // Walking forward under bridge remains at y = 0.0
+        var walk = handler.compute(1.0f, 0.0f, false, 0.0f, 0.1f, 100L, bridgeCollision);
+        assertEquals(0.0f, walk.simY(), 0.001f);
+        assertTrue(handler.isGrounded());
+
+        // Jumping under bridge reaches ~-1.41m apex (strictly below -1.8m bridge) and lands back at 0.0
+        var jump = handler.compute(0.0f, 0.0f, true, 0.0f, 0.05f, 150L, bridgeCollision);
+        assertTrue(jump.simY() < 0.0f && jump.simY() > -1.8f);
+        MovementInputHandler.MovementResult cur = jump;
+        for (int i = 0; i < 30 && !handler.isGrounded(); i++) {
+            cur = handler.compute(0.0f, 0.0f, false, 0.0f, 0.05f, 200L + i * 50L, bridgeCollision);
+            assertTrue(cur.simY() > -1.75f, "Must never snap onto overhead bridge at -1.8m");
+        }
+        assertTrue(handler.isGrounded());
+        assertEquals(0.0f, cur.simY(), 0.001f);
+    }
+
+    @Test
+    @DisplayName("Jumping under a -2.0m bridge at 40 Hz (exact simVy==0 apex) never snaps onto bridge deck")
+    void testJumpApexAtExactZeroVyUnderBridgeNeverTeleportsOntoBridge() {
+        List<CollisionTriangle> tris = List.of(
+                // Ground at y = 0.0
+                tri(-50f, 0f, -50f, 50f, 0f, -50f, 50f, 0f, 50f, 0f, -1f, 0f, 0),
+                tri(-50f, 0f, -50f, 50f, 0f, 50f, -50f, 0f, 50f, 0f, -1f, 0f, 0),
+                // Overhead bridge deck at y = -2.0m (within 1.2m of -1.40625m jump apex!)
+                tri(-50f, -2.0f, -50f, 50f, -2.0f, -50f, 50f, -2.0f, 50f, 0f, -1f, 0f, 0),
+                tri(-50f, -2.0f, -50f, 50f, -2.0f, 50f, -50f, -2.0f, 50f, 0f, -1f, 0f, 0)
+        );
+        ZoneCollisionSystem bridgeCollision = singleObjectCollision(tris);
+
+        MovementInputHandler handler = new MovementInputHandler();
+        handler.resetForZoneTransition(0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+
+        // dt = 0.025f (40 Hz): GRAVITY * dt = 0.5f, JUMP_IMPULSE = -7.5f -> hits exact simVy == 0.0f at frame 15
+        boolean sawZeroVyApex = false;
+        MovementInputHandler.MovementResult cur = handler.compute(0.0f, 0.0f, true, 0.0f, 0.025f, 25L, bridgeCollision);
+        assertFalse(handler.isGrounded());
+
+        for (int i = 1; i <= 50; i++) {
+            cur = handler.compute(0.0f, 0.0f, false, 0.0f, 0.025f, 25L * (i + 1), bridgeCollision);
+            if (!handler.isGrounded() && Math.abs(handler.getSimVy()) < 1e-4f) {
+                sawZeroVyApex = true;
+            }
+            assertTrue(cur.simY() > -1.8f, "Must never snap onto -2.0m overhead bridge at exact simVy==0 apex");
+            if (handler.isGrounded()) {
+                break;
+            }
+        }
+
+        assertTrue(sawZeroVyApex, "40 Hz jump must pass through exact simVy == 0.0f apex");
+        assertTrue(handler.isGrounded());
+        assertEquals(0.0f, cur.simY(), 0.001f);
+    }
+
+    @Test
+    @DisplayName("Idle character with no floor beneath XZ (NaN floor) does not spam 20 Hz IDLE packets")
+    void testIdleWithoutFloorBeneathDoesNotSpamPackets() {
+        // Wall-only collision system (no floor beneath (0, 0), so findFloorY returns NaN)
+        List<CollisionTriangle> wallOnly = List.of(
+                tri(-10f, -5f, 5f, 10f, -5f, 5f, 10f, 2f, 5f, 0f, 0f, -1f, 0)
+        );
+        ZoneCollisionSystem noFloorCollision = singleObjectCollision(wallOnly);
+
+        MovementInputHandler handler = new MovementInputHandler();
+        handler.resetForZoneTransition(0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+
+        for (int i = 0; i < 10; i++) {
+            var res = handler.compute(0.0f, 0.0f, false, 0.0f, 0.05f, 50L * (i + 1), noFloorCollision);
+            assertFalse(res.shouldSendPacket(), "Idle character over NaN floor must not spam network packets");
+            assertEquals(0.0f, res.simY(), 0.001f);
+            assertEquals(MovementFlags.IDLE, res.moveFlags());
+        }
+    }
+
+    private static ZoneCollisionSystem flatFloorCollision(float floorY) {
+        return singleObjectCollision(List.of(
+                tri(-50f, floorY, -50f, 50f, floorY, -50f, 50f, floorY, 50f, 0f, -1f, 0f, 0),
+                tri(-50f, floorY, -50f, 50f, floorY, 50f, -50f, floorY, 50f, 0f, -1f, 0f, 0)
+        ));
+    }
+
     private static CollisionTriangle tri(
             float x0, float y0, float z0,
             float x1, float y1, float z1,

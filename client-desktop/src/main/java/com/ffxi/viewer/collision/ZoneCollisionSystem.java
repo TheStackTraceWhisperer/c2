@@ -13,7 +13,6 @@ import java.util.List;
  */
 public final class ZoneCollisionSystem {
 
-    private static final float WALL_NORMAL_Y_MAX = 0.3f;
     private static final int MAX_FIND_ANY_FLOOR_TESTS = 1000;
 
     private final CollisionMap collisionMap;
@@ -133,7 +132,7 @@ public final class ZoneCollisionSystem {
 
     /**
      * Casts a 3D segment from {@code (x0, y0, z0)} to {@code (x1, y1, z1)} against wall/barrier triangles
-     * ({@code TriFlags.isHitWall()} or {@code |ny| < WALL_NORMAL_Y_MAX}) and returns the closest hit
+     * ({@link CollisionMap#isWallTriangle(CollisionTriangle)}) and returns the closest hit
      * distance {@code >= minT}, or {@link Float#NaN} if clear.
      */
     public float raycastWallDistance(
@@ -148,7 +147,7 @@ public final class ZoneCollisionSystem {
                 new Vector3f(x0, y0, z0),
                 new Vector3f(x1, y1, z1),
                 minT,
-                tri -> tri.flags().isHitWall() || Math.abs(tri.normal().y()) < WALL_NORMAL_Y_MAX
+                CollisionMap::isWallTriangle
         ).map(RayHit::distance).orElse(Float.NaN);
     }
 }

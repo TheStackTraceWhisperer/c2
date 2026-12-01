@@ -6,7 +6,8 @@ import lombok.extern.slf4j.Slf4j;
 
 /**
  * Screen fader for cross-zone transitions and scene changes.
- * Provides smooth fade-to-black, asset-swap callback when fully black, and fade-in.
+ * Provides smooth fade-to-black, asset-swap callback when fully black, and fade-in,
+ * keeping input locked throughout the entire transition lifecycle until returning to IDLE.
  */
 @Slf4j
 public class ScreenFader {
@@ -14,7 +15,7 @@ public class ScreenFader {
     private enum State {
         IDLE,
         FADING_OUT,
-        BLACK,
+        HOLDING,
         FADING_IN
     }
 
@@ -26,16 +27,22 @@ public class ScreenFader {
 
     public void startTransition(float durationSeconds, Runnable onBlack) {
         if (durationSeconds <= 0.001f) {
-            if (onBlack != null) {
-                onBlack.run();
-            }
+            this.onBlackCallback = null;
             this.state = State.IDLE;
             this.alpha = 0.0f;
+            if (onBlack != null) {
+                try {
+                    onBlack.run();
+                } catch (Exception e) {
+                    log.error("Error executing instant screen fader callback", e);
+                }
+            }
             return;
         }
 
         this.fadeSpeed = 1.0f / durationSeconds;
         this.onBlackCallback = onBlack;
+        this.alpha = 0.0f;
         this.state = State.FADING_OUT;
     }
 
@@ -45,24 +52,29 @@ public class ScreenFader {
             return;
         }
 
+        float safeDt = Math.max(0.0f, dt);
+
         if (state == State.FADING_OUT) {
-            alpha += fadeSpeed * dt;
+            alpha += fadeSpeed * safeDt;
             if (alpha >= 1.0f) {
                 alpha = 1.0f;
-                state = State.BLACK;
-                if (onBlackCallback != null) {
+                state = State.HOLDING;
+                Runnable callback = onBlackCallback;
+                onBlackCallback = null;
+                if (callback != null) {
                     try {
-                        onBlackCallback.run();
+                        callback.run();
                     } catch (Exception e) {
                         log.error("Error executing screen fader black callback", e);
                     }
-                    onBlackCallback = null;
                 }
                 // Automatically begin fading in once black actions finish
-                state = State.FADING_IN;
+                if (state == State.HOLDING) {
+                    state = State.FADING_IN;
+                }
             }
         } else if (state == State.FADING_IN) {
-            alpha -= fadeSpeed * dt;
+            alpha -= fadeSpeed * safeDt;
             if (alpha <= 0.0f) {
                 alpha = 0.0f;
                 state = State.IDLE;
@@ -82,7 +94,11 @@ public class ScreenFader {
         ImGui.getForegroundDrawList().addRectFilled(0, 0, width, height, color);
     }
 
+    /**
+     * Keeps player/camera input locked throughout FADING_OUT, HOLDING (black), and FADING_IN
+     * so stray input cannot walk back across a return zone line before the screen fades in.
+     */
     public boolean isInputLocked() {
-        return state == State.FADING_OUT || state == State.BLACK;
+        return state == State.FADING_OUT || state == State.HOLDING || state == State.FADING_IN;
     }
 }

@@ -208,11 +208,17 @@ public class MmoFleetOperator {
       ? pod.getStatus().getPhase()
       : "Unknown";
     String podIp = pod.getStatus() != null ? pod.getStatus().getPodIP() : null;
+    boolean ready = isPodReady(pod);
 
-    if ("Running".equals(phase) && podIp != null && !podIp.isBlank()) {
+    if ("Running".equals(phase) && ready && podIp != null && !podIp.isBlank()) {
       if (!podIp.equals(currentHost) || !"ONLINE".equals(currentStatus)) {
-        log.info("[OPERATOR] {} is RUNNING. Syncing host={}:{} to DB", entityLabel, podIp, port);
+        log.info("[OPERATOR] {} is RUNNING and READY. Syncing host={}:{} to DB", entityLabel, podIp, port);
         updater.update(entityId, podIp, port, "ONLINE");
+      }
+    } else if ("Running".equals(phase)) {
+      if ("ONLINE".equals(currentStatus)) {
+        log.warn("[OPERATOR] {} pod is Running but not Ready; marking OFFLINE", entityLabel);
+        updater.update(entityId, "", port, "OFFLINE");
       }
     } else if ("Failed".equals(phase)) {
       if ("ONLINE".equals(currentStatus)) {
@@ -233,6 +239,20 @@ public class MmoFleetOperator {
         updater.update(entityId, "", port, "OFFLINE");
       }
     }
+  }
+
+  private static boolean isPodReady(Pod pod) {
+    if (pod == null || pod.getStatus() == null || pod.getStatus().getConditions() == null) {
+      return false;
+    }
+    for (var condition : pod.getStatus().getConditions()) {
+      if (condition != null
+          && "Ready".equals(condition.getType())
+          && "True".equalsIgnoreCase(condition.getStatus())) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private void spawnWorldPod(WorldRecord world) {

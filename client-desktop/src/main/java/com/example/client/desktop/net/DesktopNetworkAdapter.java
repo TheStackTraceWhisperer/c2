@@ -18,7 +18,9 @@ import com.example.login.dto.LoginResponse;
 import com.example.login.dto.ReconnectResponse;
 import com.example.world.dto.JoinWorldRequest;
 import com.example.world.dto.JoinWorldResponse;
+import com.example.world.dto.WorldWarpRequest;
 import com.example.world.dto.ZoneTransferNotification;
+import com.example.world.dto.ZoneTransferRejectedNotification;
 import com.example.zone.dto.PlayerMovementRequest;
 import com.example.zone.dto.PlayerMovementResponse;
 import com.example.zone.dto.ZoneStateDeltaMessage;
@@ -35,6 +37,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BiConsumer;
 
 @Slf4j
 @Singleton
@@ -48,6 +51,10 @@ public class DesktopNetworkAdapter implements ClientCallback {
     private final com.example.client.desktop.engine.services.state.ApplicationStateService stateService;
 
     private final AtomicLong sessionEpoch = new AtomicLong(0L);
+    private volatile boolean transitionInProgress = false;
+    private volatile int expectedZoneId = 0;
+    private volatile BiConsumer<String, Boolean> alertListener;
+
     private volatile Thread outboundThread;
     private final ExecutorService outboundExecutor = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "desktop-network-outbound");
@@ -86,11 +93,71 @@ public class DesktopNetworkAdapter implements ClientCallback {
         quicClient.on(MessageType.ZONE_STATE_DELTA_BROADCAST, (ctx, packet) -> onPacketReceived(packet));
         quicClient.on(MessageType.PLAYER_MOVEMENT_RESPONSE, (ctx, packet) -> onPacketReceived(packet));
         quicClient.on(MessageType.ZONE_TRANSFER_NOTIFICATION, (ctx, packet) -> onPacketReceived(packet));
+        quicClient.on(MessageType.ZONE_TRANSFER_REJECTED, (ctx, packet) -> onPacketReceived(packet));
+    }
+
+    /**
+     * Registers a UI callback for non-fatal network alerts (unavailable zones, transfer rejections,
+     * service-unavailable gateway notices). Invoked on the main thread with {@code (message, isError)}.
+     */
+    public void setAlertListener(BiConsumer<String, Boolean> listener) {
+        this.alertListener = listener;
+    }
+
+    public boolean isTransitionInProgress() {
+        return transitionInProgress;
+    }
+
+    public int getExpectedZoneId() {
+        return expectedZoneId;
+    }
+
+    /**
+     * Marks a zone transition as in-flight so stale old-zone movement and AoI delta packets are dropped
+     * until {@link #commitZoneTransfer(ZoneTransferNotification)} runs at the black-screen swap callback.
+     */
+    public void beginZoneTransition(int targetZoneId) {
+        this.transitionInProgress = true;
+        this.expectedZoneId = targetZoneId;
+    }
+
+    /**
+     * Commits the deferred zone transfer state mutation to {@link ClientState} at the black-screen midpoint
+     * and clears the stale-packet transition guard so new-zone packets are accepted.
+     */
+    public void commitZoneTransfer(ZoneTransferNotification transfer) {
+        if (transfer == null) {
+            this.transitionInProgress = false;
+            return;
+        }
+        clientState.setCurrentZoneId(transfer.targetZoneId());
+        clientState.updatePosition(
+                transfer.spawnX(),
+                transfer.spawnY(),
+                transfer.spawnZ(),
+                transfer.spawnYaw(),
+                transfer.spawnPitch(),
+                0L
+        );
+        clientState.clearRemoteEntities();
+        this.expectedZoneId = transfer.targetZoneId();
+        this.transitionInProgress = false;
+    }
+
+    public void cancelZoneTransition() {
+        this.transitionInProgress = false;
     }
 
     @Override
     public void onPacketReceived(Object packet) {
         taskScheduler.runOnMainThread(() -> {
+            if (transitionInProgress
+                    && (packet instanceof PlayerMovementResponse || packet instanceof ZoneStateDeltaMessage)) {
+                log.debug("DesktopNetworkAdapter -> Dropping stale {} during zone transition to Zone #{}",
+                        packet.getClass().getSimpleName(), expectedZoneId);
+                return;
+            }
+
             switch (packet) {
                 case LoginResponse resp -> onLoginResponse(resp);
                 case ReconnectResponse resp -> onReconnectResponse(resp);
@@ -103,6 +170,7 @@ public class DesktopNetworkAdapter implements ClientCallback {
                 case ZoneStateDeltaMessage delta -> onZoneStateDelta(delta);
                 case PlayerMovementResponse moveResp -> onPlayerMovementResponse(moveResp);
                 case ZoneTransferNotification transfer -> onZoneTransfer(transfer);
+                case ZoneTransferRejectedNotification rejected -> onZoneTransferRejected(rejected);
                 default -> log.warn("Unhandled wire packet: {}", packet.getClass().getSimpleName());
             }
             stateService.handlePacket(packet);
@@ -110,13 +178,29 @@ public class DesktopNetworkAdapter implements ClientCallback {
     }
 
     private void onZoneTransfer(ZoneTransferNotification transfer) {
-        log.info("DesktopNetworkAdapter -> ZoneTransferNotification: targetZoneId={}, spawn=({}, {}, {})",
-                transfer.targetZoneId(), transfer.spawnX(), transfer.spawnY(), transfer.spawnZ());
-        clientState.setCurrentZoneId(transfer.targetZoneId());
-        clientState.setX(transfer.spawnX());
-        clientState.setY(transfer.spawnY());
-        clientState.setZ(transfer.spawnZ());
-        clientState.clearRemoteEntities();
+        log.info("DesktopNetworkAdapter -> ZoneTransferNotification queued for fade swap: targetZoneId={}, spawn=({}, {}, {}), yaw={}, fadeMs={}",
+                transfer.targetZoneId(), transfer.spawnX(), transfer.spawnY(), transfer.spawnZ(),
+                transfer.spawnYaw(), transfer.fadeDurationMs());
+        // Delay mutating clientState and clearing remote entities until commitZoneTransfer() runs at black screen!
+        beginZoneTransition(transfer.targetZoneId());
+    }
+
+    private void onZoneTransferRejected(ZoneTransferRejectedNotification rejected) {
+        this.transitionInProgress = false;
+        String msg = (rejected.message() != null && !rejected.message().isBlank())
+                ? rejected.message()
+                : "Zone #" + rejected.targetZoneId() + " is currently unavailable";
+        clientState.setLastErrorMessage(msg);
+        log.warn("DesktopNetworkAdapter -> Zone transfer rejected (zoneId={}, reason={}): {}",
+                rejected.targetZoneId(), rejected.reasonCode(), msg);
+        notifyAlert(msg, true);
+    }
+
+    private void notifyAlert(String message, boolean error) {
+        BiConsumer<String, Boolean> listener = this.alertListener;
+        if (listener != null && message != null && !message.isBlank()) {
+            listener.accept(message, error);
+        }
     }
 
     // --- Inbound Handlers ---
@@ -179,6 +263,8 @@ public class DesktopNetworkAdapter implements ClientCallback {
 
     private void onCharacterSelectResponse(SelectCharacterResponse resp) {
         if (resp.success()) {
+            this.transitionInProgress = false;
+            this.expectedZoneId = 0;
             clientState.resetZoneSession();
             clientState.setSelectedCharacterId(resp.characterId());
             clientState.setLastErrorMessage("");
@@ -191,7 +277,9 @@ public class DesktopNetworkAdapter implements ClientCallback {
     }
 
     private void onJoinWorldResponse(JoinWorldResponse resp) {
+        this.transitionInProgress = false;
         if (resp.success()) {
+            this.expectedZoneId = resp.initialZoneId();
             clientState.clearRemoteEntities();
             clientState.setCurrentZoneId(resp.initialZoneId());
             clientState.setLastErrorMessage("");
@@ -213,7 +301,14 @@ public class DesktopNetworkAdapter implements ClientCallback {
         clientState.setLastErrorCode(err.errorCode());
         clientState.setLastErrorMessage(err.message());
         log.error("DesktopNetworkAdapter -> Gateway error code={}, msg={}", err.errorCode(), err.message());
-        if (err.errorCode() != GatewayErrorResponse.ERROR_SERVICE_UNAVAILABLE) {
+        if (err.errorCode() == GatewayErrorResponse.ERROR_SERVICE_UNAVAILABLE) {
+            this.transitionInProgress = false;
+            String msg = (err.message() != null && !err.message().isBlank())
+                    ? err.message()
+                    : "Requested service is temporarily unavailable";
+            notifyAlert(msg, true);
+        } else {
+            this.transitionInProgress = false;
             clientState.setConnectionState(ClientConnectionState.DISCONNECTED);
         }
     }
@@ -298,6 +393,13 @@ public class DesktopNetworkAdapter implements ClientCallback {
         sendPacket(new JoinWorldRequest(authToken));
     }
 
+    /**
+     * Requests a World-authoritative zone warp through WorldServer (validates target zone ONLINE status).
+     */
+    public void sendWorldWarpRequest(int targetZoneId) {
+        sendPacket(new WorldWarpRequest(targetZoneId));
+    }
+
     public void sendMovement(float x, float y, float z, float vx, float vy, float vz, float yaw, float pitch, int moveFlags, long clientTick) {
         sendPacket(new PlayerMovementRequest(x, y, z, vx, vy, vz, yaw, pitch, moveFlags, clientTick));
     }
@@ -308,6 +410,8 @@ public class DesktopNetworkAdapter implements ClientCallback {
 
     public void sendLogout() {
         sessionEpoch.incrementAndGet();
+        this.transitionInProgress = false;
+        this.expectedZoneId = 0;
         clientState.reset();
         if (outboundExecutor.isShutdown()) {
             return;

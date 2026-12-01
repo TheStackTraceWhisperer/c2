@@ -19,6 +19,7 @@ import com.example.server.repository.ZoneInstanceJdbcRepository;
 import com.example.server.repository.ZoneLineJdbcRepository;
 import com.example.zone.ZoneDatLoader;
 import com.example.zone.collision.ZoneCollisionService;
+import com.example.zone.collision.ZoneMovementValidator;
 import com.example.zone.dto.EntityMovementUpdate;
 import com.example.zone.dto.EntitySpawnRecord;
 import com.example.zone.dto.PlayerMovementRequest;
@@ -240,6 +241,13 @@ public class ZoneSimulationEngine {
       float initYaw = recordOpt.map(CharacterRecord::rotYaw).orElse(0.0f);
       float initPitch = recordOpt.map(CharacterRecord::rotPitch).orElse(0.0f);
 
+      if (collisionService != null && properties.isCollisionEnabled()) {
+        Optional<Float> groundedY = collisionService.findGroundedFloorY(zoneId, initX, initY, initZ);
+        if (groundedY.isPresent() && Float.isFinite(groundedY.get())) {
+          initY = groundedY.get();
+        }
+      }
+
       ZoneEntityState state = new ZoneEntityState(
         sessionId, characterId, zoneId,
         initX, initY, initZ,
@@ -391,17 +399,12 @@ public class ZoneSimulationEngine {
     float startY = state.getY();
     float startZ = state.getZ();
 
-    // Clamp client velocity magnitude before delay-lead prediction
-    float vx = req.vx();
-    float vy = req.vy();
-    float vz = req.vz();
-    double speed = Math.sqrt((double) vx * vx + (double) vy * vy + (double) vz * vz);
-    if (speed > MAX_SPEED_UNITS_PER_SEC) {
-      double scale = MAX_SPEED_UNITS_PER_SEC / speed;
-      vx = (float) (vx * scale);
-      vy = (float) (vy * scale);
-      vz = (float) (vz * scale);
-    }
+    // Clamp horizontal (XZ) and vertical (Y) velocities independently before delay-lead prediction
+    ZoneMovementValidator.ClampedVelocity clampedVel =
+      ZoneMovementValidator.clampVelocity(req.vx(), req.vy(), req.vz());
+    float vx = clampedVel.vx();
+    float vy = clampedVel.vy();
+    float vz = clampedVel.vz();
 
     float predX = req.x();
     float predY = req.y();
@@ -415,16 +418,21 @@ public class ZoneSimulationEngine {
       predZ += vz * delayLeadSec;
     }
 
-    double dx = (double) predX - startX;
-    double dy = (double) predY - startY;
-    double dz = (double) predZ - startZ;
-    double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-
     boolean reconciled = false;
     boolean movementRejected = false;
-    if (!zoneChanged && (state.getTickDisplacement() + dist) > MAX_DISTANCE_PER_TICK) {
-      log.warn("[ZONE-KINEMATICS] Client #{} exceeded max movement distance (dist={}, tickTotal={}, max={}). Reconciling.",
-        charId, String.format("%.2f", dist), String.format("%.2f", state.getTickDisplacement() + dist), MAX_DISTANCE_PER_TICK);
+    ZoneMovementValidator.DisplacementValidationResult dispVal =
+      ZoneMovementValidator.validateDisplacement(
+        startX, startY, startZ,
+        predX, predY, predZ,
+        state.getTickDisplacement(),
+        delayLeadSec
+      );
+    if (!zoneChanged && !dispVal.allowed()) {
+      log.warn("[ZONE-KINEMATICS] Client #{} movement rejected ({}, horizDist={}, dy={}, tickHorizTotal={}). Reconciling.",
+        charId, dispVal.reason(),
+        String.format("%.2f", dispVal.horizontalDistance()),
+        String.format("%.2f", dispVal.verticalDeltaY()),
+        String.format("%.2f", state.getTickDisplacement() + dispVal.horizontalDistance()));
       reconciled = true;
       movementRejected = true;
     } else {
@@ -434,15 +442,11 @@ public class ZoneSimulationEngine {
         predX, predY, predZ,
         req.moveFlags()
       );
-      double actualDist = Math.sqrt(
-        (double) (val.x() - startX) * (val.x() - startX)
-          + (double) (val.y() - startY) * (val.y() - startY)
-          + (double) (val.z() - startZ) * (val.z() - startZ)
-      );
+      double actualHorizDist = ZoneMovementValidator.horizontalDistance(startX, startZ, val.x(), val.z());
       state.setX(val.x());
       state.setY(val.y());
       state.setZ(val.z());
-      state.setTickDisplacement(state.getTickDisplacement() + actualDist);
+      state.setTickDisplacement(state.getTickDisplacement() + actualHorizDist);
       if (val.reconciled()) {
         reconciled = true;
         log.debug("[ZONE-KINEMATICS] Client #{} movement reconciled: {}", charId, val.reason());

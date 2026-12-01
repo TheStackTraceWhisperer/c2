@@ -363,8 +363,8 @@ public class WorldScene implements AutoCloseable {
     }
 
     /**
-     * Replaces the local player actor's visual model without leaking the previous
-     * {@link AuthenticCharacterInstance}.
+     * Replaces the local player actor's visual model via {@link SceneActor#replaceVisualModel}
+     * without leaking the previous {@link AuthenticCharacterInstance}.
      */
     public void replaceLocalPlayerVisual(AuthenticCharacterInstance nextVisual) {
         if (this.localPlayerActor == null) {
@@ -373,21 +373,16 @@ public class WorldScene implements AutoCloseable {
             }
             return;
         }
-        AuthenticCharacterInstance prev = this.localPlayerActor.getVisualModel();
-        if (prev == nextVisual) {
-            return;
-        }
-        this.localPlayerActor.setVisualModel(nextVisual);
-        if (prev != null) {
-            try { prev.close(); } catch (Exception ignored) {}
-        }
+        this.localPlayerActor.replaceVisualModel(nextVisual);
     }
 
     /**
      * Unloads and disposes the local player actor's current visual model while keeping the actor node.
      */
     public void unloadLocalPlayerVisual() {
-        replaceLocalPlayerVisual(null);
+        if (this.localPlayerActor != null) {
+            this.localPlayerActor.unloadVisualModel();
+        }
     }
 
     public void setLocalPlayer(SceneActor player) {

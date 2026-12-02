@@ -302,7 +302,7 @@ public class EquipmentDebugPanel implements AutoCloseable {
             boolean disabled = isSlotDisabledForRace(selectedRace, slot);
             int currentId = slotModelIds.getOrDefault(slot, 0);
             List<Integer> populated = populatedIdsBySlot.getOrDefault(slot, List.of());
-            boolean isWeapon = isWeaponSlot(slot);
+            boolean usesNoneLabel = slotUsesNoneLabel(slot);
 
             ImGui.pushID(slot.name());
             if (disabled) {
@@ -314,7 +314,7 @@ public class EquipmentDebugPanel implements AutoCloseable {
             ImGui.sameLine();
 
             if (ImGui.smallButton("<")) {
-                int nextId = stepPopulatedId(populated, currentId, -1, isWeapon);
+                int nextId = stepPopulatedId(populated, currentId, -1, true);
                 if (nextId != currentId) {
                     setSlotModelId(slot, nextId);
                     changed = true;
@@ -323,7 +323,7 @@ public class EquipmentDebugPanel implements AutoCloseable {
             ImGui.sameLine();
 
             if (ImGui.smallButton(">")) {
-                int nextId = stepPopulatedId(populated, currentId, +1, isWeapon);
+                int nextId = stepPopulatedId(populated, currentId, +1, true);
                 if (nextId != currentId) {
                     setSlotModelId(slot, nextId);
                     changed = true;
@@ -333,24 +333,29 @@ public class EquipmentDebugPanel implements AutoCloseable {
 
             // Searchable dropdown of populated IDs
             ImGui.setNextItemWidth(110.0f);
-            String preview = (isWeapon && currentId == 0)
-                    ? "0 (None)"
+            String zeroLabel = usesNoneLabel ? "0 (None)" : "0 (Default)";
+            String preview = currentId == 0
+                    ? zeroLabel
                     : "#" + currentId + (populated.isEmpty() ? "" : " (" + populated.size() + ")");
             if (ImGui.beginCombo("##combo", preview)) {
                 ImString filter = slotComboFilters.get(slot);
                 ImGui.setNextItemWidth(-1.0f);
                 ImGui.inputTextWithHint("##filter", "Filter ID...", filter);
                 String filterText = filter.get().trim();
+                String lowerFilter = filterText.toLowerCase(Locale.ROOT);
 
-                if (isWeapon) {
-                    if (filterText.isEmpty() || "0".contains(filterText) || "none".contains(filterText.toLowerCase(Locale.ROOT))) {
-                        if (ImGui.selectable("0 (None)", currentId == 0)) {
+                if (filterText.isEmpty() || zeroLabel.toLowerCase(Locale.ROOT).contains(lowerFilter)) {
+                    if (ImGui.selectable(zeroLabel, currentId == 0)) {
+                        if (currentId != 0) {
                             setSlotModelId(slot, 0);
                             changed = true;
                         }
                     }
                 }
                 for (int candidate : populated) {
+                    if (candidate == 0) {
+                        continue;
+                    }
                     String candStr = Integer.toString(candidate);
                     if (!filterText.isEmpty() && !candStr.contains(filterText)) {
                         continue;
@@ -368,17 +373,18 @@ public class EquipmentDebugPanel implements AutoCloseable {
 
             // Direct int input for arbitrary ID testing (including unpopulated fallback testing)
             ImInt direct = slotDirectInputs.get(slot);
-            if (direct.get() != currentId && !ImGui.isAnyItemActive()) {
-                direct.set(currentId);
-            }
             ImGui.setNextItemWidth(68.0f);
-            if (ImGui.inputInt("##raw", direct, 0, 0, ImGuiInputTextFlags.EnterReturnsTrue)) {
-                int clamped = Math.max(0, direct.get());
+            boolean enterPressed = ImGui.inputInt("##raw", direct, 0, 0, ImGuiInputTextFlags.EnterReturnsTrue);
+            boolean deactivatedAfterEdit = ImGui.isItemDeactivatedAfterEdit();
+            if (enterPressed || deactivatedAfterEdit) {
+                int clamped = Math.clamp(direct.get(), 0, 0x0FFF);
                 direct.set(clamped);
                 if (clamped != currentId) {
                     setSlotModelId(slot, clamped);
                     changed = true;
                 }
+            } else if (ImGui.isItemDeactivated() && direct.get() != currentId) {
+                direct.set(currentId);
             }
             ImGui.sameLine();
 
@@ -420,7 +426,7 @@ public class EquipmentDebugPanel implements AutoCloseable {
         if (info.fallbackToZero()) {
             ImGui.textColored(1.0f, 0.72f, 0.2f, 1.0f,
                     String.format("[FALLBACK->0] M:%d T:%d", info.meshCount(), info.textureCount()));
-        } else if (isWeaponSlot(slot) && info.requestedId() == 0) {
+        } else if (slotUsesNoneLabel(slot) && info.requestedId() == 0) {
             ImGui.textDisabled("None");
         } else if (info.meshCount() == 0 && info.requestedId() != 0) {
             ImGui.textColored(1.0f, 0.45f, 0.45f, 1.0f, "[EMPTY]");
@@ -464,7 +470,7 @@ public class EquipmentDebugPanel implements AutoCloseable {
 
         // Quick state buttons
         if (renderModeButton("Auto", activeMode == OverrideMode.AUTO)) {
-            controller.clearOverride();
+            controller.transitionToAuto();
             captureAnimationSettings(controller);
         }
         ImGui.sameLine();
@@ -483,8 +489,13 @@ public class EquipmentDebugPanel implements AutoCloseable {
             captureAnimationSettings(controller);
         }
 
-        if (renderModeButton("Rest / Sit", activeMode == OverrideMode.STATE && controller.getOverrideState() == AuthenticLocomotionController.State.REST)) {
+        if (renderModeButton("Rest / Heal", activeMode == OverrideMode.STATE && controller.getOverrideState() == AuthenticLocomotionController.State.REST)) {
             controller.setOverrideState(AuthenticLocomotionController.State.REST);
+            captureAnimationSettings(controller);
+        }
+        ImGui.sameLine();
+        if (renderModeButton("Sit", activeMode == OverrideMode.STATE && controller.getOverrideState() == AuthenticLocomotionController.State.SIT)) {
+            controller.setOverrideState(AuthenticLocomotionController.State.SIT);
             captureAnimationSettings(controller);
         }
         ImGui.sameLine();
@@ -547,7 +558,7 @@ public class EquipmentDebugPanel implements AutoCloseable {
         float duration = controller.getActiveOverrideDurationSeconds();
         float maxScrub = duration > 0.0f ? duration : 2.0f;
         double currentTime = controller.getOverrideTime();
-        float displayTime = (duration > 0.0f && controller.isOverrideLooping())
+        float displayTime = (duration > 0.0f && controller.isOverrideLooping() && !controller.isPlayingTransition())
                 ? (float) (currentTime % duration)
                 : (float) Math.min(currentTime, maxScrub);
         float[] timeArr = {displayTime};
@@ -690,9 +701,12 @@ public class EquipmentDebugPanel implements AutoCloseable {
     }
 
     private static String formatActiveMode(AuthenticLocomotionController controller) {
+        String transSuffix = controller.isPlayingTransition()
+                ? " (" + controller.getActiveTransitionDisplayName() + " [" + controller.getActiveTransitionClipId() + "])"
+                : "";
         return switch (controller.getOverrideMode()) {
-            case AUTO -> "AUTO (" + controller.getTargetState().name() + ")";
-            case STATE -> "STATE: " + controller.getOverrideState().name();
+            case AUTO -> "AUTO (" + controller.getTargetState().name() + ")" + transSuffix;
+            case STATE -> "STATE: " + controller.getOverrideState().name() + transSuffix;
             case T_POSE -> "T-POSE";
             case CLIP -> {
                 AnimationClipEntry clip = controller.getOverrideClip();
@@ -989,7 +1003,7 @@ public class EquipmentDebugPanel implements AutoCloseable {
         controller.setCancelOverrideOnMove(savedCancelOnMove);
         switch (savedOverrideMode) {
             case AUTO -> controller.clearOverride();
-            case STATE -> controller.setOverrideState(savedOverrideState);
+            case STATE -> controller.setOverrideStateImmediate(savedOverrideState);
             case T_POSE -> controller.setOverrideTPose();
             case CLIP -> {
                 if (savedOverrideClipId != null && !controller.setOverrideClip(savedOverrideClipId)) {
@@ -1002,6 +1016,10 @@ public class EquipmentDebugPanel implements AutoCloseable {
 
     static boolean isWeaponSlot(ItemModelSlot slot) {
         return slot == ItemModelSlot.Main || slot == ItemModelSlot.Sub || slot == ItemModelSlot.Range;
+    }
+
+    static boolean slotUsesNoneLabel(ItemModelSlot slot) {
+        return slot == ItemModelSlot.Head || isWeaponSlot(slot);
     }
 
     static boolean isSlotDisabledForRace(RaceGenderConfig race, ItemModelSlot slot) {

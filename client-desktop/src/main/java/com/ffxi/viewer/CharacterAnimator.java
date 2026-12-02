@@ -60,14 +60,23 @@ public final class CharacterAnimator {
     }
 
     /**
-     * Compute the world-space joint matrices for a given playback time.
+     * Compute the world-space joint matrices for a given playback time (looping).
      * Mirrors SkeletonInstance.animate() / updateCurrentJointTransform().
      */
     public Matrix4f[] computePoseMatrices(double elapsedSeconds) {
+        return computePoseMatrices(elapsedSeconds, true);
+    }
+
+    /**
+     * Compute the world-space joint matrices for a given playback time, either looping
+     * ({@code looping == true}) or clamped at the final keyframe ({@code looping == false})
+     * for one-shot transition animations.
+     */
+    public Matrix4f[] computePoseMatrices(double elapsedSeconds, boolean looping) {
         if (elapsedSeconds < 0.0) {
             return computePoseMatricesInternal(j -> null);
         }
-        return computePoseMatricesInternal(j -> sampleJointFrame(j, elapsedSeconds));
+        return computePoseMatricesInternal(j -> sampleJointFrame(j, elapsedSeconds, looping));
     }
 
     /**
@@ -215,18 +224,23 @@ public final class CharacterAnimator {
     }
 
     private InterpolatedFrame sampleJointFrame(int jointIndex, double elapsedSeconds) {
+        return sampleJointFrame(jointIndex, elapsedSeconds, true);
+    }
+
+    private InterpolatedFrame sampleJointFrame(int jointIndex, double elapsedSeconds, boolean looping) {
         // Upper body takes priority over lower body (mirrors slot ordering in reference)
-        InterpolatedFrame upper = sampleJointFrame(upperBodyAnimation, upperBodyByJoint.get(jointIndex), elapsedSeconds);
+        InterpolatedFrame upper = sampleJointFrame(upperBodyAnimation, upperBodyByJoint.get(jointIndex), elapsedSeconds, looping);
         if (upper != null) {
             return upper;
         }
-        return sampleJointFrame(lowerBodyAnimation, lowerBodyByJoint.get(jointIndex), elapsedSeconds);
+        return sampleJointFrame(lowerBodyAnimation, lowerBodyByJoint.get(jointIndex), elapsedSeconds, looping);
     }
 
     private static InterpolatedFrame sampleJointFrame(
             SkeletonAnimationResource animation,
             JointAnimation jointAnimation,
-            double elapsedSeconds
+            double elapsedSeconds,
+            boolean looping
     ) {
         if (animation == null || jointAnimation == null || jointAnimation.frames().isEmpty()) {
             return null;
@@ -237,11 +251,20 @@ public final class CharacterAnimator {
             return InterpolatedFrame.from(frames.getFirst());
         }
 
+        int count = frames.size();
+        double frameValue = elapsedSeconds * 30.0 * animation.keyFrameDuration();
+
+        if (!looping) {
+            double clampedFrame = Math.max(0.0, Math.min(count - 1, frameValue));
+            int lowerIndex = Math.min(count - 1, (int) Math.floor(clampedFrame));
+            int upperIndex = Math.min(count - 1, lowerIndex + 1);
+            float alpha = (float) (clampedFrame - lowerIndex);
+            return InterpolatedFrame.interpolate(frames.get(lowerIndex), frames.get(upperIndex), alpha);
+        }
+
         // Smooth looping: loop over frameCount - 1 (since the final frame is typically a duplicate of the first frame in FFXI),
         // and interpolate directly from the last unique frame back to frame 0.
-        int count = frames.size();
         double loopPeriod = count > 1 ? count - 1 : 1;
-        double frameValue = elapsedSeconds * 30.0 * animation.keyFrameDuration();
         double wrappedFrame = frameValue % loopPeriod;
         if (wrappedFrame < 0.0) {
             wrappedFrame += loopPeriod;

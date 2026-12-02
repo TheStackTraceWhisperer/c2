@@ -207,9 +207,18 @@ public class WorldServer extends AbstractBackendServer {
       session = sessionRegistry.getByCharacterId(characterId);
     }
 
-    ChannelHandlerContext ctx = (session != null && session.getContext() != null)
-      ? session.getContext()
-      : requestCtx;
+    ChannelHandlerContext ctx;
+    if (requestCtx != null && requestCtx.channel() != null && requestCtx.channel().isActive()) {
+      ctx = requestCtx;
+      if (session != null && session.getContext() != requestCtx) {
+        session.setContext(requestCtx);
+      }
+    } else if (session != null && session.getContext() != null
+        && session.getContext().channel() != null && session.getContext().channel().isActive()) {
+      ctx = session.getContext();
+    } else {
+      ctx = null;
+    }
 
     if (session == null || ctx == null) {
       log.error("[WORLD-SERVER] Cannot transfer Player #{}: active session stream not found", characterId);

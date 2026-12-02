@@ -68,6 +68,7 @@ public class QuicGateway {
     controlRouter.register(MessageType.CTRL_SET_AUTH_STATE, authStateHandler);
     controlRouter.register(MessageType.CTRL_SET_CHARACTER, characterHandler);
     controlRouter.register(MessageType.CTRL_SET_WORLD, worldHandler);
+    zoneHandler.setControlRouter(controlRouter);
     controlRouter.register(MessageType.CTRL_SET_ZONE, zoneHandler);
     controlRouter.register(MessageType.CTRL_ZONE_TRANSFER_REQUEST, zoneHandler::handleTransferRequest);
     controlRouter.register(MessageType.CTRL_ZONE_TRANSFER_ABORTED, zoneHandler::handleTransferAborted);

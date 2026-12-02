@@ -18,6 +18,11 @@ public final class SkeletonMeshOcclusion {
      */
     public static final int DEFAULT_HIDDEN_WEAPON_MASK = 1 << 2;
 
+    /**
+     * Bitmask hiding all {@code wep0..wep9} weapon submeshes (used when computing body/floor bounds).
+     */
+    public static final int ALL_WEAPONS_MASK = 0x3FF;
+
     private SkeletonMeshOcclusion() {
     }
 

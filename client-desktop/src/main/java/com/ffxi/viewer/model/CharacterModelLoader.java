@@ -31,10 +31,12 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 @Slf4j
 public final class CharacterModelLoader {
@@ -206,7 +208,14 @@ public final class CharacterModelLoader {
 
         SkeletonAnimationResource idleLower = findAnimation(slot0Animations, "idl0");
         CharacterAnimator animator = new CharacterAnimator(skeleton, idleLower, null);
-        Bounds bounds = computeBounds(meshes, animator.computeTPoseMatrices());
+        List<SkeletonMeshMesh> boundsMeshes = SkeletonMeshOcclusion.filterVisibleMeshes(
+                meshResources,
+                SkeletonMeshOcclusion.ALL_WEAPONS_MASK
+        );
+        if (boundsMeshes.isEmpty()) {
+            boundsMeshes = meshes;
+        }
+        Bounds bounds = computeBounds(boundsMeshes, animator.computeTPoseMatrices());
         Vector3f modelOffset = new Vector3f(-bounds.center().x(), -bounds.center().y(), -bounds.center().z());
         float modelScale = ModelInfoParser.resolveScale(sizeInfo, 1);
 
@@ -251,19 +260,51 @@ public final class CharacterModelLoader {
 
         List<SkeletonResource> skeletons = new ArrayList<>();
         List<SkeletonMeshResource> meshResources = new ArrayList<>();
+        List<SkeletonMeshResource> bodyMeshResources = new ArrayList<>();
         List<SkeletonAnimationResource> slot0Animations = new ArrayList<>();
         List<SkeletonAnimationResource> slot1Animations = new ArrayList<>();
         Map<String, CharacterTextureLoader.TextureSource> textureSources = new LinkedHashMap<>();
 
         collectSkeletons(skeletonDat.graph().rootDirectory(), skeletons);
         collectSkeletonMeshes(skeletonDat.graph().rootDirectory(), meshResources);
+        bodyMeshResources.addAll(meshResources);
         collectAnimations(skeletonDat.graph().rootDirectory(), slot0Animations);
         collectTextureSources(skeletonDat.graph().rootDirectory(), skeletonDat.rawData(), textureSources);
 
         if (upperAnimationDat != null) {
-            collectSkeletonMeshes(upperAnimationDat.graph().rootDirectory(), meshResources);
+            List<SkeletonMeshResource> upperMeshes = new ArrayList<>();
+            collectSkeletonMeshes(upperAnimationDat.graph().rootDirectory(), upperMeshes);
+            meshResources.addAll(upperMeshes);
+            bodyMeshResources.addAll(upperMeshes);
             collectAnimations(upperAnimationDat.graph().rootDirectory(), slot1Animations);
             collectTextureSources(upperAnimationDat.graph().rootDirectory(), upperAnimationDat.rawData(), textureSources);
+        }
+
+        String battleAnimPath = index.getBattleAnimationPath(race);
+        if (battleAnimPath != null && !battleAnimPath.isBlank()) {
+            try {
+                ParsedDat battleAnimationDat = loadDat(Path.of(battleAnimPath));
+                List<SkeletonAnimationResource> battleAnims = new ArrayList<>();
+                collectAnimations(battleAnimationDat.graph().rootDirectory(), battleAnims);
+                Set<String> existingIds = new HashSet<>(slot0Animations.size());
+                for (SkeletonAnimationResource existing : slot0Animations) {
+                    if (existing.sectionId() != null) {
+                        existingIds.add(existing.sectionId().trim().toLowerCase(Locale.ROOT));
+                    }
+                }
+                for (SkeletonAnimationResource anim : battleAnims) {
+                    String id = anim.sectionId() != null ? anim.sectionId().trim().toLowerCase(Locale.ROOT) : "";
+                    if (id.isEmpty() || existingIds.contains(id)) {
+                        continue;
+                    }
+                    if (id.startsWith("btl") || id.startsWith("in") || id.startsWith("ot") || id.startsWith("at")) {
+                        slot0Animations.add(anim);
+                        existingIds.add(id);
+                    }
+                }
+            } catch (Exception e) {
+                log.debug("Skipping unreadable battle animation DAT {} for {}: {}", battleAnimPath, race.name(), e.getMessage());
+            }
         }
 
         Map<ItemModelSlot, Integer> requestedModelIds = new LinkedHashMap<>();
@@ -344,6 +385,9 @@ public final class CharacterModelLoader {
 
             ModelInfoParser.mergeSizeInfo(sizeInfo, ModelInfoParser.parseSizeInfo(equipmentDat.rawData()));
             meshResources.addAll(slotMeshes);
+            if (!isWeaponSlot(slot)) {
+                bodyMeshResources.addAll(slotMeshes);
+            }
             actualModelIds.put(slot, activeId);
 
             Map<String, CharacterTextureLoader.TextureSource> slotTextures = new LinkedHashMap<>();
@@ -381,7 +425,14 @@ public final class CharacterModelLoader {
         SkeletonAnimationResource idleUpper = findAnimation(slot1Animations, "idl1");
 
         CharacterAnimator animator = new CharacterAnimator(skeleton, idleLower, idleUpper);
-        Bounds bounds = computeBounds(meshes, animator.computeTPoseMatrices());
+        List<SkeletonMeshMesh> boundsMeshes = SkeletonMeshOcclusion.filterVisibleMeshes(
+                bodyMeshResources,
+                SkeletonMeshOcclusion.ALL_WEAPONS_MASK
+        );
+        if (boundsMeshes.isEmpty()) {
+            boundsMeshes = meshes;
+        }
+        Bounds bounds = computeBounds(boundsMeshes, animator.computeTPoseMatrices());
         Vector3f modelOffset = new Vector3f(-bounds.center().x(), -bounds.center().y(), -bounds.center().z());
         int scaleSizeIndex = race.isChocobo() ? 0 : appearance.size();
         float modelScale = ModelInfoParser.resolveScale(sizeInfo, scaleSizeIndex);
@@ -461,7 +512,14 @@ public final class CharacterModelLoader {
         List<SkeletonAnimationResource> slot0Animations = components.slot0Animations();
         SkeletonAnimationResource idleLower = findAnimation(slot0Animations, "idl0");
         CharacterAnimator animator = new CharacterAnimator(skeleton, idleLower, null);
-        Bounds bounds = computeBounds(meshes, animator.computeTPoseMatrices());
+        List<SkeletonMeshMesh> boundsMeshes = SkeletonMeshOcclusion.filterVisibleMeshes(
+                components.meshResources(),
+                SkeletonMeshOcclusion.ALL_WEAPONS_MASK
+        );
+        if (boundsMeshes.isEmpty()) {
+            boundsMeshes = meshes;
+        }
+        Bounds bounds = computeBounds(boundsMeshes, animator.computeTPoseMatrices());
         Vector3f modelOffset = new Vector3f(-bounds.center().x(), -bounds.center().y(), -bounds.center().z());
         float modelScale = ModelInfoParser.resolveScale(components.sizeInfo(), appearance.size());
 

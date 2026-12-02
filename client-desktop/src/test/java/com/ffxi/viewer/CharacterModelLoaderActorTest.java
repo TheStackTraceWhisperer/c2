@@ -107,4 +107,14 @@ class CharacterModelLoaderActorTest {
             assertEquals(0, cache.evictUnusedAssets());
         }
     }
+
+    @Test
+    @DisplayName("ALL_WEAPONS_MASK hides weapon submeshes so bounds/floor height stay invariant")
+    void testAllWeaponsMaskKeepsBodyOnlyForBounds() {
+        assertEquals(0x3FF, SkeletonMeshOcclusion.ALL_WEAPONS_MASK);
+        // Weapon masks cover wep0..wep9 (bits 0..9)
+        for (int bit = 0; bit <= 9; bit++) {
+            assertTrue((SkeletonMeshOcclusion.ALL_WEAPONS_MASK & (1 << bit)) != 0);
+        }
+    }
 }

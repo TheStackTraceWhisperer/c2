@@ -34,6 +34,8 @@ public final class FfxiModelIndex {
      * dual-slot ({@code *0}/{@code *1}) emote and action motion DATs (bow, wave, cheer, clap, dance,
      * laugh, salute, kneel, job emotes, sitchair, etc.), verified across all 8 playable races.
      */
+    public static final int BATTLE_ANIMATION_FILE_OFFSET = 2600;
+
     public static final int[] EMOTE_ANIMATION_FILE_OFFSETS = {
             2984, 2985, 2986, 2987, 2988, 2989, 2990, 2991,
             2992, 2993, 2995, 2996, 2997,
@@ -191,6 +193,27 @@ public final class FfxiModelIndex {
         }
         int index = getSkeletonFileIndex(config);
         return index >= 0 ? fileTableManager.getFilePath(index + 1) : null;
+    }
+
+    /**
+     * Returns the battle stance animation DAT path ({@code skeletonFileIndex + 2600}, containing
+     * {@code btl0/1}, draw {@code in*}, sheathe {@code ot*}, and attack {@code at*}) for playable races,
+     * or {@code null} if unavailable or non-playable.
+     */
+    public String getBattleAnimationPath(RaceGenderConfig config) {
+        if (config == null || !config.isPlayableRace()) {
+            return null;
+        }
+        int index = getSkeletonFileIndex(config);
+        if (index < 0) {
+            return null;
+        }
+        int battleIndex = index + BATTLE_ANIMATION_FILE_OFFSET;
+        Path datPath = fileTableManager.getFileNioPath(battleIndex);
+        if (!isValidNonDummyDat(datPath, getSkeletonPath(config), getUpperBodyAnimationPath(config))) {
+            return null;
+        }
+        return fileTableManager.getFilePath(battleIndex);
     }
 
     public int getEquipmentFileIndex(RaceGenderConfig config, ItemModelSlot slot, int modelId) {

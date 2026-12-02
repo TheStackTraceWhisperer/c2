@@ -2,8 +2,10 @@ package com.example.server;
 
 import com.example.common.codec.ForySerializationProvider;
 import com.example.common.dto.PingMessage;
+import com.example.common.dto.PongMessage;
 import com.example.common.handler.InboundDispatchHandler;
 import com.example.common.handler.IndexedPacketRouter;
+import com.example.common.protocol.MessageType;
 import com.example.common.protocol.ProtocolConstants;
 import com.example.server.codec.BackendForySerializationProvider;
 import com.example.server.protocol.BackendEnvelopeCodec;
@@ -41,6 +43,11 @@ public abstract class AbstractBackendServer {
     this.bindHost = bindHost;
     this.port = port;
     this.router = new IndexedPacketRouter();
+    this.router.<PingMessage>register(MessageType.PING, (ctx, ping) -> {
+      if (ctx.channel().isActive()) {
+        ctx.writeAndFlush(new PongMessage(ping.timestamp(), "PONG"));
+      }
+    });
   }
 
   public void start() throws Exception {
@@ -89,6 +96,8 @@ public abstract class AbstractBackendServer {
   protected void warmupCodecs() {
     byte[] pingBytes = ForySerializationProvider.get().serialize(new PingMessage(0L, "warmup"));
     ForySerializationProvider.get().deserialize(pingBytes);
+    byte[] pongBytes = ForySerializationProvider.get().serialize(new PongMessage(0L, "warmup"));
+    ForySerializationProvider.get().deserialize(pongBytes);
     byte[] ctrlBytes = BackendForySerializationProvider.get().serialize(new SessionDisconnectedEvent(0L, 0L));
     BackendForySerializationProvider.get().deserialize(ctrlBytes);
   }

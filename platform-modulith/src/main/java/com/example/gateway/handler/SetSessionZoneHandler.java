@@ -1,15 +1,19 @@
 package com.example.gateway.handler;
 
 import com.example.common.codec.ForySerializationProvider;
+import com.example.common.handler.IndexedPacketRouter;
 import com.example.common.handler.PacketHandler;
 import com.example.common.protocol.ClientEnvelope;
 import com.example.common.protocol.MessageType;
 import com.example.common.protocol.PacketMessage;
+import com.example.common.protocol.ProtocolConstants;
 import com.example.common.protocol.ServiceType;
 import com.example.gateway.BackendConnectionManager;
+import com.example.gateway.GatewayBackendRelayHandler;
 import com.example.gateway.session.ClientSession;
 import com.example.server.codec.BackendForySerializationProvider;
 import com.example.server.protocol.BackendEnvelope;
+import com.example.server.protocol.BackendEnvelopeCodec;
 import com.example.server.protocol.EndpointTarget;
 import com.example.server.protocol.SessionDisconnectedEvent;
 import com.example.server.protocol.SetSessionZoneControlMessage;
@@ -22,7 +26,13 @@ import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInitializer;
+import io.netty.channel.WriteBufferWaterMark;
+import io.netty.handler.codec.LengthFieldBasedFrameDecoder;
+import io.netty.handler.codec.LengthFieldPrepender;
 import io.netty.incubator.codec.quic.QuicChannel;
+import io.netty.incubator.codec.quic.QuicStreamChannel;
+import io.netty.incubator.codec.quic.QuicStreamType;
 import io.netty.util.concurrent.Future;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -33,10 +43,15 @@ import lombok.extern.slf4j.Slf4j;
 public class SetSessionZoneHandler implements PacketHandler<SetSessionZoneControlMessage> {
 
   private final BackendConnectionManager connectionManager;
+  private volatile IndexedPacketRouter controlRouter;
 
   @Inject
   public SetSessionZoneHandler(BackendConnectionManager connectionManager) {
     this.connectionManager = connectionManager;
+  }
+
+  public void setControlRouter(IndexedPacketRouter controlRouter) {
+    this.controlRouter = controlRouter;
   }
 
   @Override
@@ -96,6 +111,7 @@ public class SetSessionZoneHandler implements PacketHandler<SetSessionZoneContro
 
   /**
    * Relays ZoneTransferRequestControlMessage from an Old Zone stream to the session's active WORLD stream.
+   * If the cached WORLD stream has gone inactive, lazily opens a fresh stream via BackendConnectionManager.
    */
   public void handleTransferRequest(ChannelHandlerContext ctx, ZoneTransferRequestControlMessage msg) {
     ClientSession session = resolveSession(ctx);
@@ -104,10 +120,10 @@ public class SetSessionZoneHandler implements PacketHandler<SetSessionZoneContro
     }
 
     EndpointTarget worldEndpoint = session.getWorldEndpoint();
-    Channel worldStream = (worldEndpoint != null)
-      ? session.getBackendStreams().get(
-          new BackendConnectionManager.EndpointKey(ServiceType.WORLD, worldEndpoint.host(), worldEndpoint.port()))
+    BackendConnectionManager.EndpointKey worldKey = (worldEndpoint != null)
+      ? new BackendConnectionManager.EndpointKey(ServiceType.WORLD, worldEndpoint.host(), worldEndpoint.port())
       : null;
+    Channel worldStream = (worldKey != null) ? session.getBackendStreams().get(worldKey) : null;
 
     if (worldStream != null && worldStream.isActive()) {
       log.info("[GATEWAY-CTRL] Relaying ZoneTransferRequest for Session #{} (Zone #{} -> #{}) to WORLD",
@@ -116,11 +132,80 @@ public class SetSessionZoneHandler implements PacketHandler<SetSessionZoneContro
       return;
     }
 
+    Channel clientStream = session.getClientStreamChannel();
+    if (worldKey == null
+        || connectionManager == null
+        || ctx == null
+        || ctx.channel() == null
+        || ctx.channel().eventLoop() == null
+        || clientStream == null
+        || !clientStream.isActive()) {
+      abortTransferWorldUnavailable(ctx, session, msg);
+      return;
+    }
+
+    log.info("[GATEWAY-CTRL] WORLD stream missing/inactive for Session #{}; reconnecting to {}:{} for zone transfer #{} -> #{}",
+      session.getSessionId(), worldEndpoint.host(), worldEndpoint.port(), msg.sourceZoneId(), msg.targetZoneId());
+
+    io.netty.channel.EventLoop eventLoop = ctx.channel().eventLoop();
+    connectionManager.getConnection(ServiceType.WORLD, worldEndpoint.host(), worldEndpoint.port(), eventLoop)
+      .addListener((Future<QuicChannel> connFuture) -> {
+        if (!connFuture.isSuccess() || connFuture.getNow() == null) {
+          log.warn("[GATEWAY-CTRL] WORLD reconnect failed for Session #{}: {}",
+            session.getSessionId(), connFuture.cause() != null ? connFuture.cause().getMessage() : "unavailable");
+          runOnEventLoop(eventLoop, () -> abortTransferWorldUnavailable(ctx, session, msg));
+          return;
+        }
+
+        QuicChannel worldQuicChannel = connFuture.getNow();
+        worldQuicChannel.createStream(QuicStreamType.BIDIRECTIONAL, new ChannelInitializer<QuicStreamChannel>() {
+          @Override
+          protected void initChannel(QuicStreamChannel ch) {
+            ch.config().setWriteBufferWaterMark(new WriteBufferWaterMark(32 * 1024, 64 * 1024));
+            ch.pipeline().addLast(
+              new LengthFieldBasedFrameDecoder(ProtocolConstants.MAX_FRAME_LENGTH, 0, 4, 0, 4),
+              new LengthFieldPrepender(4),
+              new BackendEnvelopeCodec(),
+              new GatewayBackendRelayHandler(clientStream, session, controlRouter)
+            );
+          }
+        }).addListener((Future<QuicStreamChannel> streamFuture) -> {
+          if (!streamFuture.isSuccess() || streamFuture.getNow() == null) {
+            log.warn("[GATEWAY-CTRL] Failed to open WORLD stream for Session #{}: {}",
+              session.getSessionId(), streamFuture.cause() != null ? streamFuture.cause().getMessage() : "unknown");
+            runOnEventLoop(eventLoop, () -> abortTransferWorldUnavailable(ctx, session, msg));
+            return;
+          }
+
+          Channel newStream = streamFuture.getNow();
+          runOnEventLoop(eventLoop, () -> {
+            if (!clientStream.isActive() || !worldEndpoint.equals(session.getWorldEndpoint())) {
+              newStream.close();
+              return;
+            }
+            Channel activeWorldStream = session.getBackendStreams().compute(worldKey, (k, curr) ->
+              (curr != null && curr.isActive()) ? curr : newStream
+            );
+            if (activeWorldStream != newStream) {
+              newStream.close();
+            }
+            log.info("[GATEWAY-CTRL] Re-established WORLD stream for Session #{}; relaying ZoneTransferRequest #{} -> #{}",
+              session.getSessionId(), msg.sourceZoneId(), msg.targetZoneId());
+            sendBackendControl(activeWorldStream, session, msg, false);
+          });
+        });
+      });
+  }
+
+  private void abortTransferWorldUnavailable(
+      ChannelHandlerContext oldZoneCtx,
+      ClientSession session,
+      ZoneTransferRequestControlMessage msg) {
     log.warn("[GATEWAY-CTRL] WORLD stream unavailable for Session #{}; aborting zone transfer #{} -> #{}",
       session.getSessionId(), msg.sourceZoneId(), msg.targetZoneId());
-    if (ctx != null && ctx.channel() != null && ctx.channel().isActive()) {
+    if (oldZoneCtx != null && oldZoneCtx.channel() != null && oldZoneCtx.channel().isActive()) {
       sendBackendControl(
-        ctx.channel(),
+        oldZoneCtx.channel(),
         session,
         new ZoneTransferAbortedControlMessage(msg.sourceZoneId(), msg.targetZoneId(), "World server unavailable"),
         false
@@ -134,6 +219,14 @@ public class SetSessionZoneHandler implements PacketHandler<SetSessionZoneContro
         "World coordinator is unavailable"
       )
     );
+  }
+
+  private static void runOnEventLoop(io.netty.channel.EventLoop eventLoop, Runnable task) {
+    if (eventLoop == null || eventLoop.inEventLoop()) {
+      task.run();
+    } else if (!eventLoop.isShuttingDown()) {
+      eventLoop.execute(task);
+    }
   }
 
   /**

@@ -194,4 +194,20 @@ class SkeletonMeshOcclusionTest {
         List<SkeletonMeshMesh> whenWep4Visible = SkeletonMeshOcclusion.filterVisibleMeshes(resources, 0);
         assertThat(whenWep4Visible).containsExactly(hiddenWepMesh);
     }
+
+    @Test
+    void allWeaponsMaskExcludesAllWep0ThroughWep9Sections() {
+        SkeletonMeshMesh bodyMesh = meshWithDisplayType("body", 0);
+        List<SkeletonMeshResource> resources = new ArrayList<>();
+        resources.add(resource("body", 0, bodyMesh));
+        for (int i = 0; i <= 9; i++) {
+            resources.add(resource("wep" + i, 0, meshWithDisplayType("wep" + i + "_tex", 0)));
+        }
+
+        List<SkeletonMeshMesh> visibleBodyOnly = SkeletonMeshOcclusion.filterVisibleMeshes(
+                resources,
+                SkeletonMeshOcclusion.ALL_WEAPONS_MASK
+        );
+        assertThat(visibleBodyOnly).containsExactly(bodyMesh);
+    }
 }

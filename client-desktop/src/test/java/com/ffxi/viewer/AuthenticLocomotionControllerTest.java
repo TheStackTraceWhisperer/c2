@@ -1,5 +1,6 @@
 package com.ffxi.viewer;
 
+import com.example.common.protocol.MovementFlags;
 import com.ffxi.model.AnimationKeyFrame;
 import com.ffxi.model.JointAnimation;
 import com.ffxi.model.Quat4f;
@@ -180,5 +181,135 @@ class AuthenticLocomotionControllerTest {
         controller.update(0.016f, 1, 5.0f);
         assertEquals(OverrideMode.AUTO, controller.getOverrideMode());
         assertNotEquals(State.IDLE, controller.getTargetState());
+    }
+
+    @Test
+    @DisplayName("FALLING and JUMP movement flags never trigger sitting/resting pose and distinguish RESTING/ENGAGED cleanly")
+    void testFallingAndJumpDoNotTriggerRestingPose() {
+        SkeletonResource skeleton = twoJointSkeleton();
+        AuthenticLocomotionController controller = new AuthenticLocomotionController(
+                skeleton,
+                List.of(
+                        animation("idl0", 0, 0, 0, 31),
+                        animation("wlk0", 0, 0, 1, 31),
+                        animation("run0", 0, 0, 2, 31),
+                        animation("si10", 0, 0, 3, 31),
+                        animation("cm00", 0, 0, 4, 31)
+                ),
+                List.of()
+        );
+
+        assertEquals(State.IDLE, controller.resolveDesiredState(MovementFlags.FALLING, 0.0f));
+        assertEquals(State.RUN, controller.resolveDesiredState(MovementFlags.FORWARD | MovementFlags.FALLING, 1.0f));
+        assertEquals(State.IDLE, controller.resolveDesiredState(MovementFlags.JUMP, 0.0f));
+        assertEquals(State.WALK, controller.resolveDesiredState(MovementFlags.FORWARD | MovementFlags.JUMP, 0.4f));
+        assertEquals(State.REST, controller.resolveDesiredState(MovementFlags.RESTING, 0.0f));
+        assertEquals(State.COMBAT, controller.resolveDesiredState(MovementFlags.ENGAGED, 0.0f));
+
+        // Simulate falling frame-by-frame while stationary and moving
+        controller.update(0.05f, MovementFlags.FALLING, 0.0f);
+        assertEquals(State.IDLE, controller.getTargetState());
+        controller.update(0.05f, MovementFlags.FORWARD | MovementFlags.FALLING, 5.0f);
+        assertNotEquals(State.REST, controller.getTargetState());
+    }
+
+    @Test
+    @DisplayName("Transition-aware states sequence enter/exit clips (rx0/rx1/rx2, si0/si1/si2, ded/cor/std, ind/btl/otd) and bind btl for COMBAT")
+    void testTransitionAwareStateSwitchingAndCombatStance() {
+        SkeletonResource skeleton = twoJointSkeleton();
+        // Deliberately order *1 before *0 for si1 and btl to verify dual-slot pairing handles reversed DAT order
+        AuthenticLocomotionController controller = new AuthenticLocomotionController(
+                skeleton,
+                List.of(
+                        animation("idl0", 1, 0.0f, 0.0f, 31),
+                        animation("rx00", 1, 1.0f, 1.0f, 31),
+                        animation("rx10", 1, 2.0f, 2.0f, 31),
+                        animation("rx20", 1, 3.0f, 3.0f, 31),
+                        animation("si00", 1, 4.0f, 4.0f, 31),
+                        animation("si11", 1, 5.5f, 5.5f, 31),
+                        animation("si10", 1, 5.0f, 5.0f, 31),
+                        animation("si20", 1, 6.0f, 6.0f, 31),
+                        animation("ded0", 1, 7.0f, 7.0f, 31),
+                        animation("cor0", 1, 8.0f, 8.0f, 31),
+                        animation("std0", 1, 9.0f, 9.0f, 31),
+                        animation("ind0", 1, 10.0f, 10.0f, 31),
+                        animation("btl1", 1, 11.5f, 11.5f, 31),
+                        animation("btl0", 1, 11.0f, 11.0f, 31),
+                        animation("otd0", 1, 12.0f, 12.0f, 31),
+                        animation("cm00", 1, 99.0f, 99.0f, 31)
+                ),
+                List.of(animation("idl1", 1, 0.0f, 0.0f, 31))
+        );
+
+        // 1. IDLE -> REST plays rx0 then settles into rx1
+        controller.setOverrideState(State.REST);
+        assertTrue(controller.isPlayingTransition());
+        assertEquals("rx0", controller.getActiveTransitionClipId());
+        assertEquals(1.0f, controller.computePoseMatrices()[1].m30(), 1e-4f);
+        controller.update(1.1f, 0, 0.0f);
+        assertFalse(controller.isPlayingTransition());
+        assertEquals(2.0f, controller.computePoseMatrices()[1].m30(), 1e-4f);
+
+        // 2. REST -> SIT chains rx2 then si0 then settles into si1 (upper body si11 takes priority: 5.5f)
+        controller.setOverrideState(State.SIT);
+        assertTrue(controller.isPlayingTransition());
+        assertEquals("rx2", controller.getActiveTransitionClipId());
+        assertEquals(3.0f, controller.computePoseMatrices()[1].m30(), 1e-4f);
+        controller.update(1.0f, 0, 0.0f);
+        assertTrue(controller.isPlayingTransition());
+        assertEquals("si0", controller.getActiveTransitionClipId());
+        assertEquals(4.0f, controller.computePoseMatrices()[1].m30(), 1e-4f);
+        controller.update(1.0f, 0, 0.0f);
+        assertFalse(controller.isPlayingTransition());
+        assertEquals(5.5f, controller.computePoseMatrices()[1].m30(), 1e-4f);
+
+        // 3. SIT -> IDLE plays si2 then settles into idl
+        controller.setOverrideState(State.IDLE);
+        assertTrue(controller.isPlayingTransition());
+        assertEquals("si2", controller.getActiveTransitionClipId());
+        controller.update(1.1f, 0, 0.0f);
+        assertFalse(controller.isPlayingTransition());
+        assertEquals(0.0f, controller.computePoseMatrices()[1].m30(), 1e-4f);
+
+        // 4. IDLE -> DEAD plays ded then settles into cor; DEAD -> IDLE plays std (Raise)
+        controller.setOverrideState(State.DEAD);
+        assertTrue(controller.isPlayingTransition());
+        assertEquals("ded", controller.getActiveTransitionClipId());
+        assertEquals(7.0f, controller.computePoseMatrices()[1].m30(), 1e-4f);
+        controller.update(1.1f, 0, 0.0f);
+        assertFalse(controller.isPlayingTransition());
+        assertEquals(8.0f, controller.computePoseMatrices()[1].m30(), 1e-4f);
+
+        controller.setOverrideState(State.IDLE);
+        assertTrue(controller.isPlayingTransition());
+        assertEquals("std", controller.getActiveTransitionClipId());
+        assertEquals(9.0f, controller.computePoseMatrices()[1].m30(), 1e-4f);
+        controller.update(1.1f, 0, 0.0f);
+        assertFalse(controller.isPlayingTransition());
+
+        // 5. IDLE -> COMBAT plays ind (Draw Weapon) then settles into btl (NOT cm0=99.0f!)
+        controller.setOverrideState(State.COMBAT);
+        assertTrue(controller.isPlayingTransition());
+        assertEquals("ind", controller.getActiveTransitionClipId());
+        assertEquals(10.0f, controller.computePoseMatrices()[1].m30(), 1e-4f);
+        controller.update(1.1f, 0, 0.0f);
+        assertFalse(controller.isPlayingTransition());
+        assertEquals(11.5f, controller.computePoseMatrices()[1].m30(), 1e-4f);
+
+        // 6. transitionToAuto() from COMBAT plays otd (Sheathe Weapon) then settles into AUTO (IDLE)
+        controller.transitionToAuto();
+        assertEquals(OverrideMode.AUTO, controller.getOverrideMode());
+        assertTrue(controller.isPlayingTransition());
+        assertEquals("otd", controller.getActiveTransitionClipId());
+        assertEquals(12.0f, controller.computePoseMatrices()[1].m30(), 1e-4f);
+        controller.update(1.1f, 0, 0.0f);
+        assertFalse(controller.isPlayingTransition());
+        assertEquals(State.IDLE, controller.getTargetState());
+        assertEquals(0.0f, controller.computePoseMatrices()[1].m30(), 1e-4f);
+
+        // 7. setOverrideStateImmediate skips enter transitions (for equipment hot-swap persistence)
+        controller.setOverrideStateImmediate(State.SIT);
+        assertFalse(controller.isPlayingTransition());
+        assertEquals(5.5f, controller.computePoseMatrices()[1].m30(), 1e-4f);
     }
 }

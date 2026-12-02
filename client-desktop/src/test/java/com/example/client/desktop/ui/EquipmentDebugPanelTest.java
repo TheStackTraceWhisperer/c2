@@ -56,6 +56,31 @@ class EquipmentDebugPanelTest {
         // Fallback stepping when index has not finished yet
         assertEquals(1, EquipmentDebugPanel.stepPopulatedId(List.of(), 0, +1, false));
         assertEquals(0, EquipmentDebugPanel.stepPopulatedId(List.of(), 0, -1, false));
+
+        // Head / armor slots with allowZero=true can step back to 0 even if populatedIds omits 0,
+        // and do not duplicate 0 when populatedIds already starts at 0
+        List<Integer> headIds = List.of(1, 2, 4);
+        assertEquals(0, EquipmentDebugPanel.stepPopulatedId(headIds, 1, -1, true));
+        assertEquals(4, EquipmentDebugPanel.stepPopulatedId(headIds, 0, -1, true));
+        assertEquals(1, EquipmentDebugPanel.stepPopulatedId(headIds, 0, +1, true));
+        assertEquals(0, EquipmentDebugPanel.stepPopulatedId(headIds, 4, +1, true));
+        assertEquals(0, EquipmentDebugPanel.stepPopulatedId(armorIds, 5, -1, true));
+        assertEquals(0, EquipmentDebugPanel.stepPopulatedId(armorIds, 28, +1, true));
+    }
+
+    @Test
+    @DisplayName("slotUsesNoneLabel distinguishes unequip slots (Head, Main, Sub, Range) from default-mesh slots")
+    void testSlotUsesNoneLabel() {
+        assertTrue(EquipmentDebugPanel.slotUsesNoneLabel(ItemModelSlot.Head));
+        assertTrue(EquipmentDebugPanel.slotUsesNoneLabel(ItemModelSlot.Main));
+        assertTrue(EquipmentDebugPanel.slotUsesNoneLabel(ItemModelSlot.Sub));
+        assertTrue(EquipmentDebugPanel.slotUsesNoneLabel(ItemModelSlot.Range));
+
+        assertFalse(EquipmentDebugPanel.slotUsesNoneLabel(ItemModelSlot.Face));
+        assertFalse(EquipmentDebugPanel.slotUsesNoneLabel(ItemModelSlot.Body));
+        assertFalse(EquipmentDebugPanel.slotUsesNoneLabel(ItemModelSlot.Hands));
+        assertFalse(EquipmentDebugPanel.slotUsesNoneLabel(ItemModelSlot.Legs));
+        assertFalse(EquipmentDebugPanel.slotUsesNoneLabel(ItemModelSlot.Feet));
     }
 
     @Test

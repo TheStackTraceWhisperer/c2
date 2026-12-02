@@ -21,6 +21,7 @@ import io.netty.channel.*;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.incubator.codec.quic.QuicChannel;
 import io.netty.incubator.codec.quic.QuicStreamChannel;
+import io.netty.incubator.codec.quic.QuicStreamType;
 import io.netty.util.ResourceLeakDetector;
 import io.netty.util.concurrent.Future;
 import io.netty.util.concurrent.Promise;
@@ -28,6 +29,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -558,11 +561,12 @@ class GatewayStreamHandlersTest {
     EmbeddedChannel worldChannel = new EmbeddedChannel(new BackendEnvelopeCodec());
 
     try {
-      SetSessionZoneHandler handler = new SetSessionZoneHandler(createStubConnManager(null, false));
+      SetSessionZoneHandler handler = new SetSessionZoneHandler(createStubConnManager(null, true));
       ZoneTransferRequestControlMessage req = new ZoneTransferRequestControlMessage(230, 231, 1f, 2f, 3f, 90f, 0f, 1000);
 
-      // 1. Missing WORLD stream -> aborts back to Old Zone & rejects Client
+      // 1. Missing WORLD stream + reconnect failure -> aborts back to Old Zone & rejects Client
       handler.handleTransferRequest(oldZoneCtx, req);
+      oldZoneChannel.runPendingTasks();
       ZoneTransferAbortedControlMessage aborted = (ZoneTransferAbortedControlMessage) decodeBackendPacket(oldZoneChannel);
       assertThat(aborted.sourceZoneId()).isEqualTo(230);
       assertThat(aborted.targetZoneId()).isEqualTo(231);
@@ -580,6 +584,83 @@ class GatewayStreamHandlersTest {
       assertThat(forwarded).isEqualTo(req);
     } finally {
       worldChannel.finishAndReleaseAll();
+      oldZoneChannel.finishAndReleaseAll();
+      clientChannel.finishAndReleaseAll();
+    }
+  }
+
+  @Test
+  @DisplayName("SetSessionZoneHandler.handleTransferRequest lazily re-opens WORLD stream when missing or inactive")
+  void testTransferRequestLazyWorldReconnect() {
+    ClientSession session = new ClientSession(404L, null, 100, 100);
+    session.setCharacterId(1002L);
+    session.setWorldEndpoint(new EndpointTarget("127.0.0.1", 9996));
+
+    EmbeddedChannel clientChannel = new EmbeddedChannel(new ClientEnvelopeCodec());
+    session.setClientStreamChannel(clientChannel);
+
+    EmbeddedChannel oldZoneChannel = new EmbeddedChannel(new BackendEnvelopeCodec(), new ChannelInboundHandlerAdapter());
+    oldZoneChannel.attr(ClientSession.KEY).set(session);
+    ChannelHandlerContext oldZoneCtx = oldZoneChannel.pipeline().lastContext();
+
+    // Seed an inactive stale WORLD stream to ensure it gets replaced
+    EmbeddedChannel staleWorldChannel = new EmbeddedChannel(new BackendEnvelopeCodec());
+    staleWorldChannel.close();
+    BackendConnectionManager.EndpointKey worldKey =
+      new BackendConnectionManager.EndpointKey(ServiceType.WORLD, "127.0.0.1", 9996);
+    session.getBackendStreams().put(worldKey, staleWorldChannel);
+
+    EmbeddedChannel reconnectedWorldChannel = new EmbeddedChannel(new BackendEnvelopeCodec());
+    QuicStreamChannel streamProxy = (QuicStreamChannel) Proxy.newProxyInstance(
+      QuicStreamChannel.class.getClassLoader(),
+      new Class<?>[]{QuicStreamChannel.class},
+      (proxy, method, args) -> {
+        Method target = reconnectedWorldChannel.getClass().getMethod(method.getName(), method.getParameterTypes());
+        return target.invoke(reconnectedWorldChannel, args);
+      }
+    );
+    QuicChannel quicChannelProxy = (QuicChannel) Proxy.newProxyInstance(
+      QuicChannel.class.getClassLoader(),
+      new Class<?>[]{QuicChannel.class},
+      (proxy, method, args) -> {
+        if ("createStream".equals(method.getName()) && args != null && args.length >= 2) {
+          Promise<QuicStreamChannel> streamPromise = reconnectedWorldChannel.eventLoop().newPromise();
+          streamPromise.setSuccess(streamProxy);
+          return streamPromise;
+        }
+        throw new UnsupportedOperationException("Unexpected QuicChannel call: " + method.getName());
+      }
+    );
+
+    LoginServerProperties loginProps = new LoginServerProperties();
+    LobbyServerProperties lobbyProps = new LobbyServerProperties();
+    BackendConnectionManager reconnectConnMgr = new BackendConnectionManager(loginProps, lobbyProps) {
+      @Override
+      public Future<QuicChannel> getConnection(short serviceId, String host, int port, EventLoop eventLoop) {
+        Promise<QuicChannel> p = eventLoop.newPromise();
+        p.setSuccess(quicChannelProxy);
+        return p;
+      }
+    };
+
+    try {
+      SetSessionZoneHandler handler = new SetSessionZoneHandler(reconnectConnMgr);
+      handler.setControlRouter(new IndexedPacketRouter());
+      ZoneTransferRequestControlMessage req = new ZoneTransferRequestControlMessage(230, 231, 1f, 2f, 3f, 90f, 0f, 1000);
+
+      handler.handleTransferRequest(oldZoneCtx, req);
+      oldZoneChannel.runPendingTasks();
+      reconnectedWorldChannel.runPendingTasks();
+
+      assertThat(session.getBackendStreams().get(worldKey)).isSameAs(streamProxy);
+      assertThat((Object) oldZoneChannel.readOutbound()).isNull();
+      assertThat((Object) clientChannel.readOutbound()).isNull();
+
+      ZoneTransferRequestControlMessage forwarded = (ZoneTransferRequestControlMessage) decodeBackendPacket(reconnectedWorldChannel);
+      assertThat(forwarded).isEqualTo(req);
+    } finally {
+      reconnectedWorldChannel.finishAndReleaseAll();
+      staleWorldChannel.finishAndReleaseAll();
       oldZoneChannel.finishAndReleaseAll();
       clientChannel.finishAndReleaseAll();
     }

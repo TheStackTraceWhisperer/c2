@@ -32,7 +32,6 @@ import com.example.zone.spatial.SpatialGrid;
 import com.example.zone.state.ZoneEntityState;
 import io.micronaut.core.annotation.Nullable;
 import io.netty.channel.ChannelHandlerContext;
-import io.netty.util.concurrent.EventExecutor;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import jakarta.inject.Inject;
@@ -43,6 +42,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+
+import static com.example.common.protocol.EventLoopTasks.runOnChannelEventLoop;
 import java.util.Optional;
 import java.util.Queue;
 import java.util.Set;
@@ -872,18 +873,6 @@ public class ZoneSimulationEngine {
   private void clearNetworkDirtyFlags() {
     for (ZoneEntityState entity : entities.values()) {
       entity.setNetworkDirty(false);
-    }
-  }
-
-  private void runOnChannelEventLoop(ChannelHandlerContext ctx, Runnable task) {
-    if (ctx == null) {
-      return;
-    }
-    EventExecutor executor = ctx.executor();
-    if (executor == null || executor.inEventLoop()) {
-      task.run();
-    } else {
-      executor.execute(task);
     }
   }
 

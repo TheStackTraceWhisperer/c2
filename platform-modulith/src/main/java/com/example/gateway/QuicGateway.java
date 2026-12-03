@@ -5,6 +5,7 @@ import com.example.common.dto.GatewayErrorResponse;
 import com.example.common.handler.IndexedPacketRouter;
 import com.example.common.protocol.ClientEnvelopeCodec;
 import com.example.common.protocol.MessageType;
+import com.example.common.protocol.NettyFraming;
 import com.example.common.protocol.ProtocolConstants;
 import com.example.config.GatewayProperties;
 import com.example.gateway.handler.SetSessionAuthStateHandler;
@@ -30,8 +31,6 @@ import io.netty.buffer.ByteBuf;
 import io.netty.channel.*;
 import io.netty.channel.nio.NioEventLoopGroup;
 import io.netty.channel.socket.nio.NioDatagramChannel;
-import io.netty.handler.codec.LengthFieldBasedFrameDecoder;
-import io.netty.handler.codec.LengthFieldPrepender;
 import io.netty.handler.ssl.util.SelfSignedCertificate;
 import io.netty.incubator.codec.quic.*;
 import jakarta.annotation.PostConstruct;
@@ -125,8 +124,8 @@ public class QuicGateway {
         protected void initChannel(QuicStreamChannel ch) {
           ch.config().setWriteBufferWaterMark(new WriteBufferWaterMark(32 * 1024, 64 * 1024));
           ch.pipeline().addLast(
-            new LengthFieldBasedFrameDecoder(ProtocolConstants.MAX_FRAME_LENGTH, 0, 4, 0, 4),
-            new LengthFieldPrepender(4),
+            NettyFraming.newLengthFieldDecoder(),
+            NettyFraming.newLengthFieldPrepender(),
             new ClientEnvelopeCodec(),
             new GatewayInboundStreamHandler(QuicGateway.this)
           );

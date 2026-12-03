@@ -15,12 +15,13 @@ import com.example.world.dto.JoinWorldResponse;
 import com.example.world.registry.WorldSessionRegistry;
 import com.example.world.registry.ZoneRegistry;
 import io.netty.channel.ChannelHandlerContext;
-import io.netty.util.concurrent.EventExecutor;
 import jakarta.inject.Singleton;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.Optional;
+
+import static com.example.common.protocol.EventLoopTasks.runOnChannelEventLoop;
 
 @Slf4j
 @Singleton
@@ -115,17 +116,5 @@ public class JoinWorldRequestHandler implements PacketHandler<JoinWorldRequest> 
         ));
       });
     });
-  }
-
-  private void runOnChannelEventLoop(ChannelHandlerContext ctx, Runnable task) {
-    if (ctx == null) {
-      return;
-    }
-    EventExecutor executor = ctx.executor();
-    if (executor == null || executor.inEventLoop()) {
-      task.run();
-    } else {
-      executor.execute(task);
-    }
   }
 }

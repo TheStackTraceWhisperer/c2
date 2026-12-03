@@ -469,6 +469,17 @@ public class WorldScene implements AutoCloseable {
      * Executes the unified 3D rendering pipeline targeting {@code targetFbo} (0 for default window backbuffer).
      */
     private void renderToFramebuffer(int targetFbo, int viewportWidth, int viewportHeight) {
+        FrameRenderContext ctx = buildFrameRenderContext(viewportWidth, viewportHeight);
+
+        renderDirectionalShadowPass(ctx);
+        renderSsaoPass(ctx);
+        prepareMainFramebuffer(targetFbo, ctx);
+        renderSkyAndCelestialLayers(ctx);
+        renderZoneGeometryPasses(ctx);
+        renderActorsAndEffects(targetFbo, ctx);
+    }
+
+    private FrameRenderContext buildFrameRenderContext(int viewportWidth, int viewportHeight) {
         int w = Math.max(1, viewportWidth);
         int h = Math.max(1, viewportHeight);
 
@@ -506,90 +517,8 @@ public class WorldScene implements AutoCloseable {
                 ? new Vector3f(localPlayerActor.getX(), localPlayerActor.getY(), localPlayerActor.getZ())
                 : new Vector3f(cameraWorldPos);
 
-        // 1. Optional Directional Shadow Pass (non-retail override; disabled by default)
         boolean shadowsActive = enableShadows && shadowRenderer != null && !zoneRenderChunks.isEmpty();
-        if (shadowsActive) {
-            Vector3f activeDir = (zoneEnv.bgLight0Color().lengthSquared() >= zoneEnv.bgLight1Color().lengthSquared())
-                    ? zoneEnv.bgLight0Dir()
-                    : zoneEnv.bgLight1Dir();
-            shadowRenderer.computeLightSpaceMatrix(activeDir, shadowTarget, 60.0f, 10.0f, 150.0f);
-            shadowRenderer.beginShadowPass();
-            GL13.glActiveTexture(GL13.GL_TEXTURE0);
-            for (ZoneRenderChunk chunk : zoneRenderChunks) {
-                if (chunk.isEffect() || chunk.buffer().renderBlend()) {
-                    continue;
-                }
-                if (zoneTextureLoader != null) {
-                    GL11.glBindTexture(GL11.GL_TEXTURE_2D, zoneTextureLoader.textureId(chunk.buffer().textureName()));
-                }
-                shadowRenderer.setModelMatrix(chunk.modelMatrix(), chunk.discardThreshold());
-                chunk.buffer().draw();
-            }
-            shadowRenderer.endShadowPass(w, h);
-        }
-
-        // 2. Optional SSAO Geometry & Blur Passes (disabled by default)
         boolean ssaoActive = enableSsao && ssaoRenderer != null && !zoneRenderChunks.isEmpty();
-        if (ssaoActive) {
-            ssaoRenderer.resize(w, h);
-            ssaoRenderer.beginGeometryPass(pMat, vMat);
-            for (ZoneRenderChunk chunk : zoneRenderChunks) {
-                if (chunk.isEffect() || chunk.buffer().renderBlend()) {
-                    continue;
-                }
-                if (!ZoneFrustumCuller.isChunkVisible(chunk.zoneObjectIndex(), indexedZoneObjectIds, visibleZoneObjectIds)) {
-                    continue;
-                }
-                if (chunk.invertCull()) {
-                    GL11.glDisable(GL11.GL_CULL_FACE);
-                } else {
-                    GL11.glEnable(GL11.GL_CULL_FACE);
-                    GL11.glFrontFace(chunk.modelMatrix().determinant() < 0.0f ? GL11.GL_CW : GL11.GL_CCW);
-                }
-                ssaoRenderer.setGeometryModelMatrix(chunk.modelMatrix());
-                chunk.buffer().draw();
-            }
-            GL11.glEnable(GL11.GL_CULL_FACE);
-            GL11.glFrontFace(GL11.GL_CCW);
-            ssaoRenderer.computeSsao(pMat, 3.5f, 0.025f, 1.6f, true);
-        }
-
-        // 3. Clear Target Framebuffer & Main Viewport Setup
-        GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, targetFbo);
-        GL11.glViewport(0, 0, w, h);
-        float bgR = clearR;
-        float bgG = clearG;
-        float bgB = clearB;
-        if (showSkyDome) {
-            bgR = zoneEnv.clearColor().x;
-            bgG = zoneEnv.clearColor().y;
-            bgB = zoneEnv.clearColor().z;
-        }
-        GL11.glClearColor(bgR, bgG, bgB, 1.0f);
-        GL11.glClear(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT);
-        GL11.glEnable(GL11.GL_DEPTH_TEST);
-        GL11.glDepthFunc(GL11.GL_LEQUAL);
-        GL11.glDepthMask(true);
-
-        // 4. Retail Atmospheric Sky Dome & Celestial S05 Sky Layers
-        if (showSkyDome) {
-            if (skyDome != null && zoneEnv.hasDome()) {
-                boolean skyNeedsUpdate = (currentZoneId != lastSkyZoneId)
-                        || !weatherTag.equals(lastSkyWeatherTag)
-                        || (weatherPreset != lastSkyDomePreset)
-                        || Float.isNaN(lastSkyUpdateMinute)
-                        || Math.abs(wrappedMinute - lastSkyUpdateMinute) > 0.25f;
-                if (skyNeedsUpdate) {
-                    skyDome.updateFromEnvironment(zoneEnv);
-                    lastSkyZoneId = currentZoneId;
-                    lastSkyWeatherTag = weatherTag;
-                    lastSkyDomePreset = weatherPreset;
-                    lastSkyUpdateMinute = wrappedMinute;
-                }
-                skyDome.render(pMat, vMat, cameraWorldPos, 1.0f);
-            }
-            renderWeatherSkyLayers(pMat, vMat, cameraWorldPos, zoneEnv, normalizedClock, weatherTag, w, h);
-        }
 
         List<ZonePointLight> pointLights = (loadedZone != null) ? loadedZone.pointLights() : List.of();
         float[] pointLightIntensities = new float[pointLights.size()];
@@ -601,108 +530,251 @@ public class WorldScene implements AutoCloseable {
                 ? weatherParticleSystem.getLightningIntensity()
                 : 0.0f;
 
-        // 5. Zone Geometry Multi-Pass (Opaque & Alpha-Test Pass 0, Blended Pass 1, S05 Effects & Lamps)
-        if (showVisualZone && zoneShader != null && zoneTextureLoader != null && !zoneRenderChunks.isEmpty()) {
-            zoneShader.bind();
-            Matrix4f lightSpaceMat = shadowsActive ? shadowRenderer.getLightSpaceMatrix() : null;
-            zoneShader.setCameraWorldPos(cameraWorldPos);
-            bindZoneShaderEnvironment(zoneEnv, lightSpaceMat, shadowsActive, ssaoActive, lightningBoost, w, h);
-            zoneShader.resetSceneryState();
+        return new FrameRenderContext(
+                w, h, pMat, vMat, proj, view, visibleZoneObjectIds, envTable, zoneEnv,
+                normalizedClock, wrappedMinute, weatherTag, cameraWorldPos, shadowTarget,
+                shadowsActive, ssaoActive, lightningBoost, pointLights, pointLightIntensities
+        );
+    }
 
-            if (shadowsActive) {
-                GL13.glActiveTexture(GL13.GL_TEXTURE2);
-                GL11.glBindTexture(GL11.GL_TEXTURE_2D, shadowRenderer.getDepthTextureId());
+    /** 1. Optional Directional Shadow Pass (non-retail override; disabled by default). */
+    private void renderDirectionalShadowPass(FrameRenderContext ctx) {
+        if (!ctx.shadowsActive()) {
+            return;
+        }
+        ZoneEnvironmentTable.ResolvedEnvironment zoneEnv = ctx.zoneEnv();
+        Vector3f activeDir = (zoneEnv.bgLight0Color().lengthSquared() >= zoneEnv.bgLight1Color().lengthSquared())
+                ? zoneEnv.bgLight0Dir()
+                : zoneEnv.bgLight1Dir();
+        shadowRenderer.computeLightSpaceMatrix(activeDir, ctx.shadowTarget(), 60.0f, 10.0f, 150.0f);
+        shadowRenderer.beginShadowPass();
+        GL13.glActiveTexture(GL13.GL_TEXTURE0);
+        for (ZoneRenderChunk chunk : zoneRenderChunks) {
+            if (chunk.isEffect() || chunk.buffer().renderBlend()) {
+                continue;
             }
-            if (ssaoActive) {
-                GL13.glActiveTexture(GL13.GL_TEXTURE3);
-                GL11.glBindTexture(GL11.GL_TEXTURE_2D, ssaoRenderer.getFinalSsaoTextureId(true));
+            if (zoneTextureLoader != null) {
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, zoneTextureLoader.textureId(chunk.buffer().textureName()));
             }
-            GL13.glActiveTexture(GL13.GL_TEXTURE0);
+            shadowRenderer.setModelMatrix(chunk.modelMatrix(), chunk.discardThreshold());
+            chunk.buffer().draw();
+        }
+        shadowRenderer.endShadowPass(ctx.viewportWidth(), ctx.viewportHeight());
+    }
 
-            String boundEnvLink = "";
-            int drawnChunks = 0;
-            int culledChunks = 0;
-            for (int pass = 0; pass < 2; pass++) {
-                boolean blendedPass = (pass == 1);
-                zoneShader.setOpaquePass(!blendedPass);
-                GL11.glDepthMask(!blendedPass);
-                if (blendedPass) {
-                    GL11.glEnable(GL11.GL_BLEND);
-                    GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-                    GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
-                    GL11.glPolygonOffset(-1.0f, -1.0f);
-                } else {
-                    GL11.glDisable(GL11.GL_BLEND);
-                    GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
-                }
-                for (ZoneRenderChunk chunk : zoneRenderChunks) {
-                    if (chunk.isEffect() || chunk.buffer().renderBlend() != blendedPass) {
-                        continue;
-                    }
-                    if (!ZoneFrustumCuller.isChunkVisible(chunk.zoneObjectIndex(), indexedZoneObjectIds, visibleZoneObjectIds)) {
-                        culledChunks++;
-                        continue;
-                    }
-                    drawnChunks++;
-
-                    String envLink = chunk.environmentLink();
-                    if (!envLink.equals(boundEnvLink)) {
-                        boundEnvLink = envLink;
-                        ZoneEnvironmentTable.ResolvedEnvironment chunkEnv = (!envLink.isEmpty() && envTable != null && !envTable.isEmpty())
-                                ? envTable.resolve(weatherTag, wrappedMinute, envLink).orElse(zoneEnv)
-                                : zoneEnv;
-                        bindZoneShaderEnvironment(chunkEnv, lightSpaceMat, shadowsActive, ssaoActive, lightningBoost, w, h);
-                    }
-
-                    uploadChunkPointLights(chunk, pointLights, pointLightIntensities);
-                    zoneShader.setDiscardThreshold(chunk.discardThreshold());
-                    zoneShader.setMatrices(pMat, vMat, chunk.modelMatrix());
-
-                    if (chunk.invertCull()) {
-                        GL11.glDisable(GL11.GL_CULL_FACE);
-                    } else {
-                        GL11.glEnable(GL11.GL_CULL_FACE);
-                        boolean inverted = chunk.modelMatrix().determinant() < 0.0f;
-                        GL11.glFrontFace(inverted ? GL11.GL_CW : GL11.GL_CCW);
-                    }
-
-                    GL11.glBindTexture(GL11.GL_TEXTURE_2D, zoneTextureLoader.textureId(chunk.buffer().textureName()));
-                    chunk.buffer().draw();
-                }
+    /** 2. Optional SSAO Geometry & Blur Passes (disabled by default). */
+    private void renderSsaoPass(FrameRenderContext ctx) {
+        if (!ctx.ssaoActive()) {
+            return;
+        }
+        ssaoRenderer.resize(ctx.viewportWidth(), ctx.viewportHeight());
+        ssaoRenderer.beginGeometryPass(ctx.projectionMatrix(), ctx.viewMatrix());
+        for (ZoneRenderChunk chunk : zoneRenderChunks) {
+            if (chunk.isEffect() || chunk.buffer().renderBlend()) {
+                continue;
             }
-            GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
-            zoneShader.clearPointLights();
-            if (!boundEnvLink.isEmpty()) {
-                bindZoneShaderEnvironment(zoneEnv, lightSpaceMat, shadowsActive, ssaoActive, lightningBoost, w, h);
+            if (!ZoneFrustumCuller.isChunkVisible(chunk.zoneObjectIndex(), indexedZoneObjectIds, ctx.visibleZoneObjectIds())) {
+                continue;
             }
+            if (chunk.invertCull()) {
+                GL11.glDisable(GL11.GL_CULL_FACE);
+            } else {
+                GL11.glEnable(GL11.GL_CULL_FACE);
+                GL11.glFrontFace(chunk.modelMatrix().determinant() < 0.0f ? GL11.GL_CW : GL11.GL_CCW);
+            }
+            ssaoRenderer.setGeometryModelMatrix(chunk.modelMatrix());
+            chunk.buffer().draw();
+        }
+        GL11.glEnable(GL11.GL_CULL_FACE);
+        GL11.glFrontFace(GL11.GL_CCW);
+        ssaoRenderer.computeSsao(ctx.projectionMatrix(), 3.5f, 0.025f, 1.6f, true);
+    }
 
-            drawnChunks += renderAmbientZoneEffects(pMat, vMat, cameraWorldPos, zoneEnv, normalizedClock);
+    /** 3. Clear Target Framebuffer & Main Viewport Setup. */
+    private void prepareMainFramebuffer(int targetFbo, FrameRenderContext ctx) {
+        GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, targetFbo);
+        GL11.glViewport(0, 0, ctx.viewportWidth(), ctx.viewportHeight());
+        float bgR = clearR;
+        float bgG = clearG;
+        float bgB = clearB;
+        if (showSkyDome) {
+            bgR = ctx.zoneEnv().clearColor().x;
+            bgG = ctx.zoneEnv().clearColor().y;
+            bgB = ctx.zoneEnv().clearColor().z;
+        }
+        GL11.glClearColor(bgR, bgG, bgB, 1.0f);
+        GL11.glClear(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT);
+        GL11.glEnable(GL11.GL_DEPTH_TEST);
+        GL11.glDepthFunc(GL11.GL_LEQUAL);
+        GL11.glDepthMask(true);
+    }
 
-            this.lastDrawnZoneChunkCount = drawnChunks;
-            this.lastCulledZoneChunkCount = culledChunks;
-            GL14.glBlendEquation(GL14.GL_FUNC_ADD);
-            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-            GL11.glDisable(GL11.GL_BLEND);
-            GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
-            GL11.glDepthMask(true);
-            GL11.glEnable(GL11.GL_CULL_FACE);
-            GL11.glFrontFace(GL11.GL_CCW);
-            zoneShader.setOpaquePass(false);
-            zoneShader.resetSceneryState();
-            zoneShader.setFog(enableFog, zoneEnv.fogStart(), zoneEnv.fogEnd(), zoneEnv.fogColor());
-        } else {
+    /** 4. Retail Atmospheric Sky Dome & Celestial S05 Sky Layers. */
+    private void renderSkyAndCelestialLayers(FrameRenderContext ctx) {
+        if (!showSkyDome) {
+            return;
+        }
+        if (skyDome != null && ctx.zoneEnv().hasDome()) {
+            boolean skyNeedsUpdate = (currentZoneId != lastSkyZoneId)
+                    || !ctx.weatherTag().equals(lastSkyWeatherTag)
+                    || (weatherPreset != lastSkyDomePreset)
+                    || Float.isNaN(lastSkyUpdateMinute)
+                    || Math.abs(ctx.wrappedMinute() - lastSkyUpdateMinute) > 0.25f;
+            if (skyNeedsUpdate) {
+                skyDome.updateFromEnvironment(ctx.zoneEnv());
+                lastSkyZoneId = currentZoneId;
+                lastSkyWeatherTag = ctx.weatherTag();
+                lastSkyDomePreset = weatherPreset;
+                lastSkyUpdateMinute = ctx.wrappedMinute();
+            }
+            skyDome.render(ctx.projectionMatrix(), ctx.viewMatrix(), ctx.cameraWorldPos(), 1.0f);
+        }
+        renderWeatherSkyLayers(
+                ctx.projectionMatrix(),
+                ctx.viewMatrix(),
+                ctx.cameraWorldPos(),
+                ctx.zoneEnv(),
+                ctx.normalizedClock(),
+                ctx.weatherTag(),
+                ctx.viewportWidth(),
+                ctx.viewportHeight()
+        );
+    }
+
+    /** 5. Zone Geometry Multi-Pass (Opaque & Alpha-Test Pass 0, Blended Pass 1, S05 Effects & Lamps). */
+    private void renderZoneGeometryPasses(FrameRenderContext ctx) {
+        if (!(showVisualZone && zoneShader != null && zoneTextureLoader != null && !zoneRenderChunks.isEmpty())) {
             this.lastDrawnZoneChunkCount = 0;
             this.lastCulledZoneChunkCount = 0;
+            return;
         }
 
+        int w = ctx.viewportWidth();
+        int h = ctx.viewportHeight();
+        zoneShader.bind();
+        Matrix4f lightSpaceMat = ctx.shadowsActive() ? shadowRenderer.getLightSpaceMatrix() : null;
+        zoneShader.setCameraWorldPos(ctx.cameraWorldPos());
+        bindZoneShaderEnvironment(ctx.zoneEnv(), lightSpaceMat, ctx.shadowsActive(), ctx.ssaoActive(), ctx.lightningBoost(), w, h);
+        zoneShader.resetSceneryState();
+
+        if (ctx.shadowsActive()) {
+            GL13.glActiveTexture(GL13.GL_TEXTURE2);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, shadowRenderer.getDepthTextureId());
+        }
+        if (ctx.ssaoActive()) {
+            GL13.glActiveTexture(GL13.GL_TEXTURE3);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, ssaoRenderer.getFinalSsaoTextureId(true));
+        }
+        GL13.glActiveTexture(GL13.GL_TEXTURE0);
+
+        ZonePassState passState = new ZonePassState();
+        renderZoneGeometryPass(ctx, false, lightSpaceMat, passState);
+        renderZoneGeometryPass(ctx, true, lightSpaceMat, passState);
+
+        GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
+        zoneShader.clearPointLights();
+        if (!passState.boundEnvLink.isEmpty()) {
+            bindZoneShaderEnvironment(ctx.zoneEnv(), lightSpaceMat, ctx.shadowsActive(), ctx.ssaoActive(), ctx.lightningBoost(), w, h);
+        }
+
+        int drawnChunks = passState.drawnChunks
+                + renderAmbientZoneEffects(ctx.projectionMatrix(), ctx.viewMatrix(), ctx.cameraWorldPos(), ctx.zoneEnv(), ctx.normalizedClock());
+
+        this.lastDrawnZoneChunkCount = drawnChunks;
+        this.lastCulledZoneChunkCount = passState.culledChunks;
+        GL14.glBlendEquation(GL14.GL_FUNC_ADD);
+        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        GL11.glDisable(GL11.GL_BLEND);
+        GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
+        GL11.glDepthMask(true);
+        GL11.glEnable(GL11.GL_CULL_FACE);
+        GL11.glFrontFace(GL11.GL_CCW);
+        zoneShader.setOpaquePass(false);
+        zoneShader.resetSceneryState();
+        zoneShader.setFog(enableFog, ctx.zoneEnv().fogStart(), ctx.zoneEnv().fogEnd(), ctx.zoneEnv().fogColor());
+    }
+
+    private void renderZoneGeometryPass(
+            FrameRenderContext ctx,
+            boolean blendedPass,
+            Matrix4f lightSpaceMat,
+            ZonePassState passState
+    ) {
+        zoneShader.setOpaquePass(!blendedPass);
+        GL11.glDepthMask(!blendedPass);
+        if (blendedPass) {
+            GL11.glEnable(GL11.GL_BLEND);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
+            GL11.glPolygonOffset(-1.0f, -1.0f);
+        } else {
+            GL11.glDisable(GL11.GL_BLEND);
+            GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
+        }
+
+        ZoneEnvironmentTable envTable = ctx.envTable();
+        for (ZoneRenderChunk chunk : zoneRenderChunks) {
+            if (chunk.isEffect() || chunk.buffer().renderBlend() != blendedPass) {
+                continue;
+            }
+            if (!ZoneFrustumCuller.isChunkVisible(chunk.zoneObjectIndex(), indexedZoneObjectIds, ctx.visibleZoneObjectIds())) {
+                passState.culledChunks++;
+                continue;
+            }
+            passState.drawnChunks++;
+
+            String envLink = chunk.environmentLink();
+            if (!envLink.equals(passState.boundEnvLink)) {
+                passState.boundEnvLink = envLink;
+                ZoneEnvironmentTable.ResolvedEnvironment chunkEnv = (!envLink.isEmpty() && envTable != null && !envTable.isEmpty())
+                        ? envTable.resolve(ctx.weatherTag(), ctx.wrappedMinute(), envLink).orElse(ctx.zoneEnv())
+                        : ctx.zoneEnv();
+                bindZoneShaderEnvironment(
+                        chunkEnv,
+                        lightSpaceMat,
+                        ctx.shadowsActive(),
+                        ctx.ssaoActive(),
+                        ctx.lightningBoost(),
+                        ctx.viewportWidth(),
+                        ctx.viewportHeight()
+                );
+            }
+
+            uploadChunkPointLights(chunk, ctx.pointLights(), ctx.pointLightIntensities());
+            zoneShader.setDiscardThreshold(chunk.discardThreshold());
+            zoneShader.setMatrices(ctx.projectionMatrix(), ctx.viewMatrix(), chunk.modelMatrix());
+
+            if (chunk.invertCull()) {
+                GL11.glDisable(GL11.GL_CULL_FACE);
+            } else {
+                GL11.glEnable(GL11.GL_CULL_FACE);
+                boolean inverted = chunk.modelMatrix().determinant() < 0.0f;
+                GL11.glFrontFace(inverted ? GL11.GL_CW : GL11.GL_CCW);
+            }
+
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, zoneTextureLoader.textureId(chunk.buffer().textureName()));
+            chunk.buffer().draw();
+        }
+    }
+
+    /** 6-9. Skinned Actors, Actor Ground Shadows, Debug/Zoneline Overlays, and Weather Particles. */
+    private void renderActorsAndEffects(int targetFbo, FrameRenderContext ctx) {
         // 6. Animated Skinned Character Actors Pass (Retail S2F actor lighting, floor lamp & fog)
         if (showCharacterModels && characterShader != null) {
             for (SceneActor actor : actors.values()) {
                 if (!actor.isVisible()) {
                     continue;
                 }
-                configureActorLighting(actor, envTable, zoneEnv, weatherTag, wrappedMinute, pointLights, pointLightIntensities);
-                actor.render(characterShader, pMat, vMat);
+                configureActorLighting(
+                        actor,
+                        ctx.envTable(),
+                        ctx.zoneEnv(),
+                        ctx.weatherTag(),
+                        ctx.wrappedMinute(),
+                        ctx.pointLights(),
+                        ctx.pointLightIntensities()
+                );
+                actor.render(characterShader, ctx.projectionMatrix(), ctx.viewMatrix());
             }
         }
 
@@ -716,25 +788,29 @@ public class WorldScene implements AutoCloseable {
                 && !actors.isEmpty()) {
             actorShadowRenderer.renderShadows(
                     targetFbo,
-                    w,
-                    h,
-                    pMat,
-                    vMat,
-                    cameraWorldPos,
+                    ctx.viewportWidth(),
+                    ctx.viewportHeight(),
+                    ctx.projectionMatrix(),
+                    ctx.viewMatrix(),
+                    ctx.cameraWorldPos(),
                     actors.values(),
                     characterShader,
                     loadedZone.collisionSystem().collisionMap(),
-                    pointLights,
-                    pointLightIntensities,
-                    zoneEnv,
+                    ctx.pointLights(),
+                    ctx.pointLightIntensities(),
+                    ctx.zoneEnv(),
                     actorShadowMode
             );
         }
 
-        // 8. Collision Wireframe / Cylinder Markers Pass
+        renderOverlayPasses(ctx);
+    }
+
+    /** 8-9. Collision Wireframe/Markers, 1px Active Retail Zone Line Overlay, and Weather Particles. */
+    private void renderOverlayPasses(FrameRenderContext ctx) {
         if (collisionRenderer != null) {
             if (showCollisionMesh) {
-                collisionRenderer.render(proj, view, true);
+                collisionRenderer.render(ctx.projectionArray(), ctx.viewArray(), true);
             }
             if (showCollisionMarkers) {
                 for (SceneActor actor : actors.values()) {
@@ -742,20 +818,27 @@ public class WorldScene implements AutoCloseable {
                     float r = isNpc ? 0.95f : 0.20f;
                     float g = isNpc ? 0.78f : 0.70f;
                     float b = isNpc ? 0.22f : 1.00f;
-                    collisionRenderer.renderRemoteMarker(actor.getX(), actor.getY(), actor.getZ(), actor.getYaw(), r, g, b, proj, view);
+                    collisionRenderer.renderRemoteMarker(
+                            actor.getX(), actor.getY(), actor.getZ(), actor.getYaw(),
+                            r, g, b, ctx.projectionArray(), ctx.viewArray()
+                    );
                 }
             }
         }
 
-        // 8b. 1px Active Retail Zone Line Overlay Pass
         if (renderZoneLines && zoneLineRenderer != null) {
-            zoneLineRenderer.render(proj, view);
+            zoneLineRenderer.render(ctx.projectionArray(), ctx.viewArray());
         }
 
-        // 9. Weather Particles Pass
         if (showWeather && weatherParticleSystem != null) {
-            weatherParticleSystem.render(pMat, vMat, weatherPreset);
+            weatherParticleSystem.render(ctx.projectionMatrix(), ctx.viewMatrix(), weatherPreset);
         }
+    }
+
+    private static final class ZonePassState {
+        String boundEnvLink = "";
+        int drawnChunks = 0;
+        int culledChunks = 0;
     }
 
     public byte[] loadZoneBytes(int zoneId) {

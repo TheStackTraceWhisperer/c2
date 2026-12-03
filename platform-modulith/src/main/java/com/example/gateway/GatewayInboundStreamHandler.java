@@ -4,28 +4,24 @@ import com.example.common.codec.ForySerializationProvider;
 import com.example.common.dto.GatewayErrorResponse;
 import com.example.common.protocol.ClientEnvelope;
 import com.example.common.protocol.MessageType;
-import com.example.common.protocol.ProtocolConstants;
 import com.example.common.protocol.ServiceType;
 import com.example.gateway.BackendConnectionManager.EndpointKey;
 import com.example.gateway.session.ClientSession;
 import com.example.server.protocol.BackendEnvelope;
-import com.example.server.protocol.BackendEnvelopeCodec;
 import com.example.server.protocol.EndpointTarget;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.*;
 import io.netty.handler.codec.CorruptedFrameException;
-import io.netty.handler.codec.LengthFieldBasedFrameDecoder;
-import io.netty.handler.codec.LengthFieldPrepender;
 import io.netty.handler.codec.TooLongFrameException;
 import io.netty.incubator.codec.quic.QuicChannel;
 import io.netty.incubator.codec.quic.QuicStreamChannel;
-import io.netty.incubator.codec.quic.QuicStreamType;
 import io.netty.util.ReferenceCountUtil;
 import io.netty.util.concurrent.Future;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.Map;
+import java.util.Optional;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -49,55 +45,17 @@ public class GatewayInboundStreamHandler extends SimpleChannelInboundHandler<Cli
     }
     long sessionId = (session != null) ? session.getSessionId() : 0L;
 
-    if (session != null && !session.getRateLimiter().tryConsume()) {
-      log.warn("[GATEWAY-RATELIMIT] Dropped packet svc: {}, msg: {} from Session #{} (Rate limit exceeded). Terminating connection.",
-        msg.serviceId(), msg.messageId(), sessionId);
-      sendErrorAndSever(ctx, clientStream, new GatewayErrorResponse(
-        GatewayErrorResponse.ERROR_RATE_LIMITED,
-        msg.serviceId(),
-        msg.messageId(),
-        "Rate limit exceeded"
-      ));
-      return;
-    }
-
-    if (msg.serviceId() == ServiceType.GATEWAY
-      || msg.messageId() < 50
-      || msg.messageId() == MessageType.SESSION_DISCONNECTED) {
-      log.warn("[GATEWAY-SECURITY] Blocked spoofed/internal packet svc: {}, msg: {} from Session #{}. Terminating connection.",
-        msg.serviceId(), msg.messageId(), sessionId);
-      sendErrorAndSever(ctx, clientStream, new GatewayErrorResponse(
-        GatewayErrorResponse.ERROR_MALFORMED_PAYLOAD,
-        msg.serviceId(),
-        msg.messageId(),
-        "Forbidden internal or reserved message type"
-      ));
-      return;
-    }
-
-    if ((msg.serviceId() == ServiceType.LOBBY || msg.serviceId() == ServiceType.WORLD || msg.serviceId() == ServiceType.ZONE)
-      && (session == null || !session.isAuthenticated())) {
-      log.warn("[GATEWAY-SECURITY] Blocked unauthenticated access to svc {} from Session #{}. Terminating connection.",
-        msg.serviceId(), sessionId);
-      sendErrorAndSever(ctx, clientStream, new GatewayErrorResponse(
-        GatewayErrorResponse.ERROR_UNAUTHENTICATED,
-        msg.serviceId(),
-        msg.messageId(),
-        "Unauthenticated request"
-      ));
-      return;
-    }
-
-    if ((msg.serviceId() == ServiceType.WORLD || msg.serviceId() == ServiceType.ZONE)
-      && (session == null || session.getCharacterId() == 0L)) {
-      log.warn("[GATEWAY-SECURITY] Blocked out-of-state packet to svc {} from Session #{}. Terminating connection.",
-        msg.serviceId(), sessionId);
-      sendErrorAndSever(ctx, clientStream, new GatewayErrorResponse(
-        GatewayErrorResponse.ERROR_INVALID_SESSION_STATE,
-        msg.serviceId(),
-        msg.messageId(),
-        "Character not selected"
-      ));
+    Optional<GatewayIngressValidator.IngressRejection> rejection = GatewayIngressValidator.validate(msg, session);
+    if (rejection.isPresent()) {
+      GatewayIngressValidator.IngressRejection r = rejection.get();
+      log.warn("[{}] {} svc: {}, msg: {} from Session #{}.{}",
+        r.logTag(), r.logReason(), msg.serviceId(), msg.messageId(), sessionId,
+        r.severConnection() ? " Terminating connection." : "");
+      if (r.severConnection()) {
+        sendErrorAndSever(ctx, clientStream, r.error());
+      } else {
+        sendError(ctx, r.error());
+      }
       return;
     }
 
@@ -171,42 +129,31 @@ public class GatewayInboundStreamHandler extends SimpleChannelInboundHandler<Cli
     gateway.getConnectionManager().getConnection(endpointKey.serviceId(), endpointKey.host(), endpointKey.port(), ctx.channel().eventLoop())
       .addListener((Future<QuicChannel> connFuture) -> {
         if (!connFuture.isSuccess()) {
-          runOnClientEventLoop(ctx, () -> handleConnectFailure(ctx, endpointKey, connFuture.cause()));
+          BackendStreamFactory.runOnEventLoop(
+            ctx.channel().eventLoop(),
+            () -> handleConnectFailure(ctx, endpointKey, connFuture.cause())
+          );
           return;
         }
 
         QuicChannel backendQuicChannel = connFuture.getNow();
-        backendQuicChannel.createStream(QuicStreamType.BIDIRECTIONAL, new ChannelInitializer<QuicStreamChannel>() {
-          @Override
-          protected void initChannel(QuicStreamChannel ch) {
-            ch.config().setWriteBufferWaterMark(new WriteBufferWaterMark(32 * 1024, 64 * 1024));
-            ch.pipeline().addLast(
-              new LengthFieldBasedFrameDecoder(ProtocolConstants.MAX_FRAME_LENGTH, 0, 4, 0, 4),
-              new LengthFieldPrepender(4),
-              new BackendEnvelopeCodec(),
-              new GatewayBackendRelayHandler(ctx.channel(), session, gateway.getControlRouter())
-            );
-          }
-        }).addListener((Future<QuicStreamChannel> streamFuture) -> {
-          if (streamFuture.isSuccess()) {
-            QuicStreamChannel ch = streamFuture.getNow();
-            runOnClientEventLoop(ctx, () -> handleStreamSuccess(ctx, session, endpointKey, ch));
-          } else {
-            runOnClientEventLoop(ctx, () -> handleStreamFailure(ctx, endpointKey, streamFuture.cause()));
-          }
-        });
+        BackendStreamFactory.openBidirectionalStream(
+            backendQuicChannel, ctx.channel(), session, gateway.getControlRouter())
+          .addListener((Future<QuicStreamChannel> streamFuture) -> {
+            if (streamFuture.isSuccess()) {
+              QuicStreamChannel ch = streamFuture.getNow();
+              BackendStreamFactory.runOnEventLoop(
+                ctx.channel().eventLoop(),
+                () -> handleStreamSuccess(ctx, session, endpointKey, ch)
+              );
+            } else {
+              BackendStreamFactory.runOnEventLoop(
+                ctx.channel().eventLoop(),
+                () -> handleStreamFailure(ctx, endpointKey, streamFuture.cause())
+              );
+            }
+          });
       });
-  }
-
-  private void runOnClientEventLoop(ChannelHandlerContext ctx, Runnable task) {
-    EventLoop eventLoop = ctx.channel().eventLoop();
-    if (eventLoop == null || eventLoop.inEventLoop()) {
-      task.run();
-    } else if (!eventLoop.isShuttingDown()) {
-      eventLoop.execute(task);
-    } else {
-      task.run();
-    }
   }
 
   private void handleConnectFailure(ChannelHandlerContext ctx, EndpointKey endpointKey, Throwable cause) {
@@ -256,7 +203,7 @@ public class GatewayInboundStreamHandler extends SimpleChannelInboundHandler<Cli
       ch.closeFuture().addListener((ChannelFutureListener) f -> {
         session.getBackendStreams().remove(endpointKey, ch);
         if (ctx.channel().isActive() && GatewayBackendRelayHandler.allBackendStreamsWritable(session)) {
-          runOnClientEventLoop(ctx, () -> {
+          BackendStreamFactory.runOnEventLoop(ctx.channel().eventLoop(), () -> {
             if (ctx.channel().isActive()) {
               ctx.channel().config().setAutoRead(true);
             }
@@ -313,15 +260,11 @@ public class GatewayInboundStreamHandler extends SimpleChannelInboundHandler<Cli
       boolean allBackendsWritable = true;
       for (Channel stream : session.getBackendStreams().values()) {
         if (stream.isActive()) {
-          if (stream.eventLoop() != null && !stream.eventLoop().inEventLoop()) {
-            stream.eventLoop().execute(() -> {
-              if (stream.isActive()) {
-                stream.config().setAutoRead(writable);
-              }
-            });
-          } else {
-            stream.config().setAutoRead(writable);
-          }
+          BackendStreamFactory.runOnEventLoop(stream.eventLoop(), () -> {
+            if (stream.isActive()) {
+              stream.config().setAutoRead(writable);
+            }
+          });
           if (!stream.isWritable()) {
             allBackendsWritable = false;
           }

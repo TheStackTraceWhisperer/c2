@@ -109,15 +109,11 @@ public class GatewayBackendRelayHandler extends SimpleChannelInboundHandler<Back
     if (!clientStreamChannel.isActive()) {
       return;
     }
-    if (clientStreamChannel.eventLoop() != null && !clientStreamChannel.eventLoop().inEventLoop()) {
-      clientStreamChannel.eventLoop().execute(() -> {
-        if (clientStreamChannel.isActive()) {
-          clientStreamChannel.config().setAutoRead(autoRead);
-        }
-      });
-    } else {
-      clientStreamChannel.config().setAutoRead(autoRead);
-    }
+    BackendStreamFactory.runOnEventLoop(clientStreamChannel.eventLoop(), () -> {
+      if (clientStreamChannel.isActive()) {
+        clientStreamChannel.config().setAutoRead(autoRead);
+      }
+    });
   }
 
   @Override

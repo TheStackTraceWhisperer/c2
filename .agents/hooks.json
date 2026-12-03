@@ -1,0 +1,12 @@
+{
+  "java-quality-ratchet": {
+    "enabled": true,
+    "Stop": [
+      {
+        "type": "command",
+        "command": "../scripts/quality-ratchet-hook.sh",
+        "timeout": 120
+      }
+    ]
+  }
+}

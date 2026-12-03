@@ -8,6 +8,7 @@ import com.example.common.handler.IndexedPacketRouter;
 import com.example.common.handler.PacketHandler;
 import com.example.common.protocol.ClientEnvelopeCodec;
 import com.example.common.protocol.MessageType;
+import com.example.common.protocol.NettyFraming;
 import com.example.common.protocol.PacketMessage;
 import com.example.common.protocol.ProtocolConstants;
 import com.example.login.dto.ReconnectRequest;
@@ -16,8 +17,6 @@ import io.netty.buffer.ByteBuf;
 import io.netty.channel.*;
 import io.netty.channel.nio.NioEventLoopGroup;
 import io.netty.channel.socket.nio.NioDatagramChannel;
-import io.netty.handler.codec.LengthFieldBasedFrameDecoder;
-import io.netty.handler.codec.LengthFieldPrepender;
 import io.netty.handler.ssl.util.InsecureTrustManagerFactory;
 import io.netty.incubator.codec.quic.*;
 import io.netty.util.concurrent.EventExecutor;
@@ -187,8 +186,8 @@ public class QuicClient implements AutoCloseable {
             protected void initChannel(QuicStreamChannel ch) {
               ch.config().setAllowHalfClosure(false);
               ch.pipeline().addLast(
-                new LengthFieldBasedFrameDecoder(ProtocolConstants.MAX_FRAME_LENGTH, 0, 4, 0, 4),
-                new LengthFieldPrepender(4),
+                NettyFraming.newLengthFieldDecoder(),
+                NettyFraming.newLengthFieldPrepender(),
                 new ClientEnvelopeCodec(),
                 new ClientEnvelopePayloadDecoder(),
                 new ClientMessageEncoder(),

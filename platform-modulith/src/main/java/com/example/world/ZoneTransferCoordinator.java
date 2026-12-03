@@ -16,13 +16,14 @@ import com.example.world.registry.WorldSessionRegistry;
 import com.example.world.registry.ZoneRegistry;
 import io.micronaut.core.annotation.Nullable;
 import io.netty.channel.ChannelHandlerContext;
-import io.netty.util.concurrent.EventExecutor;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+
+import static com.example.common.protocol.EventLoopTasks.runOnChannelEventLoop;
 
 /**
  * Coordinates authoritative cross-zone player transfers, rollback tracking, DB persistence,
@@ -315,17 +316,5 @@ public class ZoneTransferCoordinator {
         ctx.writeAndFlush(new ZoneTransferAbortedControlMessage(sourceZoneId, targetZoneId, message));
       }
     });
-  }
-
-  private static void runOnChannelEventLoop(ChannelHandlerContext ctx, Runnable task) {
-    if (ctx == null) {
-      return;
-    }
-    EventExecutor executor = ctx.executor();
-    if (executor == null || executor.inEventLoop()) {
-      task.run();
-    } else {
-      executor.execute(task);
-    }
   }
 }

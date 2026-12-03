@@ -3,6 +3,7 @@ package com.example.gateway;
 import com.example.common.codec.ForySerializationProvider;
 import com.example.common.dto.PingMessage;
 import com.example.common.protocol.MessageType;
+import com.example.common.protocol.NettyFraming;
 import com.example.common.protocol.ProtocolConstants;
 import com.example.common.protocol.ServiceType;
 import com.example.config.LobbyServerProperties;
@@ -15,8 +16,6 @@ import io.netty.bootstrap.Bootstrap;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.*;
 import io.netty.channel.socket.nio.NioDatagramChannel;
-import io.netty.handler.codec.LengthFieldBasedFrameDecoder;
-import io.netty.handler.codec.LengthFieldPrepender;
 import io.netty.handler.ssl.util.InsecureTrustManagerFactory;
 import io.netty.handler.timeout.IdleStateEvent;
 import io.netty.handler.timeout.IdleStateHandler;
@@ -167,8 +166,8 @@ public class BackendConnectionManager {
       @Override
       protected void initChannel(QuicStreamChannel ch) {
         ch.pipeline().addLast(
-          new LengthFieldBasedFrameDecoder(ProtocolConstants.MAX_FRAME_LENGTH, 0, 4, 0, 4),
-          new LengthFieldPrepender(4),
+          NettyFraming.newLengthFieldDecoder(),
+          NettyFraming.newLengthFieldPrepender(),
           new BackendEnvelopeCodec(),
           new IdleStateHandler(0, 0, KEEPALIVE_INTERVAL_SECONDS, TimeUnit.SECONDS),
           new SimpleChannelInboundHandler<BackendEnvelope>() {

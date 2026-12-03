@@ -1,15 +1,14 @@
 package com.example.gateway;
 
 import com.example.common.handler.IndexedPacketRouter;
-import com.example.common.protocol.ProtocolConstants;
+import com.example.common.protocol.EventLoopTasks;
+import com.example.common.protocol.NettyFraming;
 import com.example.gateway.session.ClientSession;
 import com.example.server.protocol.BackendEnvelopeCodec;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelInitializer;
 import io.netty.channel.EventLoop;
 import io.netty.channel.WriteBufferWaterMark;
-import io.netty.handler.codec.LengthFieldBasedFrameDecoder;
-import io.netty.handler.codec.LengthFieldPrepender;
 import io.netty.incubator.codec.quic.QuicChannel;
 import io.netty.incubator.codec.quic.QuicStreamChannel;
 import io.netty.incubator.codec.quic.QuicStreamType;
@@ -53,8 +52,8 @@ public final class BackendStreamFactory {
     Objects.requireNonNull(ch, "ch must not be null");
     ch.config().setWriteBufferWaterMark(DEFAULT_WRITE_BUFFER_WATER_MARK);
     ch.pipeline().addLast(
-      new LengthFieldBasedFrameDecoder(ProtocolConstants.MAX_FRAME_LENGTH, 0, 4, 0, 4),
-      new LengthFieldPrepender(4),
+      NettyFraming.newLengthFieldDecoder(),
+      NettyFraming.newLengthFieldPrepender(),
       new BackendEnvelopeCodec(),
       new GatewayBackendRelayHandler(clientStreamChannel, session, controlRouter)
     );
@@ -80,11 +79,6 @@ public final class BackendStreamFactory {
    * otherwise schedules it on {@code eventLoop} unless it is shutting down.
    */
   public static void runOnEventLoop(EventLoop eventLoop, Runnable task) {
-    Objects.requireNonNull(task, "task must not be null");
-    if (eventLoop == null || eventLoop.inEventLoop()) {
-      task.run();
-    } else if (!eventLoop.isShuttingDown()) {
-      eventLoop.execute(task);
-    }
+    EventLoopTasks.runOnEventLoop(eventLoop, task);
   }
 }

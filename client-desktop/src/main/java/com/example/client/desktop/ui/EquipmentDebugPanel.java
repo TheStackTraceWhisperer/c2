@@ -3,9 +3,7 @@ package com.example.client.desktop.ui;
 import com.example.client.desktop.concurrent.TaskScheduler;
 import com.example.zone.dto.ActorAppearance;
 import com.example.zone.dto.ActorLookType;
-import com.ffxi.model.SkeletonAnimationResource;
 import com.ffxi.model.SkeletonMeshOcclusion;
-import com.ffxi.tables.FfxiModelIndex;
 import com.ffxi.tables.ItemModelSlot;
 import com.ffxi.tables.RaceGenderConfig;
 import com.ffxi.viewer.AuthenticCharacterInstance;
@@ -25,31 +23,22 @@ import imgui.type.ImInt;
 import imgui.type.ImString;
 import io.micronaut.context.annotation.Prototype;
 import jakarta.inject.Inject;
-import lombok.extern.slf4j.Slf4j;
 
 import java.nio.file.Path;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 /**
  * In-game ImGui debug panel for live hot-swapping player race, size, and equipment models,
  * overriding locomotion states / retail emotes, and inspecting {@link CharacterAssetCache} memory health.
  *
- * <p>All disk I/O (DAT parsing, equipment slot indexing, and lazy race emote loading) runs on a dedicated
- * single-thread background executor; OpenGL buffer upload and actor swaps are marshaled onto the main
- * render thread via {@link TaskScheduler} and guarded by a monotonic generation counter and disposal flag.
+ * <p>All disk I/O (DAT parsing, equipment slot indexing, and lazy race emote loading) is delegated to
+ * {@link EquipmentDebugAsyncLoader}.
  */
-@Slf4j
 @Prototype
 public class EquipmentDebugPanel implements AutoCloseable {
 
@@ -79,12 +68,7 @@ public class EquipmentDebugPanel implements AutoCloseable {
             .map(g -> g.label)
             .toArray(String[]::new);
 
-    private final TaskScheduler taskScheduler;
-    private final ExecutorService backgroundExecutor;
-    private final AtomicLong swapGen = new AtomicLong(0L);
-    private final AtomicLong indexGen = new AtomicLong(0L);
-    private final AtomicLong emoteGen = new AtomicLong(0L);
-    private final AtomicBoolean disposed = new AtomicBoolean(false);
+    private final EquipmentDebugAsyncLoader asyncLoader;
 
     private boolean visible = false;
     private boolean initializedFromDefault = false;
@@ -126,12 +110,7 @@ public class EquipmentDebugPanel implements AutoCloseable {
 
     @Inject
     public EquipmentDebugPanel(TaskScheduler taskScheduler) {
-        this.taskScheduler = Objects.requireNonNull(taskScheduler, "taskScheduler must not be null");
-        this.backgroundExecutor = Executors.newSingleThreadExecutor(r -> {
-            Thread t = new Thread(r, "equipment-debug-loader");
-            t.setDaemon(true);
-            return t;
-        });
+        this.asyncLoader = new EquipmentDebugAsyncLoader(taskScheduler);
         for (ItemModelSlot slot : ItemModelSlot.values()) {
             slotModelIds.put(slot, 0);
             slotComboFilters.put(slot, new ImString("", 32));
@@ -169,7 +148,7 @@ public class EquipmentDebugPanel implements AutoCloseable {
             Consumer<AuthenticCharacterInstance> onSwapInstance,
             Runnable onUnload
     ) {
-        if (!visible || disposed.get()) {
+        if (!visible || asyncLoader.isDisposed()) {
             return;
         }
 
@@ -299,114 +278,136 @@ public class EquipmentDebugPanel implements AutoCloseable {
                         : Map.of();
 
         for (ItemModelSlot slot : ItemModelSlot.values()) {
-            boolean disabled = isSlotDisabledForRace(selectedRace, slot);
-            int currentId = slotModelIds.getOrDefault(slot, 0);
-            List<Integer> populated = populatedIdsBySlot.getOrDefault(slot, List.of());
-            boolean usesNoneLabel = slotUsesNoneLabel(slot);
-
-            ImGui.pushID(slot.name());
-            if (disabled) {
-                ImGui.beginDisabled(true);
-            }
-
-            ImGui.alignTextToFramePadding();
-            ImGui.text(String.format("%-6s", slot.name()));
-            ImGui.sameLine();
-
-            if (ImGui.smallButton("<")) {
-                int nextId = stepPopulatedId(populated, currentId, -1, true);
-                if (nextId != currentId) {
-                    setSlotModelId(slot, nextId);
-                    changed = true;
-                }
-            }
-            ImGui.sameLine();
-
-            if (ImGui.smallButton(">")) {
-                int nextId = stepPopulatedId(populated, currentId, +1, true);
-                if (nextId != currentId) {
-                    setSlotModelId(slot, nextId);
-                    changed = true;
-                }
-            }
-            ImGui.sameLine();
-
-            // Searchable dropdown of populated IDs
-            ImGui.setNextItemWidth(110.0f);
-            String zeroLabel = usesNoneLabel ? "0 (None)" : "0 (Default)";
-            String preview = currentId == 0
-                    ? zeroLabel
-                    : "#" + currentId + (populated.isEmpty() ? "" : " (" + populated.size() + ")");
-            if (ImGui.beginCombo("##combo", preview)) {
-                ImString filter = slotComboFilters.get(slot);
-                ImGui.setNextItemWidth(-1.0f);
-                ImGui.inputTextWithHint("##filter", "Filter ID...", filter);
-                String filterText = filter.get().trim();
-                String lowerFilter = filterText.toLowerCase(Locale.ROOT);
-
-                if (filterText.isEmpty() || zeroLabel.toLowerCase(Locale.ROOT).contains(lowerFilter)) {
-                    if (ImGui.selectable(zeroLabel, currentId == 0)) {
-                        if (currentId != 0) {
-                            setSlotModelId(slot, 0);
-                            changed = true;
-                        }
-                    }
-                }
-                for (int candidate : populated) {
-                    if (candidate == 0) {
-                        continue;
-                    }
-                    String candStr = Integer.toString(candidate);
-                    if (!filterText.isEmpty() && !candStr.contains(filterText)) {
-                        continue;
-                    }
-                    if (ImGui.selectable("#" + candidate, candidate == currentId)) {
-                        if (candidate != currentId) {
-                            setSlotModelId(slot, candidate);
-                            changed = true;
-                        }
-                    }
-                }
-                ImGui.endCombo();
-            }
-            ImGui.sameLine();
-
-            // Direct int input for arbitrary ID testing (including unpopulated fallback testing)
-            ImInt direct = slotDirectInputs.get(slot);
-            ImGui.setNextItemWidth(68.0f);
-            boolean enterPressed = ImGui.inputInt("##raw", direct, 0, 0, ImGuiInputTextFlags.EnterReturnsTrue);
-            boolean deactivatedAfterEdit = ImGui.isItemDeactivatedAfterEdit();
-            if (enterPressed || deactivatedAfterEdit) {
-                int clamped = Math.clamp(direct.get(), 0, 0x0FFF);
-                direct.set(clamped);
-                if (clamped != currentId) {
-                    setSlotModelId(slot, clamped);
-                    changed = true;
-                }
-            } else if (ImGui.isItemDeactivated() && direct.get() != currentId) {
-                direct.set(currentId);
-            }
-            ImGui.sameLine();
-
-            if (ImGui.smallButton("0")) {
-                if (currentId != 0) {
-                    setSlotModelId(slot, 0);
-                    changed = true;
-                }
-            }
-
-            if (disabled) {
-                ImGui.endDisabled();
-            }
-
-            // Inline load status badge & DAT tooltip
-            ImGui.sameLine();
-            renderSlotStatusBadge(slot, disabled, slotInfos.get(slot));
-
-            ImGui.popID();
+            changed |= renderEquipmentSlotRow(slot, slotInfos.get(slot));
         }
 
         return changed;
+    }
+
+    private boolean renderEquipmentSlotRow(ItemModelSlot slot, LoadedCharacter.SlotLoadInfo loadInfo) {
+        boolean disabled = isSlotDisabledForRace(selectedRace, slot);
+        int currentId = slotModelIds.getOrDefault(slot, 0);
+        List<Integer> populated = populatedIdsBySlot.getOrDefault(slot, List.of());
+        boolean usesNoneLabel = slotUsesNoneLabel(slot);
+
+        ImGui.pushID(slot.name());
+        if (disabled) {
+            ImGui.beginDisabled(true);
+        }
+
+        ImGui.alignTextToFramePadding();
+        ImGui.text(String.format("%-6s", slot.name()));
+        ImGui.sameLine();
+
+        boolean changed = renderSlotStepperButtons(slot, currentId, populated);
+        ImGui.sameLine();
+
+        changed |= renderSlotModelCombo(slot, currentId, populated, usesNoneLabel);
+        ImGui.sameLine();
+
+        changed |= renderSlotDirectInput(slot, currentId);
+        ImGui.sameLine();
+
+        if (ImGui.smallButton("0")) {
+            if (currentId != 0) {
+                setSlotModelId(slot, 0);
+                changed = true;
+            }
+        }
+
+        if (disabled) {
+            ImGui.endDisabled();
+        }
+
+        ImGui.sameLine();
+        renderSlotStatusBadge(slot, disabled, loadInfo);
+
+        ImGui.popID();
+        return changed;
+    }
+
+    private boolean renderSlotStepperButtons(ItemModelSlot slot, int currentId, List<Integer> populated) {
+        boolean changed = false;
+        if (ImGui.smallButton("<")) {
+            int nextId = stepPopulatedId(populated, currentId, -1, true);
+            if (nextId != currentId) {
+                setSlotModelId(slot, nextId);
+                changed = true;
+            }
+        }
+        ImGui.sameLine();
+
+        if (ImGui.smallButton(">")) {
+            int nextId = stepPopulatedId(populated, currentId, +1, true);
+            if (nextId != currentId) {
+                setSlotModelId(slot, nextId);
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    private boolean renderSlotModelCombo(
+            ItemModelSlot slot,
+            int currentId,
+            List<Integer> populated,
+            boolean usesNoneLabel
+    ) {
+        ImGui.setNextItemWidth(110.0f);
+        String zeroLabel = usesNoneLabel ? "0 (None)" : "0 (Default)";
+        String preview = currentId == 0
+                ? zeroLabel
+                : "#" + currentId + (populated.isEmpty() ? "" : " (" + populated.size() + ")");
+        if (!ImGui.beginCombo("##combo", preview)) {
+            return false;
+        }
+
+        boolean changed = false;
+        ImString filter = slotComboFilters.get(slot);
+        ImGui.setNextItemWidth(-1.0f);
+        ImGui.inputTextWithHint("##filter", "Filter ID...", filter);
+        String filterText = filter.get().trim();
+        String lowerFilter = filterText.toLowerCase(Locale.ROOT);
+
+        if ((filterText.isEmpty() || zeroLabel.toLowerCase(Locale.ROOT).contains(lowerFilter))
+                && ImGui.selectable(zeroLabel, currentId == 0)
+                && currentId != 0) {
+            setSlotModelId(slot, 0);
+            changed = true;
+        }
+
+        for (int candidate : populated) {
+            if (candidate == 0) {
+                continue;
+            }
+            if (!filterText.isEmpty() && !Integer.toString(candidate).contains(filterText)) {
+                continue;
+            }
+            if (ImGui.selectable("#" + candidate, candidate == currentId) && candidate != currentId) {
+                setSlotModelId(slot, candidate);
+                changed = true;
+            }
+        }
+        ImGui.endCombo();
+        return changed;
+    }
+
+    private boolean renderSlotDirectInput(ItemModelSlot slot, int currentId) {
+        ImInt direct = slotDirectInputs.get(slot);
+        ImGui.setNextItemWidth(68.0f);
+        boolean enterPressed = ImGui.inputInt("##raw", direct, 0, 0, ImGuiInputTextFlags.EnterReturnsTrue);
+        boolean deactivatedAfterEdit = ImGui.isItemDeactivatedAfterEdit();
+        if (enterPressed || deactivatedAfterEdit) {
+            int clamped = Math.clamp(direct.get(), 0, 0x0FFF);
+            direct.set(clamped);
+            if (clamped != currentId) {
+                setSlotModelId(slot, clamped);
+                return true;
+            }
+        } else if (ImGui.isItemDeactivated() && direct.get() != currentId) {
+            direct.set(currentId);
+        }
+        return false;
     }
 
     private static void renderSlotStatusBadge(
@@ -732,84 +733,44 @@ public class EquipmentDebugPanel implements AutoCloseable {
             int hiddenWeaponMask,
             Consumer<AuthenticCharacterInstance> onSwapInstance
     ) {
-        if (disposed.get() || ffxiRoot == null || assetCache == null || targetAppearance == null) {
+        if (asyncLoader.isDisposed() || ffxiRoot == null || assetCache == null || targetAppearance == null) {
             return;
         }
-        final long gen = swapGen.incrementAndGet();
-        emoteGen.incrementAndGet();
         loadingEmotes = false;
-        final RaceGenderConfig raceForSwap = RaceGenderConfig.fromRaceIdOrDefault(targetAppearance.raceId(), RaceGenderConfig.HumeM);
         pendingSwap = true;
         lastError = null;
 
-        backgroundExecutor.submit(() -> {
-            if (disposed.get() || swapGen.get() != gen) {
-                return;
-            }
-            try {
-                // Stage 1: CPU DAT load off the GL thread
-                assetCache.getOrLoadActor(ffxiRoot, targetAppearance, hiddenWeaponMask);
-                List<SkeletonAnimationResource> emotes = raceForSwap.isPlayableRace()
-                        ? assetCache.getOrLoadRaceEmotes(ffxiRoot, raceForSwap)
-                        : List.of();
-                if (disposed.get() || swapGen.get() != gen) {
-                    return;
-                }
-
-                // Stage 2: GPU upload / shared acquisition & leak-free swap on the main GL thread
-                taskScheduler.runOnMainThread(() -> {
-                    if (disposed.get() || swapGen.get() != gen) {
-                        return;
+        boolean submitted = asyncLoader.requestSwap(
+                ffxiRoot,
+                assetCache,
+                targetAppearance,
+                hiddenWeaponMask,
+                (next, raceForSwap) -> {
+                    applySavedAnimationSettings(next.getLocomotion());
+                    if (onSwapInstance != null) {
+                        onSwapInstance.accept(next);
+                    } else {
+                        next.close();
                     }
-                    AuthenticCharacterInstance next = null;
-                    boolean handedOff = false;
-                    try {
-                        next = assetCache.acquireInstance(ffxiRoot, targetAppearance, hiddenWeaponMask);
-                        if (!emotes.isEmpty()) {
-                            next.getLocomotion().setExtraAnimations(emotes);
-                        }
-                        applySavedAnimationSettings(next.getLocomotion());
-                        if (onSwapInstance != null) {
-                            onSwapInstance.accept(next);
-                            handedOff = true;
-                        } else {
-                            next.close();
-                            handedOff = true;
-                        }
-                        emoteTargetRace = raceForSwap.isPlayableRace() ? raceForSwap : null;
-                        if (autoEvictOnSwap) {
-                            assetCache.evictUnusedGpuAssets();
-                        }
-                        pendingSwap = false;
-                        lastError = null;
-                    } catch (Exception e) {
-                        if (next != null && !handedOff) {
-                            try {
-                                next.close();
-                            } catch (Exception ignored) {
-                            }
-                        }
-                        pendingSwap = false;
-                        lastError = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
-                        log.warn("EquipmentDebugPanel GL-thread swap failed: {}", lastError, e);
-                    }
-                });
-            } catch (Exception e) {
-                taskScheduler.runOnMainThread(() -> {
-                    if (disposed.get() || swapGen.get() != gen) {
-                        return;
+                    emoteTargetRace = raceForSwap.isPlayableRace() ? raceForSwap : null;
+                    if (autoEvictOnSwap) {
+                        assetCache.evictUnusedGpuAssets();
                     }
                     pendingSwap = false;
-                    lastError = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
-                    log.warn("EquipmentDebugPanel background DAT load failed: {}", lastError, e);
-                });
-            }
-        });
+                    lastError = null;
+                },
+                errorMsg -> {
+                    pendingSwap = false;
+                    lastError = errorMsg;
+                }
+        );
+        if (!submitted) {
+            pendingSwap = false;
+        }
     }
 
     void unloadLocalModel(Runnable onUnload) {
-        swapGen.incrementAndGet();
-        emoteGen.incrementAndGet();
+        asyncLoader.invalidateSwapAndEmotes();
         pendingSwap = false;
         loadingEmotes = false;
         emoteTargetRace = null;
@@ -819,45 +780,25 @@ public class EquipmentDebugPanel implements AutoCloseable {
     }
 
     private void ensureRaceSlotsIndexed(Path ffxiRoot, RaceGenderConfig race) {
-        if (ffxiRoot == null || race == null || race == indexedRace || disposed.get()) {
+        if (ffxiRoot == null || race == null || race == indexedRace || asyncLoader.isDisposed()) {
             return;
         }
         indexedRace = race;
         indexingSlots = true;
         populatedIdsBySlot = Map.of();
-        final long gen = indexGen.incrementAndGet();
 
-        backgroundExecutor.submit(() -> {
-            if (disposed.get() || indexGen.get() != gen) {
-                return;
-            }
-            try {
-                FfxiModelIndex index = FfxiModelIndex.getOrLoad(ffxiRoot);
-                EnumMap<ItemModelSlot, List<Integer>> bySlot = new EnumMap<>(ItemModelSlot.class);
-                for (ItemModelSlot slot : ItemModelSlot.values()) {
-                    if (disposed.get() || indexGen.get() != gen) {
-                        return;
-                    }
-                    bySlot.put(slot, index.getPopulatedModelIds(race, slot));
-                }
-                Map<ItemModelSlot, List<Integer>> snapshot = Collections.unmodifiableMap(bySlot);
-                taskScheduler.runOnMainThread(() -> {
-                    if (disposed.get() || indexGen.get() != gen) {
-                        return;
-                    }
+        boolean submitted = asyncLoader.requestSlotIndex(
+                ffxiRoot,
+                race,
+                snapshot -> {
                     this.populatedIdsBySlot = snapshot;
                     this.indexingSlots = false;
-                });
-            } catch (Exception e) {
-                taskScheduler.runOnMainThread(() -> {
-                    if (disposed.get() || indexGen.get() != gen) {
-                        return;
-                    }
-                    this.indexingSlots = false;
-                    log.debug("Failed indexing populated equipment slots for {}: {}", race.name(), e.getMessage());
-                });
-            }
-        });
+                },
+                ignored -> this.indexingSlots = false
+        );
+        if (!submitted) {
+            indexingSlots = false;
+        }
     }
 
     private void ensureRaceEmotesLoadedIfPlayable(
@@ -882,36 +823,25 @@ public class EquipmentDebugPanel implements AutoCloseable {
             RaceGenderConfig race,
             AuthenticCharacterInstance currentInstance
     ) {
-        if (disposed.get() || ffxiRoot == null || assetCache == null || race == null || !race.isPlayableRace()) {
+        if (asyncLoader.isDisposed() || ffxiRoot == null || assetCache == null || race == null || !race.isPlayableRace()) {
             return;
         }
         loadingEmotes = true;
-        final long gen = emoteGen.incrementAndGet();
-        backgroundExecutor.submit(() -> {
-            if (disposed.get() || emoteGen.get() != gen) {
-                return;
-            }
-            try {
-                List<SkeletonAnimationResource> emotes = assetCache.getOrLoadRaceEmotes(ffxiRoot, race);
-                taskScheduler.runOnMainThread(() -> {
-                    if (disposed.get() || emoteGen.get() != gen) {
-                        return;
-                    }
+        boolean submitted = asyncLoader.requestRaceEmotes(
+                ffxiRoot,
+                assetCache,
+                race,
+                emotes -> {
                     loadingEmotes = false;
                     if (currentInstance != null && !emotes.isEmpty()) {
                         currentInstance.getLocomotion().setExtraAnimations(emotes);
                     }
-                });
-            } catch (Exception e) {
-                taskScheduler.runOnMainThread(() -> {
-                    if (disposed.get() || emoteGen.get() != gen) {
-                        return;
-                    }
-                    loadingEmotes = false;
-                    log.warn("Failed loading race emote DATs for {}: {}", race.name(), e.getMessage());
-                });
-            }
-        });
+                },
+                ignored -> loadingEmotes = false
+        );
+        if (!submitted) {
+            loadingEmotes = false;
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -1095,14 +1025,10 @@ public class EquipmentDebugPanel implements AutoCloseable {
      * Safe to call multiple times (for example from {@code InGameState.onExit()}).
      */
     public void dispose() {
-        if (disposed.compareAndSet(false, true)) {
-            swapGen.incrementAndGet();
-            indexGen.incrementAndGet();
-            emoteGen.incrementAndGet();
+        if (asyncLoader.dispose()) {
             pendingSwap = false;
             loadingEmotes = false;
             indexingSlots = false;
-            backgroundExecutor.shutdownNow();
         }
     }
 

@@ -39,7 +39,19 @@ public class WorldRadarPanel {
         ImGui.setNextWindowSize(520, 680, ImGuiCond.Once);
         ImGui.begin("World Radar");
 
-        // 1. Telemetry Header Overlay
+        renderTelemetryHeader();
+        ImGui.separator();
+
+        renderViewportControls();
+        ImGui.separator();
+
+        handleMouseWheelZoom();
+        renderRadarCanvas();
+
+        ImGui.end();
+    }
+
+    private void renderTelemetryHeader() {
         int zoneId = clientState.getCurrentZoneId();
         String zoneName = ZoneNameRegistry.getZoneName(zoneId);
         int worldId = clientState.getCurrentWorldId() > 0 ? clientState.getCurrentWorldId() : 1;
@@ -59,10 +71,9 @@ public class WorldRadarPanel {
 
         ImGui.text(String.format("Facing: %.1f°  |  Cam: %.1f°  |  Radius: %.0fm (PageUp/Down to zoom)",
                 clientState.getYaw(), camera.getYaw(), config.getRadarRadiusMeters()));
+    }
 
-        ImGui.separator();
-
-        // 2. Viewport Controls
+    private void renderViewportControls() {
         if (ImGui.button(" - ")) {
             config.zoomOut();
         }
@@ -95,16 +106,16 @@ public class WorldRadarPanel {
         if (ImGui.checkbox("Names", showNamesWrapper)) {
             config.setShowNameplates(showNamesWrapper.get());
         }
+    }
 
-        ImGui.separator();
-
-        // Mouse wheel scroll zoom when hovering radar window
+    private void handleMouseWheelZoom() {
         float mouseWheel = ImGui.getIO().getMouseWheel();
         if (mouseWheel != 0.0f && ImGui.isWindowHovered()) {
             config.zoomSmooth(-mouseWheel * 10.0f);
         }
+    }
 
-        // 3. Radar Viewport Canvas via ImDrawList
+    private void renderRadarCanvas() {
         ImDrawList drawList = ImGui.getWindowDrawList();
         float canvasX0 = ImGui.getCursorScreenPosX();
         float canvasY0 = ImGui.getCursorScreenPosY();
@@ -118,108 +129,130 @@ public class WorldRadarPanel {
         ImGui.dummy(canvasW, canvasSize);
 
         if (radarRadiusPixels <= 10.0f) {
-            ImGui.end();
             return;
         }
 
-        // Radar background and outer border
+        float radarRadiusMeters = config.getRadarRadiusMeters();
+        float pixelsPerMeter = radarRadiusPixels / radarRadiusMeters;
+        float localX = clientState.getX();
+        float localZ = clientState.getZ();
+
+        drawBackgroundAndGrid(drawList, centerX, centerY, radarRadiusPixels, pixelsPerMeter, radarRadiusMeters, localX, localZ);
+        drawCompassAndLegend(drawList, centerX, centerY, radarRadiusPixels, pixelsPerMeter, radarRadiusMeters);
+        drawAoiCircle(drawList, centerX, centerY, pixelsPerMeter, radarRadiusMeters);
+        drawLocalPlayerAndFov(drawList, centerX, centerY, radarRadiusPixels);
+        drawRemoteEntities(drawList, centerX, centerY, radarRadiusPixels, pixelsPerMeter, localX, localZ);
+    }
+
+    private void drawBackgroundAndGrid(
+            ImDrawList drawList,
+            float centerX,
+            float centerY,
+            float radarRadiusPixels,
+            float pixelsPerMeter,
+            float radarRadiusMeters,
+            float localX,
+            float localZ
+    ) {
         int colBg = ImColor.rgba(21, 24, 34, 240);
         int colBorder = ImColor.rgba(69, 80, 101, 255);
         drawList.addCircleFilled(centerX, centerY, radarRadiusPixels, colBg, 64);
         drawList.addCircle(centerX, centerY, radarRadiusPixels, colBorder, 64, 2.0f);
 
-        float pixelsPerMeter = radarRadiusPixels / config.getRadarRadiusMeters();
-        float radarRadiusMeters = config.getRadarRadiusMeters();
-        float localX = clientState.getX();
-        float localZ = clientState.getZ();
+        if (!config.isShowGrid()) {
+            return;
+        }
 
-        // Fixed World-Space Grid lines (fixed in world coordinates, scrolling as character moves)
-        if (config.isShowGrid()) {
-            float minorStep = (radarRadiusMeters <= 60.0f) ? 10.0f : (radarRadiusMeters <= 120.0f ? 20.0f : 50.0f);
-            float majorStep = (radarRadiusMeters <= 60.0f) ? 50.0f : 100.0f;
+        float minorStep = (radarRadiusMeters <= 60.0f) ? 10.0f : (radarRadiusMeters <= 120.0f ? 20.0f : 50.0f);
+        float majorStep = (radarRadiusMeters <= 60.0f) ? 50.0f : 100.0f;
 
-            int colGridMinor = ImColor.rgba(45, 55, 75, 80);
-            int colGridMajor = ImColor.rgba(75, 95, 125, 140);
-            int colOriginAxis = ImColor.rgba(234, 179, 8, 180); // Gold origin axes
-            int colCoordText = ImColor.rgba(148, 163, 184, 180);
+        int colGridMinor = ImColor.rgba(45, 55, 75, 80);
+        int colGridMajor = ImColor.rgba(75, 95, 125, 140);
+        int colOriginAxis = ImColor.rgba(234, 179, 8, 180); // Gold origin axes
+        int colCoordText = ImColor.rgba(148, 163, 184, 180);
 
-            float minX = localX - radarRadiusMeters;
-            float maxX = localX + radarRadiusMeters;
-            float minZ = localZ - radarRadiusMeters;
-            float maxZ = localZ + radarRadiusMeters;
+        float minX = localX - radarRadiusMeters;
+        float maxX = localX + radarRadiusMeters;
+        float minZ = localZ - radarRadiusMeters;
+        float maxZ = localZ + radarRadiusMeters;
 
-            // --- Vertical Grid Lines (Constant World X) ---
-            float startX = (float) Math.floor(minX / minorStep) * minorStep;
-            float endX = (float) Math.ceil(maxX / minorStep) * minorStep;
+        // Vertical Grid Lines (Constant World X)
+        float startX = (float) Math.floor(minX / minorStep) * minorStep;
+        float endX = (float) Math.ceil(maxX / minorStep) * minorStep;
 
-            for (float wx = startX; wx <= endX; wx += minorStep) {
-                float dx = (wx - localX) * pixelsPerMeter;
-                if (Math.abs(dx) >= radarRadiusPixels) {
-                    continue;
-                }
-
-                float chord = (float) Math.sqrt(radarRadiusPixels * radarRadiusPixels - dx * dx);
-                float lineX = centerX + dx;
-                float y1 = centerY - chord;
-                float y2 = centerY + chord;
-
-                boolean isOrigin = Math.abs(wx) < 0.01f;
-                boolean isMajor = Math.abs(Math.round(wx / minorStep) % Math.round(majorStep / minorStep)) == 0;
-
-                int col = isOrigin ? colOriginAxis : (isMajor ? colGridMajor : colGridMinor);
-                float thickness = isOrigin ? 1.8f : (isMajor ? 1.4f : 1.0f);
-
-                drawList.addLine(lineX, y1, lineX, y2, col, thickness);
-
-                if (isMajor && chord > 24.0f) {
-                    String lbl = ((int) wx) + "m";
-                    drawList.addText(lineX + 3.0f, centerY - chord + 4.0f, colCoordText, lbl);
-                }
+        for (float wx = startX; wx <= endX; wx += minorStep) {
+            float dx = (wx - localX) * pixelsPerMeter;
+            if (Math.abs(dx) >= radarRadiusPixels) {
+                continue;
             }
 
-            // --- Horizontal Grid Lines (Constant World Z, +Z is North/Up) ---
-            float startZ = (float) Math.floor(minZ / minorStep) * minorStep;
-            float endZ = (float) Math.ceil(maxZ / minorStep) * minorStep;
+            float chord = (float) Math.sqrt(radarRadiusPixels * radarRadiusPixels - dx * dx);
+            float lineX = centerX + dx;
+            float y1 = centerY - chord;
+            float y2 = centerY + chord;
 
-            for (float wz = startZ; wz <= endZ; wz += minorStep) {
-                float dz = (wz - localZ) * pixelsPerMeter;
-                float dy = -dz; // +Z is North (screen up)
-                if (Math.abs(dy) >= radarRadiusPixels) {
-                    continue;
-                }
+            boolean isOrigin = Math.abs(wx) < 0.01f;
+            boolean isMajor = Math.abs(Math.round(wx / minorStep) % Math.round(majorStep / minorStep)) == 0;
 
-                float chord = (float) Math.sqrt(radarRadiusPixels * radarRadiusPixels - dy * dy);
-                float lineY = centerY + dy;
-                float x1 = centerX - chord;
-                float x2 = centerX + chord;
+            int col = isOrigin ? colOriginAxis : (isMajor ? colGridMajor : colGridMinor);
+            float thickness = isOrigin ? 1.8f : (isMajor ? 1.4f : 1.0f);
 
-                boolean isOrigin = Math.abs(wz) < 0.01f;
-                boolean isMajor = Math.abs(Math.round(wz / minorStep) % Math.round(majorStep / minorStep)) == 0;
+            drawList.addLine(lineX, y1, lineX, y2, col, thickness);
 
-                int col = isOrigin ? colOriginAxis : (isMajor ? colGridMajor : colGridMinor);
-                float thickness = isOrigin ? 1.8f : (isMajor ? 1.4f : 1.0f);
-
-                drawList.addLine(x1, lineY, x2, lineY, col, thickness);
-
-                if (isMajor && chord > 24.0f) {
-                    String lbl = ((int) wz) + "m";
-                    drawList.addText(centerX - chord + 4.0f, lineY - 14.0f, colCoordText, lbl);
-                }
-            }
-
-            // --- Origin Marker (0, 0) if visible within radar viewport ---
-            float originDx = (0.0f - localX) * pixelsPerMeter;
-            float originDy = -(0.0f - localZ) * pixelsPerMeter;
-            if (originDx * originDx + originDy * originDy < radarRadiusPixels * radarRadiusPixels) {
-                float ox = centerX + originDx;
-                float oy = centerY + originDy;
-                drawList.addCircleFilled(ox, oy, 4.0f, colOriginAxis, 12);
-                drawList.addCircle(ox, oy, 7.0f, colOriginAxis, 12, 1.2f);
-                drawList.addText(ox + 9.0f, oy - 7.0f, colOriginAxis, "(0,0)");
+            if (isMajor && chord > 24.0f) {
+                drawList.addText(lineX + 3.0f, centerY - chord + 4.0f, colCoordText, ((int) wx) + "m");
             }
         }
 
-        // Rim Cardinal Tick Marks & Labels
+        // Horizontal Grid Lines (Constant World Z, +Z is North/Up)
+        float startZ = (float) Math.floor(minZ / minorStep) * minorStep;
+        float endZ = (float) Math.ceil(maxZ / minorStep) * minorStep;
+
+        for (float wz = startZ; wz <= endZ; wz += minorStep) {
+            float dz = (wz - localZ) * pixelsPerMeter;
+            float dy = -dz; // +Z is North (screen up)
+            if (Math.abs(dy) >= radarRadiusPixels) {
+                continue;
+            }
+
+            float chord = (float) Math.sqrt(radarRadiusPixels * radarRadiusPixels - dy * dy);
+            float lineY = centerY + dy;
+            float x1 = centerX - chord;
+            float x2 = centerX + chord;
+
+            boolean isOrigin = Math.abs(wz) < 0.01f;
+            boolean isMajor = Math.abs(Math.round(wz / minorStep) % Math.round(majorStep / minorStep)) == 0;
+
+            int col = isOrigin ? colOriginAxis : (isMajor ? colGridMajor : colGridMinor);
+            float thickness = isOrigin ? 1.8f : (isMajor ? 1.4f : 1.0f);
+
+            drawList.addLine(x1, lineY, x2, lineY, col, thickness);
+
+            if (isMajor && chord > 24.0f) {
+                drawList.addText(centerX - chord + 4.0f, lineY - 14.0f, colCoordText, ((int) wz) + "m");
+            }
+        }
+
+        // Origin Marker (0, 0) if visible within radar viewport
+        float originDx = (0.0f - localX) * pixelsPerMeter;
+        float originDy = -(0.0f - localZ) * pixelsPerMeter;
+        if (originDx * originDx + originDy * originDy < radarRadiusPixels * radarRadiusPixels) {
+            float ox = centerX + originDx;
+            float oy = centerY + originDy;
+            drawList.addCircleFilled(ox, oy, 4.0f, colOriginAxis, 12);
+            drawList.addCircle(ox, oy, 7.0f, colOriginAxis, 12, 1.2f);
+            drawList.addText(ox + 9.0f, oy - 7.0f, colOriginAxis, "(0,0)");
+        }
+    }
+
+    private void drawCompassAndLegend(
+            ImDrawList drawList,
+            float centerX,
+            float centerY,
+            float radarRadiusPixels,
+            float pixelsPerMeter,
+            float radarRadiusMeters
+    ) {
         int colRimTick = ImColor.rgba(148, 163, 184, 160);
         drawList.addLine(centerX, centerY - radarRadiusPixels, centerX, centerY - radarRadiusPixels + 8.0f, colRimTick, 1.5f);
         drawList.addLine(centerX, centerY + radarRadiusPixels - 8.0f, centerX, centerY + radarRadiusPixels, colRimTick, 1.5f);
@@ -232,24 +265,37 @@ public class WorldRadarPanel {
         drawList.addText(centerX + radarRadiusPixels - 18.0f, centerY - 7.0f, colCardinalText, "E");
         drawList.addText(centerX - radarRadiusPixels + 10.0f, centerY - 7.0f, colCardinalText, "W");
 
-        // Range Rings (25m, 50m, 100m, 200m)
         int colRing = ImColor.rgba(56, 68, 94, 112);
         int colRingText = ImColor.rgba(148, 163, 184, 160);
         for (float r : RadarViewportConfig.ZOOM_LEVELS) {
-            if (r < config.getRadarRadiusMeters()) {
+            if (r < radarRadiusMeters) {
                 float ringPixels = r * pixelsPerMeter;
                 drawList.addCircle(centerX, centerY, ringPixels, colRing, 48, 1.0f);
                 drawList.addText(centerX + 4.0f, centerY - ringPixels + 2.0f, colRingText, (int) r + "m");
             }
         }
+    }
 
-        // Area of Interest Circle (50m radius)
-        if (config.isShowAoiCircle() && config.getAoiRadiusMeters() <= config.getRadarRadiusMeters()) {
+    private void drawAoiCircle(
+            ImDrawList drawList,
+            float centerX,
+            float centerY,
+            float pixelsPerMeter,
+            float radarRadiusMeters
+    ) {
+        if (config.isShowAoiCircle() && config.getAoiRadiusMeters() <= radarRadiusMeters) {
             float aoiPixels = config.getAoiRadiusMeters() * pixelsPerMeter;
             int colAoi = ImColor.rgba(0, 170, 204, 80);
             drawList.addCircle(centerX, centerY, aoiPixels, colAoi, 48, 1.5f);
         }
+    }
 
+    private void drawLocalPlayerAndFov(
+            ImDrawList drawList,
+            float centerX,
+            float centerY,
+            float radarRadiusPixels
+    ) {
         // Camera View Frustum Cone
         double camRad = Math.toRadians(camera.getYaw());
         double leftRad = Math.toRadians(camera.getYaw() - 25.0);
@@ -287,13 +333,23 @@ public class WorldRadarPanel {
         float tipY = centerY - (float) (14.0 * Math.cos(yawRad));
         int colLocalYaw = ImColor.rgba(134, 239, 172, 255);
         drawList.addLine(centerX, centerY, tipX, tipY, colLocalYaw, 2.5f);
+    }
 
-        // Remote Entities (Players & Town NPCs) within AoI
+    private void drawRemoteEntities(
+            ImDrawList drawList,
+            float centerX,
+            float centerY,
+            float radarRadiusPixels,
+            float pixelsPerMeter,
+            float localX,
+            float localZ
+    ) {
         int colPlayer = ImColor.rgba(56, 189, 248, 255);      // Sky blue
         int colPlayerYaw = ImColor.rgba(125, 211, 252, 255);
         int colNpc = ImColor.rgba(245, 199, 56, 255);          // Golden amber
         int colNpcYaw = ImColor.rgba(253, 224, 71, 255);
         int colRemoteText = ImColor.rgba(248, 250, 252, 230);
+        int colEmptyText = ImColor.rgba(148, 163, 184, 160);
 
         float mouseX = ImGui.getMousePosX();
         float mouseY = ImGui.getMousePosY();
@@ -306,53 +362,49 @@ public class WorldRadarPanel {
             float entYaw = (interp != null) ? interp.yaw() : remote.yaw();
 
             float dist = (float) Math.hypot(entX - localX, entZ - localZ);
-            if (dist <= config.getRadarRadiusMeters()) {
-                float[] screenPos = worldToScreen(entX, entZ, localX, localZ, centerX, centerY, pixelsPerMeter);
-                float px = screenPos[0];
-                float py = screenPos[1];
+            if (dist > config.getRadarRadiusMeters()) {
+                continue;
+            }
 
-                boolean isNpc = remote.mainJobId() == JobId.NPC;
-                int markerCol = isNpc ? colNpc : colPlayer;
-                int yawCol = isNpc ? colNpcYaw : colPlayerYaw;
+            float[] screenPos = worldToScreen(entX, entZ, localX, localZ, centerX, centerY, pixelsPerMeter);
+            float px = screenPos[0];
+            float py = screenPos[1];
 
-                // Marker dot
-                drawList.addCircleFilled(px, py, isNpc ? 4.5f : 5.0f, markerCol, 16);
+            boolean isNpc = remote.mainJobId() == JobId.NPC;
+            int markerCol = isNpc ? colNpc : colPlayer;
+            int yawCol = isNpc ? colNpcYaw : colPlayerYaw;
 
-                // Remote heading
-                double rRad = Math.toRadians(entYaw);
-                float rx = px + (float) (9.0 * Math.sin(rRad));
-                float ry = py - (float) (9.0 * Math.cos(rRad));
-                drawList.addLine(px, py, rx, ry, yawCol, 1.8f);
+            drawList.addCircleFilled(px, py, isNpc ? 4.5f : 5.0f, markerCol, 16);
 
-                // Nameplate
-                if (config.isShowNameplates()) {
-                    String label = isNpc
-                            ? String.format("%s [NPC]", remote.name())
-                            : String.format("%s [%s Lv.%d]", remote.name(), JobId.toAbbreviation(remote.mainJobId()), remote.level());
-                    drawList.addText(px - 25.0f, py - 18.0f, colRemoteText, label);
+            double rRad = Math.toRadians(entYaw);
+            float rx = px + (float) (9.0 * Math.sin(rRad));
+            float ry = py - (float) (9.0 * Math.cos(rRad));
+            drawList.addLine(px, py, rx, ry, yawCol, 1.8f);
+
+            if (config.isShowNameplates()) {
+                String label = isNpc
+                        ? String.format("%s [NPC]", remote.name())
+                        : String.format("%s [%s Lv.%d]", remote.name(), JobId.toAbbreviation(remote.mainJobId()), remote.level());
+                drawList.addText(px - 25.0f, py - 18.0f, colRemoteText, label);
+            }
+
+            if (Math.hypot(mouseX - px, mouseY - py) <= 8.0f) {
+                ImGui.beginTooltip();
+                if (isNpc) {
+                    ImGui.textColored(0.96f, 0.78f, 0.22f, 1.0f, remote.name() + " [Town NPC]");
+                    ImGui.text("NPC ID: " + remote.characterId());
+                } else {
+                    ImGui.text(remote.name() + " (Player ID: " + remote.characterId() + ")");
+                    ImGui.text(JobId.toAbbreviation(remote.mainJobId()) + " Level " + remote.level());
                 }
-
-                // Interactive Hover Tooltip
-                if (Math.hypot(mouseX - px, mouseY - py) <= 8.0f) {
-                    ImGui.beginTooltip();
-                    if (isNpc) {
-                        ImGui.textColored(0.96f, 0.78f, 0.22f, 1.0f, remote.name() + " [Town NPC]");
-                        ImGui.text("NPC ID: " + remote.characterId());
-                    } else {
-                        ImGui.text(remote.name() + " (Player ID: " + remote.characterId() + ")");
-                        ImGui.text(JobId.toAbbreviation(remote.mainJobId()) + " Level " + remote.level());
-                    }
-                    ImGui.text(String.format("Distance: %.1fm", dist));
-                    ImGui.text(String.format("Coords: (%.2f, %.2f, %.2f)", remote.x(), remote.y(), remote.z()));
-                    ImGui.endTooltip();
-                }
+                ImGui.text(String.format("Distance: %.1fm", dist));
+                ImGui.text(String.format("Coords: (%.2f, %.2f, %.2f)", remote.x(), remote.y(), remote.z()));
+                ImGui.endTooltip();
             }
         }
 
         if (clientState.getRemoteEntities().isEmpty()) {
-            drawList.addText(centerX - 60.0f, centerY + radarRadiusPixels - 24.0f, colRingText, "No entities in range");
+            drawList.addText(centerX - 60.0f, centerY + radarRadiusPixels - 24.0f, colEmptyText, "No entities in range");
         }
-
-        ImGui.end();
     }
 }

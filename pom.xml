@@ -42,6 +42,10 @@
     <exclude.requires-retail-assets>requires-retail-assets</exclude.requires-retail-assets>
     <exclude.requires-docker>requires-docker</exclude.requires-docker>
     <exclude.requires-cluster>requires-cluster</exclude.requires-cluster>
+    <pmd.rulesets>${session.executionRootDirectory}/config/pmd-strict.xml</pmd.rulesets>
+    <pmd.includes>**/*.java</pmd.includes>
+    <pmd.includeTests>false</pmd.includeTests>
+    <pmd.excludeRoot>${project.build.directory}/pmd-no-exclude</pmd.excludeRoot>
   </properties>
 
   <dependencyManagement>
@@ -213,6 +217,27 @@
               <include>**/*IT.java</include>
             </includes>
             <excludedGroups>${exclude.requires-retail-assets},${exclude.requires-docker},${exclude.requires-cluster}</excludedGroups>
+          </configuration>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-pmd-plugin</artifactId>
+          <version>3.28.0</version>
+          <configuration>
+            <failOnViolation>true</failOnViolation>
+            <printFailingErrors>true</printFailingErrors>
+            <linkXRef>false</linkXRef>
+            <targetJdk>${release.version}</targetJdk>
+            <includeTests>${pmd.includeTests}</includeTests>
+            <includes>
+              <include>${pmd.includes}</include>
+            </includes>
+            <excludeRoots>
+              <excludeRoot>${pmd.excludeRoot}</excludeRoot>
+            </excludeRoots>
+            <rulesets>
+              <ruleset>${pmd.rulesets}</ruleset>
+            </rulesets>
           </configuration>
         </plugin>
       </plugins>

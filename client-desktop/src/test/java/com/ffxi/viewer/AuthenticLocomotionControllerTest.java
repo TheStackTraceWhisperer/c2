@@ -213,13 +213,9 @@ class AuthenticLocomotionControllerTest {
         assertNotEquals(State.REST, controller.getTargetState());
     }
 
-    @Test
-    @DisplayName("Transition-aware states sequence enter/exit clips (rx0/rx1/rx2, si0/si1/si2, ded/cor/std, ind/btl/otd) and bind btl for COMBAT")
-    void testTransitionAwareStateSwitchingAndCombatStance() {
-        SkeletonResource skeleton = twoJointSkeleton();
-        // Deliberately order *1 before *0 for si1 and btl to verify dual-slot pairing handles reversed DAT order
-        AuthenticLocomotionController controller = new AuthenticLocomotionController(
-                skeleton,
+    private static AuthenticLocomotionController transitionStanceController() {
+        return new AuthenticLocomotionController(
+                twoJointSkeleton(),
                 List.of(
                         animation("idl0", 1, 0.0f, 0.0f, 31),
                         animation("rx00", 1, 1.0f, 1.0f, 31),
@@ -240,6 +236,12 @@ class AuthenticLocomotionControllerTest {
                 ),
                 List.of(animation("idl1", 1, 0.0f, 0.0f, 31))
         );
+    }
+
+    @Test
+    @DisplayName("Transition-aware sit, rest, and dead overrides sequence rx0/rx1/rx2, si0/si1/si2, and ded/cor/std")
+    void testTransitionAwareSitRestDeadStances() {
+        AuthenticLocomotionController controller = transitionStanceController();
 
         // 1. IDLE -> REST plays rx0 then settles into rx1
         controller.setOverrideState(State.REST);
@@ -286,6 +288,12 @@ class AuthenticLocomotionControllerTest {
         assertEquals(9.0f, controller.computePoseMatrices()[1].m30(), 1e-4f);
         controller.update(1.1f, 0, 0.0f);
         assertFalse(controller.isPlayingTransition());
+    }
+
+    @Test
+    @DisplayName("Transition-aware COMBAT stance binds btl and handles transitionToAuto and immediate overrides")
+    void testTransitionAwareCombatAndImmediateOverride() {
+        AuthenticLocomotionController controller = transitionStanceController();
 
         // 5. IDLE -> COMBAT plays ind (Draw Weapon) then settles into btl (NOT cm0=99.0f!)
         controller.setOverrideState(State.COMBAT);
@@ -311,5 +319,25 @@ class AuthenticLocomotionControllerTest {
         controller.setOverrideStateImmediate(State.SIT);
         assertFalse(controller.isPlayingTransition());
         assertEquals(5.5f, controller.computePoseMatrices()[1].m30(), 1e-4f);
+    }
+
+    @Test
+    @DisplayName("computePoseMatrices caches within the same frame and invalidates cleanly on update()")
+    void testComputePoseMatricesCachesPerFrameAndInvalidatesOnUpdate() {
+        SkeletonResource skeleton = twoJointSkeleton();
+        AuthenticLocomotionController controller = new AuthenticLocomotionController(
+                skeleton,
+                List.of(animation("idl0", 0, 0.0f, 0.0f, 31), animation("run0", 0, 0.0f, 2.0f, 31)),
+                List.of(animation("idl1", 1, 0.0f, 0.0f, 31), animation("run1", 1, 0.0f, 4.0f, 31))
+        );
+
+        Matrix4f[] first = controller.computePoseMatrices();
+        Matrix4f[] second = controller.computePoseMatrices();
+        assertSame(first, second, "Repeated computePoseMatrices() calls without state changes must reuse cached pose");
+
+        controller.update(0.25f, MovementFlags.FORWARD, AuthenticLocomotionController.SPEED_BASE, StrafeDirection.NONE);
+        Matrix4f[] afterUpdate = controller.computePoseMatrices();
+        assertNotSame(first, afterUpdate, "update() must invalidate cached pose without mutating previous pose array");
+        assertSame(afterUpdate, controller.computePoseMatrices());
     }
 }

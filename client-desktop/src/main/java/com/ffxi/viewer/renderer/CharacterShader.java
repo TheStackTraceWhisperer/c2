@@ -4,11 +4,10 @@ import com.ffxi.viewer.shader.GlShaderUtil;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.lwjgl.BufferUtils;
-import org.lwjgl.system.MemoryStack;
 
 import java.nio.FloatBuffer;
 
-import static org.lwjgl.opengl.GL15C.GL_DYNAMIC_DRAW;
+import static org.lwjgl.opengl.GL15C.GL_STREAM_DRAW;
 import static org.lwjgl.opengl.GL15C.glBindBuffer;
 import static org.lwjgl.opengl.GL15C.glBufferData;
 import static org.lwjgl.opengl.GL15C.glBufferSubData;
@@ -66,11 +65,10 @@ public final class CharacterShader implements AutoCloseable {
             void main() {
                 frag_textureCoords = textureCoords;
 
-                mat3 invTransModel = transpose(inverse(mat3(uModelMatrix)));
                 vec4 skinnedNormal = jointWeight * (joints[int(joint0)] * vec4(normal0, 0.0))
                                    + (1.0 - jointWeight) * (joints[int(joint1)] * vec4(normal1, 0.0));
                 vec3 sn = length(skinnedNormal.xyz) > 1e-4 ? normalize(skinnedNormal.xyz) : vec3(0.0, -1.0, 0.0);
-                vec3 wn = invTransModel * sn;
+                vec3 wn = mat3(uModelMatrix) * sn;
                 frag_worldNormal = length(wn) > 1e-4 ? normalize(wn) : vec3(0.0, -1.0, 0.0);
 
                 vec4 modelSpacePos = (joints[int(joint0)] * vec4(position0, jointWeight))
@@ -172,6 +170,7 @@ public final class CharacterShader implements AutoCloseable {
     private final int fogFarLocation;
     private final int fogColorLocation;
     private final FloatBuffer jointUploadBuffer = BufferUtils.createFloatBuffer(MAX_JOINTS * 16);
+    private final FloatBuffer matrixScratch = BufferUtils.createFloatBuffer(16);
 
     public CharacterShader() {
         programId = GlShaderUtil.createProgram(VERTEX_SHADER, FRAGMENT_SHADER, "CharacterShader");
@@ -195,7 +194,7 @@ public final class CharacterShader implements AutoCloseable {
 
         jointBufferId = glGenBuffers();
         glBindBuffer(GL_UNIFORM_BUFFER, jointBufferId);
-        glBufferData(GL_UNIFORM_BUFFER, MAX_JOINTS * 16L * Float.BYTES, GL_DYNAMIC_DRAW);
+        glBufferData(GL_UNIFORM_BUFFER, MAX_JOINTS * 16L * Float.BYTES, GL_STREAM_DRAW);
         glBindBuffer(GL_UNIFORM_BUFFER, 0);
 
         int blockIndex = glGetUniformBlockIndex(programId, "JointMatrices");
@@ -223,11 +222,13 @@ public final class CharacterShader implements AutoCloseable {
     }
 
     public void setMatrices(Matrix4f projection, Matrix4f view, Matrix4f model) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            glUniformMatrix4fv(projectionLocation, false, projection.get(stack.mallocFloat(16)));
-            glUniformMatrix4fv(viewLocation, false, view.get(stack.mallocFloat(16)));
-            glUniformMatrix4fv(modelLocation, false, model.get(stack.mallocFloat(16)));
-        }
+        matrixScratch.limit(16).position(0);
+        projection.get(0, matrixScratch);
+        glUniformMatrix4fv(projectionLocation, false, matrixScratch);
+        view.get(0, matrixScratch);
+        glUniformMatrix4fv(viewLocation, false, matrixScratch);
+        model.get(0, matrixScratch);
+        glUniformMatrix4fv(modelLocation, false, matrixScratch);
     }
 
     public void setDiscardThreshold(float discardThreshold) {
@@ -286,6 +287,7 @@ public final class CharacterShader implements AutoCloseable {
         jointUploadBuffer.flip();
 
         glBindBuffer(GL_UNIFORM_BUFFER, jointBufferId);
+        glBufferData(GL_UNIFORM_BUFFER, MAX_JOINTS * 16L * Float.BYTES, GL_STREAM_DRAW);
         glBufferSubData(GL_UNIFORM_BUFFER, 0, jointUploadBuffer);
         glBindBuffer(GL_UNIFORM_BUFFER, 0);
     }

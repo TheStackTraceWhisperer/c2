@@ -1,9 +1,12 @@
 package com.ffxi.viewer.renderer;
 
 import com.ffxi.viewer.shader.GlShaderUtil;
+import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
-import org.lwjgl.system.MemoryStack;
+import org.lwjgl.BufferUtils;
+
+import java.nio.FloatBuffer;
 
 import static org.lwjgl.opengl.GL20C.glDeleteProgram;
 import static org.lwjgl.opengl.GL20C.glGetUniformLocation;
@@ -13,6 +16,7 @@ import static org.lwjgl.opengl.GL20C.glUniform2f;
 import static org.lwjgl.opengl.GL20C.glUniform3f;
 import static org.lwjgl.opengl.GL20C.glUniform4f;
 import static org.lwjgl.opengl.GL20C.glUniform4fv;
+import static org.lwjgl.opengl.GL20C.glUniformMatrix3fv;
 import static org.lwjgl.opengl.GL20C.glUniformMatrix4fv;
 import static org.lwjgl.opengl.GL20C.glUseProgram;
 
@@ -30,6 +34,7 @@ public final class ZoneShader implements AutoCloseable {
             uniform mat4 uProjMatrix;
             uniform mat4 uViewMatrix;
             uniform mat4 uModelMatrix;
+            uniform mat3 uNormalMatrix;
             uniform mat4 uLightSpaceMatrix;
             uniform vec2 uTexCoordOffset;
 
@@ -51,8 +56,7 @@ public final class ZoneShader implements AutoCloseable {
 
                 vec4 worldPos = uModelMatrix * vec4(position, 1.0);
                 vec4 viewPos = uViewMatrix * worldPos;
-                mat3 normalMatrix = transpose(inverse(mat3(uModelMatrix)));
-                vec3 n = normalMatrix * normal;
+                vec3 n = uNormalMatrix * normal;
                 frag_worldNormal = length(n) > 1e-4 ? normalize(n) : vec3(0.0, -1.0, 0.0);
                 frag_worldPos = worldPos.xyz;
                 frag_lightSpacePos = uLightSpaceMatrix * worldPos;
@@ -228,10 +232,14 @@ public final class ZoneShader implements AutoCloseable {
 
     private static final Matrix4f IDENTITY_MATRIX = new Matrix4f();
 
+    private final FloatBuffer matrixScratch = BufferUtils.createFloatBuffer(16);
+    private final Matrix3f normalScratch = new Matrix3f();
+
     private final int programId;
     private final int projectionLocation;
     private final int viewLocation;
     private final int modelLocation;
+    private final int normalMatrixLocation;
     private final int lightSpaceLocation;
     private final int discardThresholdLocation;
     private final int light0DirLocation;
@@ -265,6 +273,7 @@ public final class ZoneShader implements AutoCloseable {
         projectionLocation = glGetUniformLocation(programId, "uProjMatrix");
         viewLocation = glGetUniformLocation(programId, "uViewMatrix");
         modelLocation = glGetUniformLocation(programId, "uModelMatrix");
+        normalMatrixLocation = glGetUniformLocation(programId, "uNormalMatrix");
         lightSpaceLocation = glGetUniformLocation(programId, "uLightSpaceMatrix");
         discardThresholdLocation = glGetUniformLocation(programId, "discardThreshold");
 
@@ -293,12 +302,20 @@ public final class ZoneShader implements AutoCloseable {
         computeSpecularLocation = glGetUniformLocation(programId, "uComputeSpecular");
         colorFactorLocation = glGetUniformLocation(programId, "uColorFactor");
         specularColorLocation = glGetUniformLocation(programId, "uSpecularColor");
+        initDefaultUniforms();
+    }
 
+    private void initDefaultUniforms() {
         bind();
         glUniform1i(glGetUniformLocation(programId, "diffuseTexture"), 0);
         glUniform1i(glGetUniformLocation(programId, "uShadowMap"), 2);
         glUniform1i(glGetUniformLocation(programId, "uSsaoMap"), 3);
         glUniform1f(discardThresholdLocation, 0.375f);
+
+        normalScratch.identity().get(0, matrixScratch);
+        matrixScratch.position(0).limit(9);
+        glUniformMatrix3fv(normalMatrixLocation, false, matrixScratch);
+        matrixScratch.limit(16);
 
         setLightSpaceMatrix(IDENTITY_MATRIX);
         glUniform3f(light0DirLocation, 0.0f, -1.0f, 0.0f);
@@ -323,19 +340,39 @@ public final class ZoneShader implements AutoCloseable {
         glUseProgram(programId);
     }
 
+    public void setViewProjection(Matrix4f projection, Matrix4f view) {
+        matrixScratch.limit(16).position(0);
+        projection.get(0, matrixScratch);
+        glUniformMatrix4fv(projectionLocation, false, matrixScratch);
+        view.get(0, matrixScratch);
+        glUniformMatrix4fv(viewLocation, false, matrixScratch);
+    }
+
+    public void setModelMatrix(Matrix4f model, Matrix3f normalMatrix) {
+        matrixScratch.limit(16).position(0);
+        model.get(0, matrixScratch);
+        glUniformMatrix4fv(modelLocation, false, matrixScratch);
+        normalMatrix.get(0, matrixScratch);
+        matrixScratch.position(0).limit(9);
+        glUniformMatrix3fv(normalMatrixLocation, false, matrixScratch);
+        matrixScratch.limit(16);
+    }
+
     public void setMatrices(Matrix4f projection, Matrix4f view, Matrix4f model) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            glUniformMatrix4fv(projectionLocation, false, projection.get(stack.mallocFloat(16)));
-            glUniformMatrix4fv(viewLocation, false, view.get(stack.mallocFloat(16)));
-            glUniformMatrix4fv(modelLocation, false, model.get(stack.mallocFloat(16)));
+        setViewProjection(projection, view);
+        if (Math.abs(model.determinant3x3()) > 1e-8f) {
+            model.normal(normalScratch);
+        } else {
+            normalScratch.identity();
         }
+        setModelMatrix(model, normalScratch);
     }
 
     public void setLightSpaceMatrix(Matrix4f lightSpace) {
         Matrix4f m = lightSpace != null ? lightSpace : IDENTITY_MATRIX;
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            glUniformMatrix4fv(lightSpaceLocation, false, m.get(stack.mallocFloat(16)));
-        }
+        matrixScratch.limit(16).position(0);
+        m.get(0, matrixScratch);
+        glUniformMatrix4fv(lightSpaceLocation, false, matrixScratch);
     }
 
     /** Configures single-directional environment uniforms (legacy overload delegating to two-light retail path). */

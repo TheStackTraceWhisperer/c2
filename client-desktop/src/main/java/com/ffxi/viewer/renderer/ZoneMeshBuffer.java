@@ -92,6 +92,16 @@ public final class ZoneMeshBuffer implements AutoCloseable {
         glBindVertexArray(0);
     }
 
+    /**
+     * Binds this chunk's VAO and issues the indexed draw without unbinding the VAO afterward
+     * so callers rendering batched zone geometry avoid redundant unbind calls.
+     */
+    public void drawBound() {
+        if (indexCount == 0) return;
+        glBindVertexArray(vaoId);
+        glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0L);
+    }
+
     @Override
     public void close() {
         glDeleteBuffers(eboId);

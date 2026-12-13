@@ -1,0 +1,3094 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Meshy.ai API Documentation — End-to-End Rigged &amp; Textured 3D Model Guide</title>
+  <style>
+    :root {
+      --bg-page: #0b0f17;
+      --bg-surface: #111827;
+      --bg-surface-2: #161f31;
+      --bg-code: #0d1320;
+      --bg-code-header: #141c2e;
+      --border: #222e46;
+      --border-strong: #324364;
+      --text-primary: #e5ecf6;
+      --text-secondary: #9aa9c3;
+      --text-muted: #6f819f;
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.12);
+      --accent-2: #818cf8;
+      --green: #34d399;
+      --green-soft: rgba(52, 211, 153, 0.14);
+      --amber: #fbbf24;
+      --amber-soft: rgba(251, 191, 36, 0.13);
+      --red: #f87171;
+      --red-soft: rgba(248, 113, 113, 0.13);
+      --purple: #c084fc;
+      --purple-soft: rgba(192, 132, 252, 0.14);
+      --shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+      --sidebar-w: 290px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+
+      /* Highlight.js Dark Theme Tokens */
+      --hl-keyword: #c792ea;
+      --hl-string: #a5e844;
+      --hl-number: #f78c6c;
+      --hl-comment: #677694;
+      --hl-attr: #7fdbca;
+      --hl-title: #82aaff;
+      --hl-builtin: #ffcb6b;
+      --hl-variable: #f07178;
+      --hl-punct: #89ddff;
+    }
+
+    html[data-theme="light"] {
+      --bg-page: #f8fafc;
+      --bg-surface: #ffffff;
+      --bg-surface-2: #f1f5f9;
+      --bg-code: #f6f8fb;
+      --bg-code-header: #eaf0f7;
+      --border: #dce4ef;
+      --border-strong: #bfd0e4;
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --accent: #0284c7;
+      --accent-soft: rgba(2, 132, 199, 0.10);
+      --accent-2: #4f46e5;
+      --green: #059669;
+      --green-soft: rgba(5, 150, 105, 0.11);
+      --amber: #b45309;
+      --amber-soft: rgba(180, 83, 9, 0.10);
+      --red: #dc2626;
+      --red-soft: rgba(220, 38, 38, 0.10);
+      --purple: #7c3aed;
+      --purple-soft: rgba(124, 58, 237, 0.10);
+      --shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+
+      /* Highlight.js Light Theme Tokens */
+      --hl-keyword: #7c3aed;
+      --hl-string: #15803d;
+      --hl-number: #c2410c;
+      --hl-comment: #64748b;
+      --hl-attr: #0f766e;
+      --hl-title: #1d4ed8;
+      --hl-builtin: #b45309;
+      --hl-variable: #be123c;
+      --hl-punct: #0369a1;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html {
+      scroll-behavior: smooth;
+      scroll-padding-top: 84px;
+    }
+
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      background: var(--bg-page);
+      color: var(--text-primary);
+      line-height: 1.65;
+      font-size: 15.5px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+    a:hover { text-decoration: underline; }
+
+    code, pre {
+      font-family: var(--font-mono);
+    }
+
+    :not(pre) > code {
+      background: var(--bg-surface-2);
+      border: 1px solid var(--border);
+      padding: 0.14em 0.42em;
+      border-radius: 5px;
+      font-size: 0.87em;
+      color: var(--accent);
+      word-break: break-word;
+    }
+
+    /* Top Header */
+    .topbar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 62px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      z-index: 60;
+      backdrop-filter: blur(8px);
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .menu-btn {
+      display: none;
+      background: var(--bg-surface-2);
+      border: 1px solid var(--border);
+      color: var(--text-primary);
+      padding: 6px 10px;
+      border-radius: 7px;
+      cursor: pointer;
+      font-size: 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.01em;
+      color: var(--text-primary);
+    }
+
+    .brand-badge {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .base-url-pill {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      background: var(--bg-surface-2);
+      border: 1px solid var(--border);
+      padding: 5px 11px;
+      border-radius: 8px;
+      color: var(--text-secondary);
+    }
+
+    .theme-toggle {
+      background: var(--bg-surface-2);
+      border: 1px solid var(--border);
+      color: var(--text-primary);
+      padding: 6px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .theme-toggle:hover { border-color: var(--accent); }
+
+    /* Layout Shell */
+    .layout {
+      display: flex;
+      padding-top: 62px;
+      min-height: 100vh;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      position: fixed;
+      top: 62px;
+      left: 0;
+      bottom: 0;
+      width: var(--sidebar-w);
+      background: var(--bg-surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      z-index: 50;
+      transition: transform 0.22s ease;
+    }
+
+    .sidebar-search {
+      padding: 14px 14px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .sidebar-search input {
+      width: 100%;
+      background: var(--bg-page);
+      color: var(--text-primary);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 11px;
+      font-size: 13.5px;
+      outline: none;
+    }
+    .sidebar-search input:focus {
+      border-color: var(--accent);
+    }
+
+    .sidebar-nav {
+      overflow-y: auto;
+      padding: 12px 10px 32px;
+      flex: 1;
+    }
+
+    .nav-group {
+      margin-bottom: 16px;
+    }
+
+    .nav-group-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      padding: 4px 10px;
+      margin-bottom: 4px;
+    }
+
+    .nav-link {
+      display: block;
+      padding: 6px 10px;
+      border-radius: 7px;
+      color: var(--text-secondary);
+      font-size: 13.5px;
+      font-weight: 500;
+      transition: background 0.12s, color 0.12s;
+    }
+
+    .nav-link:hover {
+      background: var(--bg-surface-2);
+      color: var(--text-primary);
+      text-decoration: none;
+    }
+
+    .nav-link.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .nav-link.sub {
+      padding-left: 22px;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+    .nav-link.sub.active {
+      color: var(--accent);
+    }
+
+    /* Main Content */
+    .main {
+      margin-left: var(--sidebar-w);
+      flex: 1;
+      min-width: 0;
+      padding: 36px 40px 80px;
+    }
+
+    .content-container {
+      max-width: 980px;
+      margin: 0 auto;
+    }
+
+    .hero {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.09), rgba(129, 140, 248, 0.07));
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 30px 32px;
+      margin-bottom: 36px;
+    }
+
+    .hero h1 {
+      margin: 0 0 10px;
+      font-size: 30px;
+      line-height: 1.2;
+      letter-spacing: -0.02em;
+    }
+
+    .hero p {
+      margin: 0 0 18px;
+      color: var(--text-secondary);
+      font-size: 16px;
+    }
+
+    .hero-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .meta-chip {
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+    }
+
+    section.doc-section {
+      margin-bottom: 54px;
+      padding-bottom: 26px;
+      border-bottom: 1px solid var(--border);
+    }
+    section.doc-section:last-of-type {
+      border-bottom: none;
+    }
+
+    h2 {
+      font-size: 24px;
+      letter-spacing: -0.015em;
+      margin: 0 0 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    h3 {
+      font-size: 18.5px;
+      margin: 28px 0 10px;
+      letter-spacing: -0.01em;
+    }
+
+    h4 {
+      font-size: 15.5px;
+      margin: 20px 0 8px;
+      color: var(--text-primary);
+    }
+
+    p { margin: 0 0 14px; }
+
+    ul, ol {
+      margin: 0 0 16px;
+      padding-left: 22px;
+    }
+    li { margin-bottom: 6px; }
+
+    /* Endpoint Header Bar */
+    .endpoint-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      padding: 11px 15px;
+      border-radius: 10px;
+      margin: 16px 0 18px;
+      font-family: var(--font-mono);
+      font-size: 14px;
+    }
+
+    .method-badge {
+      font-size: 12px;
+      font-weight: 800;
+      padding: 3px 9px;
+      border-radius: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .method-post { background: var(--green-soft); color: var(--green); border: 1px solid rgba(52, 211, 153, 0.3); }
+    .method-get { background: var(--accent-soft); color: var(--accent); border: 1px solid rgba(56, 189, 248, 0.3); }
+    .method-delete { background: var(--red-soft); color: var(--red); border: 1px solid rgba(248, 113, 113, 0.3); }
+
+    .endpoint-path {
+      color: var(--text-primary);
+      font-weight: 600;
+      word-break: break-all;
+    }
+
+    .endpoint-cost {
+      margin-left: auto;
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 2px 10px;
+      border-radius: 999px;
+      background: var(--purple-soft);
+      color: var(--purple);
+    }
+
+    /* Badges */
+    .badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      vertical-align: middle;
+    }
+    .badge-req { background: var(--red-soft); color: var(--red); }
+    .badge-opt { background: var(--bg-surface-2); color: var(--text-muted); border: 1px solid var(--border); }
+    .badge-def { background: var(--accent-soft); color: var(--accent); }
+    .badge-dep { background: var(--amber-soft); color: var(--amber); }
+
+    /* Callouts */
+    .callout {
+      border: 1px solid var(--border);
+      border-left-width: 4px;
+      border-radius: 10px;
+      padding: 14px 18px;
+      margin: 18px 0;
+      background: var(--bg-surface);
+    }
+    .callout-title {
+      font-weight: 700;
+      font-size: 13.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .callout p:last-child, .callout ul:last-child { margin-bottom: 0; }
+    .callout-info { border-left-color: var(--accent); background: var(--accent-soft); }
+    .callout-info .callout-title { color: var(--accent); }
+    .callout-tip { border-left-color: var(--green); background: var(--green-soft); }
+    .callout-tip .callout-title { color: var(--green); }
+    .callout-warn { border-left-color: var(--amber); background: var(--amber-soft); }
+    .callout-warn .callout-title { color: var(--amber); }
+    .callout-danger { border-left-color: var(--red); background: var(--red-soft); }
+    .callout-danger .callout-title { color: var(--red); }
+
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin: 16px 0 22px;
+      background: var(--bg-surface);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+      text-align: left;
+    }
+
+    th {
+      background: var(--bg-surface-2);
+      color: var(--text-secondary);
+      font-weight: 700;
+      font-size: 12.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    td {
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    tr:last-child td { border-bottom: none; }
+
+    /* Cards & Grids */
+    .card-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 16px;
+      margin: 18px 0 22px;
+    }
+
+    .card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+    }
+    .card h4 {
+      margin-top: 0;
+      margin-bottom: 8px;
+    }
+
+    /* Diagram Container */
+    .diagram-box {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+      margin: 20px 0;
+      overflow-x: auto;
+    }
+
+    /* Code Blocks & Tabbed Switchers */
+    .code-group, .code-single {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      margin: 16px 0 22px;
+      background: var(--bg-code);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15);
+    }
+
+    .code-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--bg-code-header);
+      border-bottom: 1px solid var(--border);
+      padding: 6px 12px;
+      gap: 10px;
+    }
+
+    .code-tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+
+    .code-tab {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+
+    .code-tab:hover {
+      color: var(--text-primary);
+      background: rgba(255, 255, 255, 0.05);
+    }
+
+    .code-tab.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: rgba(56, 189, 248, 0.3);
+    }
+
+    .code-label {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .copy-btn {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .copy-btn:hover {
+      color: var(--text-primary);
+      border-color: var(--accent);
+    }
+    .copy-btn.copied {
+      color: var(--green);
+      border-color: var(--green);
+      background: var(--green-soft);
+    }
+
+    .code-panel {
+      display: none;
+    }
+    .code-panel.active {
+      display: block;
+    }
+
+    pre {
+      margin: 0;
+      padding: 16px 18px;
+      overflow-x: auto;
+      font-size: 13.5px;
+      line-height: 1.55;
+      tab-size: 2;
+      color: var(--text-primary);
+    }
+
+    pre code {
+      background: none;
+      border: none;
+      padding: 0;
+      color: inherit;
+      font-size: inherit;
+    }
+
+    /* Highlight.js Token Styling */
+    .hljs { background: transparent; color: var(--text-primary); }
+    .hljs-keyword, .hljs-selector-tag, .hljs-meta .hljs-keyword { color: var(--hl-keyword); font-weight: 600; }
+    .hljs-string, .hljs-doctag, .hljs-regexp { color: var(--hl-string); }
+    .hljs-number, .hljs-literal { color: var(--hl-number); }
+    .hljs-comment, .hljs-quote { color: var(--hl-comment); font-style: italic; }
+    .hljs-attr, .hljs-attribute, .hljs-property { color: var(--hl-attr); }
+    .hljs-title, .hljs-title\.function_, .hljs-section { color: var(--hl-title); }
+    .hljs-built_in, .hljs-type, .hljs-class .hljs-title { color: var(--hl-builtin); }
+    .hljs-variable, .hljs-template-variable, .hljs-params { color: var(--hl-variable); }
+    .hljs-punctuation, .hljs-operator { color: var(--hl-punct); }
+
+    /* Interactive Estimator */
+    .estimator {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 22px;
+      margin: 20px 0 26px;
+    }
+
+    .estimator-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+
+    .est-field label {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      margin-bottom: 5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .est-field select, .est-field input[type="number"] {
+      width: 100%;
+      background: var(--bg-page);
+      color: var(--text-primary);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 14px;
+    }
+
+    .est-checks {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      margin-bottom: 18px;
+      padding-top: 4px;
+    }
+
+    .est-check {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .est-results {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      background: var(--bg-surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 20px;
+    }
+
+    .est-metric-label {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      font-weight: 700;
+    }
+
+    .est-metric-val {
+      font-size: 26px;
+      font-weight: 800;
+      color: var(--accent);
+    }
+
+    .est-breakdown {
+      font-size: 13.5px;
+      color: var(--text-secondary);
+      max-width: 540px;
+    }
+
+    .est-warning {
+      margin-top: 10px;
+      font-size: 13px;
+      color: var(--amber);
+      font-weight: 600;
+      display: none;
+    }
+
+    /* Footer */
+    footer {
+      margin-top: 60px;
+      padding-top: 22px;
+      border-top: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: 13.5px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    /* Mobile Responsive */
+    .sidebar-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.55);
+      z-index: 45;
+    }
+
+    @media (max-width: 980px) {
+      .menu-btn { display: inline-flex; }
+      .base-url-pill { display: none; }
+      .sidebar {
+        transform: translateX(-100%);
+      }
+      .sidebar.open {
+        transform: translateX(0);
+        box-shadow: var(--shadow);
+      }
+      .sidebar-backdrop.open {
+        display: block;
+      }
+      .main {
+        margin-left: 0;
+        padding: 24px 18px 64px;
+      }
+      .hero { padding: 22px 20px; }
+      .hero h1 { font-size: 24px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <button class="menu-btn" id="menuToggle" aria-label="Toggle navigation">&#9776;</button>
+      <div class="brand">
+        <span>Meshy.ai API Guide</span>
+        <span class="brand-badge">Textured &amp; Rigged 3D</span>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <div class="base-url-pill" title="Meshy REST API Base URL">
+        <span>Base:</span>
+        <strong>https://api.meshy.ai/openapi/</strong>
+      </div>
+      <a class="theme-toggle" href="ffxi-dat-pipeline.html" title="Convert Meshy GLB output to FFXI .DAT">FFXI .DAT Pipeline &rarr;</a>
+      <button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle light or dark theme">
+        <span id="themeIcon">&#9728;</span>
+        <span id="themeLabel">Light Mode</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
+  <div class="layout">
+    <aside class="sidebar" id="sidebar" aria-label="Documentation Navigation">
+      <div class="sidebar-search">
+        <input type="search" id="navFilter" placeholder="Filter sections (e.g. rigging, pbr)..." aria-label="Filter navigation sections" />
+      </div>
+      <nav class="sidebar-nav" id="sidebarNav">
+        <div class="nav-group">
+          <div class="nav-group-title">Architecture &amp; Setup</div>
+          <a class="nav-link" href="#overview">Overview &amp; Pipeline</a>
+          <a class="nav-link sub" href="#model-selection">Model Selection Matrix</a>
+          <a class="nav-link" href="#authentication">Authentication &amp; Balance</a>
+          <a class="nav-link" href="#async-execution">Async Tasks, SSE &amp; Webhooks</a>
+        </div>
+        <div class="nav-group">
+          <div class="nav-group-title">Step-by-Step Pipeline</div>
+          <a class="nav-link" href="#step-1-generation">1. Generate &amp; Texture Model</a>
+          <a class="nav-link sub" href="#text-to-3d">Option A: Text to 3D (v2)</a>
+          <a class="nav-link sub" href="#image-to-3d">Option B: Image / Multi-Image</a>
+          <a class="nav-link sub" href="#retexture">Option C: Retexture (v1)</a>
+          <a class="nav-link" href="#step-2-remesh">2. Optional Remesh</a>
+          <a class="nav-link" href="#step-3-rig-check">3. Pre-Flight Rigging Check</a>
+          <a class="nav-link" href="#step-4-rigging">4. Auto-Rigging Character</a>
+          <a class="nav-link sub" href="#skeleton-templates">Skeleton Templates &amp; Fingers</a>
+          <a class="nav-link sub" href="#quadruped-rigging">Four-Legged Animals</a>
+          <a class="nav-link" href="#step-5-animation">5. Animation &amp; Post-Process</a>
+          <a class="nav-link" href="#step-6-download">6. Download &amp; Asset Retention</a>
+        </div>
+        <div class="nav-group">
+          <div class="nav-group-title">Complete Code &amp; Reference</div>
+          <a class="nav-link" href="#end-to-end-code">Full End-to-End Pipelines</a>
+          <a class="nav-link" href="#pricing-estimator">Credit &amp; Time Estimator</a>
+          <a class="nav-link" href="#rate-limits-errors">Rate Limits &amp; Error Handling</a>
+          <a class="nav-link" href="#common-mistakes">Common Mistakes Checklist</a>
+          <a class="nav-link" href="ffxi-dat-pipeline.html">FFXI .DAT Engine Pipeline &rarr;</a>
+        </div>
+      </nav>
+    </aside>
+
+    <main class="main">
+      <div class="content-container">
+        <div class="hero">
+          <h1>Creating a Rigged &amp; Textured 3D Model via the Meshy.ai API</h1>
+          <p>
+            Complete technical reference and runnable workflows to go from a text prompt or reference images to a textured,
+            remeshed, skeleton-rigged, and animated 3D character ready for Unity, Unreal Engine, Blender, or WebGL.
+          </p>
+          <div class="hero-meta">
+            <span class="meta-chip">API Base: <code>https://api.meshy.ai/openapi/</code></span>
+            <span class="meta-chip">Auth: Bearer Token (<code>msy_*</code>)</span>
+            <span class="meta-chip">Formats: GLB, FBX, OBJ, USDZ, STL</span>
+            <span class="meta-chip">Skeletons: 9 Templates + Quadruped</span>
+          </div>
+        </div>
+
+        <!-- SECTION 1: OVERVIEW -->
+        <section class="doc-section" id="overview">
+          <h2>Overview &amp; End-to-End Pipeline</h2>
+          <p>
+            Meshy exposes an asynchronous RESTful API under <code>https://api.meshy.ai/openapi/</code>. Every generation,
+            texturing, remeshing, rigging, and animation request returns a task ID immediately (HTTP <code>202</code> or <code>200</code>)
+            and executes in the background. You chain tasks together seamlessly by passing a completed task's ID into the next stage via
+            <code>preview_task_id</code>, <code>input_task_id</code>, or <code>rig_task_id</code>.
+          </p>
+
+          <div class="diagram-box" aria-label="End-to-End Meshy API Pipeline Diagram">
+            <svg viewBox="0 0 960 270" width="100%" height="auto" role="img" aria-labelledby="pipelineSvgTitle">
+              <title id="pipelineSvgTitle">Meshy.ai End-to-End Textured and Rigged Model Pipeline</title>
+              <defs>
+                <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8" />
+                </marker>
+                <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#818cf8" />
+                </marker>
+              </defs>
+
+              <!-- Step 1A: Text to 3D -->
+              <rect x="14" y="18" width="185" height="68" rx="10" fill="rgba(56,189,248,0.10)" stroke="#38bdf8" stroke-width="1.5" />
+              <text x="106" y="42" text-anchor="middle" fill="currentColor" font-size="13" font-weight="700">1A. Text to 3D</text>
+              <text x="106" y="60" text-anchor="middle" fill="#9aa9c3" font-size="11">POST /v2/text-to-3d</text>
+              <text x="106" y="75" text-anchor="middle" fill="#38bdf8" font-size="10.5">preview &#8594; refine (20+10 cr)</text>
+
+              <!-- Step 1B: Image to 3D -->
+              <rect x="14" y="102" width="185" height="68" rx="10" fill="rgba(56,189,248,0.10)" stroke="#38bdf8" stroke-width="1.5" />
+              <text x="106" y="126" text-anchor="middle" fill="currentColor" font-size="13" font-weight="700">1B. Image / Multi-Image</text>
+              <text x="106" y="144" text-anchor="middle" fill="#9aa9c3" font-size="11">POST /v1/(multi-)image-to-3d</text>
+              <text x="106" y="159" text-anchor="middle" fill="#38bdf8" font-size="10.5">single-step textured (15–30 cr)</text>
+
+              <!-- Step 1C: Retexture -->
+              <rect x="14" y="186" width="185" height="68" rx="10" fill="rgba(129,140,248,0.10)" stroke="#818cf8" stroke-width="1.5" stroke-dasharray="5 3" />
+              <text x="106" y="210" text-anchor="middle" fill="currentColor" font-size="13" font-weight="700">1C. Optional Retexture</text>
+              <text x="106" y="228" text-anchor="middle" fill="#9aa9c3" font-size="11">POST /v1/retexture</text>
+              <text x="106" y="243" text-anchor="middle" fill="#818cf8" font-size="10.5">re-skin mesh (10–15 cr)</text>
+
+              <!-- Arrows to Step 2 / 3 -->
+              <path d="M 199 52 L 245 120" stroke="#38bdf8" stroke-width="1.6" fill="none" marker-end="url(#arrow)" />
+              <path d="M 199 136 L 245 136" stroke="#38bdf8" stroke-width="1.6" fill="none" marker-end="url(#arrow)" />
+              <path d="M 199 220 L 245 152" stroke="#818cf8" stroke-width="1.6" stroke-dasharray="4 3" fill="none" marker-end="url(#arrow-muted)" />
+
+              <!-- Step 2: Remesh -->
+              <rect x="250" y="96" width="155" height="80" rx="10" fill="rgba(129,140,248,0.10)" stroke="#818cf8" stroke-width="1.5" stroke-dasharray="5 3" />
+              <text x="327" y="121" text-anchor="middle" fill="currentColor" font-size="13" font-weight="700">2. Remesh (If &gt;380k)</text>
+              <text x="327" y="139" text-anchor="middle" fill="#9aa9c3" font-size="11">POST /v1/remesh</text>
+              <text x="327" y="156" text-anchor="middle" fill="#818cf8" font-size="10.5">&#8804; 300k tris (5 cr)</text>
+
+              <path d="M 405 136 L 439 136" stroke="#38bdf8" stroke-width="1.8" fill="none" marker-end="url(#arrow)" />
+
+              <!-- Step 3: Rigging Check -->
+              <rect x="444" y="96" width="150" height="80" rx="10" fill="rgba(251,191,36,0.10)" stroke="#fbbf24" stroke-width="1.5" stroke-dasharray="5 3" />
+              <text x="519" y="121" text-anchor="middle" fill="currentColor" font-size="13" font-weight="700">3. Rigging Check</text>
+              <text x="519" y="139" text-anchor="middle" fill="#9aa9c3" font-size="11">POST /v1/rigging/check</text>
+              <text x="519" y="156" text-anchor="middle" fill="#fbbf24" font-size="10.5">biped/quadruped (1 cr)</text>
+
+              <path d="M 594 136 L 628 136" stroke="#38bdf8" stroke-width="1.8" fill="none" marker-end="url(#arrow)" />
+
+              <!-- Step 4: Auto-Rigging -->
+              <rect x="633" y="96" width="152" height="80" rx="10" fill="rgba(52,211,153,0.12)" stroke="#34d399" stroke-width="1.8" />
+              <text x="709" y="121" text-anchor="middle" fill="currentColor" font-size="13" font-weight="700">4. Auto-Rigging</text>
+              <text x="709" y="139" text-anchor="middle" fill="#9aa9c3" font-size="11">POST /v1/rigging</text>
+              <text x="709" y="156" text-anchor="middle" fill="#34d399" font-size="10.5">GLB/FBX + walk/run (5 cr)</text>
+
+              <path d="M 785 136 L 819 88" stroke="#38bdf8" stroke-width="1.8" fill="none" marker-end="url(#arrow)" />
+              <path d="M 785 148 L 819 196" stroke="#34d399" stroke-width="1.8" fill="none" marker-end="url(#arrow)" />
+
+              <!-- Step 5: Animation -->
+              <rect x="824" y="42" width="124" height="78" rx="10" fill="rgba(192,132,252,0.12)" stroke="#c084fc" stroke-width="1.5" stroke-dasharray="5 3" />
+              <text x="886" y="67" text-anchor="middle" fill="currentColor" font-size="12.5" font-weight="700">5. Animate</text>
+              <text x="886" y="84" text-anchor="middle" fill="#9aa9c3" font-size="10.5">POST /v1/animations</text>
+              <text x="886" y="101" text-anchor="middle" fill="#c084fc" font-size="10.5">rig_task_id (3 cr/act)</text>
+
+              <!-- Step 6: Download -->
+              <rect x="824" y="156" width="124" height="78" rx="10" fill="rgba(52,211,153,0.12)" stroke="#34d399" stroke-width="1.5" />
+              <text x="886" y="181" text-anchor="middle" fill="currentColor" font-size="12.5" font-weight="700">6. Download</text>
+              <text x="886" y="198" text-anchor="middle" fill="#9aa9c3" font-size="10.5">GLB, FBX &amp; PBR</text>
+              <text x="886" y="215" text-anchor="middle" fill="#34d399" font-size="10.5">Save &lt; 3 days</text>
+            </svg>
+          </div>
+
+          <h3 id="model-selection">Choosing Geometry &amp; Texture Models</h3>
+          <p>
+            Every textured 3D generation pairs a <strong>geometry model</strong> (<code>ai_model</code>) that creates the mesh
+            with a <strong>texture model</strong> (<code>texture_model</code>, or <code>ai_model</code> on Refine/Retexture) that paints it.
+            Picking the right pair up front avoids expensive post-remeshing and guarantees compatibility with rigging.
+          </p>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Use Case</th>
+                  <th>Geometry Model</th>
+                  <th>Texture Model</th>
+                  <th>Key Parameters &amp; Rationale</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Game Character to Rig &amp; Animate</strong></td>
+                  <td><code>meshy-t2.5</code></td>
+                  <td><code>meshy-n1</code> or <code>meshy-7</code></td>
+                  <td>Set <code>model_type: "smart-topology"</code>, <code>target_polycount: 15000</code> (100–30,000 tris). Always well under the 380,000-triangle rigging limit with clean topology. Use <code>meshy-n1</code> for clean stylized color with few seams, or <code>meshy-7</code> for PBR maps.</td>
+                </tr>
+                <tr>
+                  <td><strong>High-Detail Hero Character + PBR</strong></td>
+                  <td><code>meshy-7.1</code> (<code>latest</code>)</td>
+                  <td><code>meshy-7</code></td>
+                  <td>Dense high-detail mesh + 2K/4K/8K PBR maps (<code>enable_pbr: true</code>). Pass <code>should_remesh: true</code> (e.g. <code>target_polycount: 100000</code>) or run Remesh so triangle count stays &le; 380,000 for rigging.</td>
+                </tr>
+                <tr>
+                  <td><strong>Real Character from 2–4 Views</strong></td>
+                  <td><code>meshy-7.1</code> (Multi-Image)</td>
+                  <td><code>meshy-7</code> or <code>meshy-n1</code></td>
+                  <td><code>POST /openapi/v1/multi-image-to-3d</code> reads front, side, and back views so the back matches the character design. Remesh before rigging if &gt; 380k triangles.</td>
+                </tr>
+                <tr>
+                  <td><strong>Rapid Low-Cost Prototypes</strong></td>
+                  <td><code>meshy-6-lite</code></td>
+                  <td><code>meshy-6-lite</code></td>
+                  <td>5 credits mesh + 10 credits 2K texture. Remeshed to 30,000 faces by default.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="card-grid">
+            <div class="card">
+              <h4>Geometry Models (<code>ai_model</code>)</h4>
+              <ul>
+                <li><code>meshy-7.1</code> / <code>latest</code>: Dense detail, supports <code>geometry_resolution</code> <code>standard</code>, <code>2k</code>, or <code>4k</code> (4k up to ~10M faces; Image/Text to 3D only). <em>20 credits</em> (+5 for 2k/4k).</li>
+                <li><code>meshy-6</code>: Clean hard &amp; organic shapes. <em>20 credits</em>.</li>
+                <li><code>meshy-6-lite</code>: Fast draft, remeshed to 30,000 faces by default. <em>5 credits</em>.</li>
+                <li><code>meshy-t2.5</code> (<code>smart-topology</code>): Triangle-only game-ready mesh, <code>100–30,000</code> tris (default <code>15000</code>). <em>5 credits</em>.</li>
+                <li><code>meshy-t2</code> (<code>smart-topology</code>): Fastest, natively separated parts, <code>100–15,000</code> tris (default <code>4000</code>). <em>5 credits</em>.</li>
+                <li><span class="badge badge-dep">Deprecated</span> <code>meshy-7</code> (geometry): Retires December 31, 2026. Send <code>meshy-7.1</code> instead.</li>
+              </ul>
+            </div>
+            <div class="card">
+              <h4>Texture Models (<code>texture_model</code>)</h4>
+              <ul>
+                <li><code>meshy-7</code>: Default for Meshy 7.1, T2, and T2.5. Supports <code>2k</code>, <code>4k</code>, native <code>8k</code>, text prompts, 1–4 reference images, and PBR (base color, metallic, roughness, normal).</li>
+                <li><code>meshy-n1</code>: 2K base color from <strong>reference images only</strong> with minimal seams. <strong>No</strong> PBR (<code>enable_pbr: true</code> &rarr; 400), <strong>no</strong> text prompt, <strong>no</strong> 4K/8K, <strong>no</strong> <code>remove_lighting</code>, <strong>no</strong> quad remesh. Max 7,999,999 tris.</li>
+                <li><code>meshy-6</code>: Only as default for <code>ai_model: "meshy-6"</code> (or Refine/Retexture). Only texture model that generates an <strong>emission</strong> map (at 2K or 4K, not 8K) and honors <code>remove_lighting</code>.</li>
+                <li><code>meshy-6-lite</code>: Lowest-cost 2K textures (no 4K/8K).</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="callout callout-warn">
+            <div class="callout-title">Strict Constraint: Rigging Requires Textured Meshes &le; 380,000 Triangles</div>
+            <p>
+              Unremeshed <code>meshy-7.1</code> standard or Ultra (<code>2k</code>/<code>4k</code>) models routinely exceed 380,000 triangles
+              and will be rejected by <code>POST /openapi/v1/rigging</code> with HTTP <code>400</code>. Additionally, rigging does not
+              work on untextured meshes. Always generate or refine textures first, and either enable remeshing during generation or run
+              <a href="#step-2-remesh">Remesh</a> before rigging.
+            </p>
+          </div>
+        </section>
+
+        <!-- SECTION 2: AUTHENTICATION & BALANCE -->
+        <section class="doc-section" id="authentication">
+          <h2>Authentication, Security &amp; Credit Balance</h2>
+          <p>
+            Create API keys on the <a href="https://www.meshy.ai/developers/keys" target="_blank" rel="noopener">Meshy API Keys</a> page
+            (requires a paid plan to create generation tasks; free plans return <code>402 Payment Required</code>). Keys have the format
+            <code>msy_&lt;random-string&gt;</code> and are shown only once upon creation.
+          </p>
+          <ul>
+            <li><strong>Header format:</strong> <code>Authorization: Bearer msy_YOUR_API_KEY</code></li>
+            <li><strong>Server-side only:</strong> Never embed your API key in frontend browser JavaScript.</li>
+            <li><strong>HTTPS required:</strong> Always send requests directly to <code>https://api.meshy.ai/openapi/...</code>. HTTP requests receive <code>301</code>, and redirected <code>POST</code> requests lose their JSON body.</li>
+            <li><strong>Optional hardening:</strong> Configure a per-key monthly credit cap and an IP allowlist (up to 50 public IPv4/IPv6 addresses or CIDR blocks; unauthorized IPs get <code>403 ip_not_authorized</code> without consuming credits or rate-limit quota).</li>
+          </ul>
+
+          <h3>Check Credit Balance (Free)</h3>
+          <div class="endpoint-bar">
+            <span class="method-badge method-get">GET</span>
+            <span class="endpoint-path">/openapi/v1/balance</span>
+            <span class="endpoint-cost">0 Credits</span>
+          </div>
+          <p>
+            Verify your API key and ensure you have enough credits (e.g., ~36–46 credits for a full character + rig + animations) before launching a pipeline.
+          </p>
+
+          <div class="code-group" data-group="auth-balance">
+            <div class="code-header">
+              <div class="code-tabs">
+                <button class="code-tab active" data-lang="bash" type="button">cURL</button>
+                <button class="code-tab" data-lang="python" type="button">Python</button>
+                <button class="code-tab" data-lang="javascript" type="button">JavaScript</button>
+              </div>
+              <button class="copy-btn" type="button">Copy</button>
+            </div>
+            <div class="code-panel active" data-lang="bash">
+<pre><code class="language-bash">curl https://api.meshy.ai/openapi/v1/balance \
+  -H "Authorization: Bearer ${MESHY_API_KEY}"</code></pre>
+            </div>
+            <div class="code-panel" data-lang="python">
+<pre><code class="language-python">import os, requests
+
+headers = {"Authorization": f"Bearer {os.environ['MESHY_API_KEY']}"}
+resp = requests.get("https://api.meshy.ai/openapi/v1/balance", headers=headers, timeout=30)
+resp.raise_for_status()
+print(resp.json())</code></pre>
+            </div>
+            <div class="code-panel" data-lang="javascript">
+<pre><code class="language-javascript">const resp = await fetch("https://api.meshy.ai/openapi/v1/balance", {
+  headers: { Authorization: `Bearer ${process.env.MESHY_API_KEY}` },
+});
+if (!resp.ok) throw new Error(`HTTP ${resp.status}: ${await resp.text()}`);
+console.log(await resp.json());</code></pre>
+            </div>
+          </div>
+
+          <div class="code-single">
+            <div class="code-header">
+              <span class="code-label">JSON Response (200 OK)</span>
+              <button class="copy-btn" type="button">Copy</button>
+            </div>
+<pre><code class="language-json">{
+  "balance": 1000,
+  "monthly_credits": 600,
+  "permanent_credits": 400,
+  "monthly_resets_at": 1793491200000
+}</code></pre>
+          </div>
+        </section>
+
+        <!-- SECTION 3: ASYNC EXECUTION -->
+        <section class="doc-section" id="async-execution">
+          <h2>Asynchronous Execution: Polling, SSE &amp; Webhooks</h2>
+          <p>
+            All Meshy creation endpoints enqueue a background task and return <code>{"result": "&lt;task_id&gt;"}</code>.
+            Every task transitions through the lifecycle:
+            <code>PENDING</code> &rarr; <code>IN_PROGRESS</code> &rarr; <code>SUCCEEDED</code> | <code>FAILED</code> | <code>CANCELED</code>.
+            All timestamps (<code>created_at</code>, <code>started_at</code>, <code>finished_at</code>, <code>expires_at</code>) are <strong>Unix epoch milliseconds</strong>.
+          </p>
+
+          <div class="callout callout-info">
+            <div class="callout-title">Critical Resilience Rules</div>
+            <ul>
+              <li><strong>Rescheduling is normal:</strong> A task can move from <code>IN_PROGRESS</code> back to <code>PENDING</code> (same task ID, <code>progress</code> resets to <code>0</code>). Keep waiting.</li>
+              <li><strong>Wait at least 60 minutes</strong> from <code>created_at</code> before giving up.</li>
+              <li><strong>Never recreate on GET/network timeout:</strong> Client timeouts or <code>429</code>/<code>5xx</code> errors on status checks do not fail the task. Retry polling with <code>Retry-After</code> (default <code>5s</code>).</li>
+              <li><strong>Never blindly resend a timed-out POST:</strong> Meshy has no idempotency key. If a <code>POST</code> times out, wait ~1 minute and query the task list endpoint (<code>?sort_by=-created_at</code>) before creating another task.</li>
+              <li><strong>Never DELETE an <code>IN_PROGRESS</code> task:</strong> Deleting an active task returns <code>409 Conflict</code> (only <code>PENDING</code> tasks can be deleted for a credit refund).</li>
+            </ul>
+          </div>
+
+          <h3>Pattern 1: Reusable Task Poller (Recommended)</h3>
+          <p>
+            Respects the <code>Retry-After</code> header, handles transient <code>429</code> and <code>5xx</code> responses without aborting,
+            and surfaces structured <code>task_error</code> messages when a task fails (failed tasks automatically refund credits).
+          </p>
+
+          <div class="code-group" data-group="async-poll">
+            <div class="code-header">
+              <div class="code-tabs">
+                <button class="code-tab active" data-lang="python" type="button">Python</button>
+                <button class="code-tab" data-lang="javascript" type="button">JavaScript</button>
+                <button class="code-tab" data-lang="bash" type="button">Bash (cURL + jq)</button>
+              </div>
+              <button class="copy-btn" type="button">Copy</button>
+            </div>
+            <div class="code-panel active" data-lang="python">
+<pre><code class="language-python">import os, time, requests
+
+BASE_URL = "https://api.meshy.ai/openapi"
+HEADERS = {"Authorization": f"Bearer {os.environ['MESHY_API_KEY']}"}
+
+def wait_for_task(endpoint_path: str, task_id: str, max_wait: int = 3600) -> dict:
+    """Poll a Meshy task until SUCCEEDED, or raise on FAILED/CANCELED/timeout."""
+    url = f"{BASE_URL}{endpoint_path}/{task_id}"
+    deadline = time.time() + max_wait
+    status = "unknown"
+
+    while time.time() &lt; deadline:
+        try:
+            resp = requests.get(url, headers=HEADERS, timeout=30)
+        except requests.RequestException:
+            time.sleep(5)
+            continue
+
+        if resp.status_code == 429 or resp.status_code &gt;= 500:
+            time.sleep(int(resp.headers.get("Retry-After", 5)))
+            continue
+
+        resp.raise_for_status()
+        task = resp.json()
+        status = task["status"]
+
+        if status == "SUCCEEDED":
+            return task
+        if status in ("FAILED", "CANCELED"):
+            err = task.get("task_error") or {}
+            raise RuntimeError(
+                f"Task {task_id} {status} [{err.get('code', err.get('type', 'error'))}]: "
+                f"{err.get('message', 'Unknown error')}"
+            )
+
+        time.sleep(int(resp.headers.get("Retry-After", 5)))
+
+    raise TimeoutError(f"Task {url} still {status} after {max_wait}s")</code></pre>
+            </div>
+            <div class="code-panel" data-lang="javascript">
+<pre><code class="language-javascript">const BASE_URL = "https://api.meshy.ai/openapi";
+const HEADERS = {
+  Authorization: `Bearer ${process.env.MESHY_API_KEY}`,
+  "Content-Type": "application/json",
+};
+
+const sleep = (ms) =&gt; new Promise((r) =&gt; setTimeout(r, ms));
+
+export async function waitForTask(endpointPath, taskId, maxWaitMs = 3600_000) {
+  const url = `${BASE_URL}${endpointPath}/${taskId}`;
+  const deadline = Date.now() + maxWaitMs;
+  let status = "unknown";
+
+  while (Date.now() &lt; deadline) {
+    let resp;
+    try {
+      resp = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(30_000) });
+    } catch {
+      await sleep(5000);
+      continue;
+    }
+
+    if (resp.status === 429 || resp.status &gt;= 500) {
+      const waitSec = Number(resp.headers.get("Retry-After") || 5);
+      await sleep(waitSec * 1000);
+      continue;
+    }
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}: ${await resp.text()}`);
+
+    const task = await resp.json();
+    status = task.status;
+    if (status === "SUCCEEDED") return task;
+    if (status === "FAILED" || status === "CANCELED") {
+      const err = task.task_error || {};
+      throw new Error(`Task ${taskId} ${status}: ${err.message || JSON.stringify(err)}`);
+    }
+
+    const waitSec = Number(resp.headers.get("Retry-After") || 5);
+    await sleep(waitSec * 1000);
+  }
+  throw new Error(`Task ${url} still ${status} after ${maxWaitMs}ms`);
+}</code></pre>
+            </div>
+            <div class="code-panel" data-lang="bash">
+<pre><code class="language-bash">wait_for_task() {
+  local endpoint="$1"
+  local task_id="$2"
+  local url="https://api.meshy.ai/openapi${endpoint}/${task_id}"
+  while true; do
+    local resp status
+    resp=$(curl -sS --max-time 30 "$url" -H "Authorization: Bearer ${MESHY_API_KEY}")
+    status=$(echo "$resp" | jq -r '.status')
+    if [[ "$status" == "SUCCEEDED" ]]; then
+      echo "$resp"
+      return 0
+    elif [[ "$status" == "FAILED" || "$status" == "CANCELED" ]]; then
+      echo "Task $task_id $status: $(echo "$resp" | jq -c '.task_error')" &gt;&amp;2
+      return 1
+    fi
+    sleep 5
+  done
+}</code></pre>
+            </div>
+          </div>
+
+          <h3>Pattern 2: Server-Sent Events (SSE) Streaming</h3>
+          <p>
+            Every task endpoint exposes a streaming route at <code>GET /openapi/&lt;endpoint&gt;/:id/stream</code>.
+            Streams may close before completion on long-running jobs; if a stream ends without a terminal status, reconnect or fall back to polling.
+          </p>
+
+          <div class="code-group" data-group="async-sse">
+            <div class="code-header">
+              <div class="code-tabs">
+                <button class="code-tab active" data-lang="python" type="button">Python</button>
+                <button class="code-tab" data-lang="javascript" type="button">JavaScript</button>
+                <button class="code-tab" data-lang="bash" type="button">cURL</button>
+              </div>
+              <button class="copy-btn" type="button">Copy</button>
+            </div>
+            <div class="code-panel active" data-lang="python">
+<pre><code class="language-python">import json, requests
+
+headers = {
+    "Authorization": f"Bearer {API_KEY}",
+    "Accept": "text/event-stream",
+}
+with requests.get(
+    f"https://api.meshy.ai/openapi/v1/rigging/{task_id}/stream",
+    headers=headers,
+    stream=True,
+    timeout=120,
+) as resp:
+    resp.raise_for_status()
+    for line in resp.iter_lines():
+        if line and line.startswith(b"data:"):
+            data = json.loads(line.decode("utf-8")[5:])
+            print(data["status"], data.get("progress"))
+            if data["status"] in ("SUCCEEDED", "FAILED", "CANCELED"):
+                break</code></pre>
+            </div>
+            <div class="code-panel" data-lang="javascript">
+<pre><code class="language-javascript">const resp = await fetch(
+  `https://api.meshy.ai/openapi/v1/rigging/${taskId}/stream`,
+  { headers: { Authorization: `Bearer ${API_KEY}`, Accept: "text/event-stream" } }
+);
+const reader = resp.body.getReader();
+const decoder = new TextDecoder();
+let buffer = "";
+
+while (true) {
+  const { done, value } = await reader.read();
+  if (done) break;
+  buffer += decoder.decode(value, { stream: true });
+  const lines = buffer.split("\n");
+  buffer = lines.pop();
+  for (const line of lines) {
+    if (line.startsWith("data:")) {
+      const data = JSON.parse(line.slice(5));
+      console.log(data.status, data.progress);
+      if (["SUCCEEDED", "FAILED", "CANCELED"].includes(data.status)) {
+        await reader.cancel();
+        break;
+      }
+    }
+  }
+}</code></pre>
+            </div>
+            <div class="code-panel" data-lang="bash">
+<pre><code class="language-bash">curl -N "https://api.meshy.ai/openapi/v1/rigging/${TASK_ID}/stream" \
+  -H "Authorization: Bearer ${MESHY_API_KEY}" \
+  -H "Accept: text/event-stream"</code></pre>
+            </div>
+          </div>
+
+          <h3>Pattern 3: Webhooks (Production Scale)</h3>
+          <p>
+            Register up to 5 active HTTPS webhooks (10 total) on the <a href="https://www.meshy.ai/developers/webhooks" target="_blank" rel="noopener">Developer Platform</a>.
+            Meshy delivers <code>IN_PROGRESS</code> (with synthetic <code>progress: 50</code>) and terminal status payloads (<code>progress: 100</code> on success, <code>0</code> on failure)
+            with headers: <code>X-MESHY-API-WEBHOOK-SECRET-KEY</code>, <code>X-MESHY-API-WEBHOOK-USER-ID</code>, <code>Meshy-Webhook-Version: v1</code>, and <code>User-Agent: MeshyAPIWebhook/1.0.0</code>.
+          </p>
+          <ul>
+            <li><strong>Verify &amp; respond fast:</strong> Validate <code>X-MESHY-API-WEBHOOK-SECRET-KEY</code> in constant time and return HTTP <code>200</code> or <code>202</code> within <strong>25 seconds</strong> before downloading assets.</li>
+            <li><strong>Handle out-of-order &amp; duplicate deliveries:</strong> Deduplicate on <code>(id, status)</code> and never overwrite a terminal status (<code>SUCCEEDED</code> / <code>FAILED</code>) with a late <code>IN_PROGRESS</code> event.</li>
+            <li><strong>Local testing:</strong> Forward a public URL to localhost using <code>npx smee-client --url WEBHOOK_PROXY_URL --path /webhook --port 3000</code>.</li>
+          </ul>
+        </section>
+
+        <!-- SECTION 4: STEP 1 GENERATION -->
+        <section class="doc-section" id="step-1-generation">
+          <h2>Step 1: Generate &amp; Texture the Character Model</h2>
+          <p>
+            Before generating geometry, design your prompt or reference image so the output satisfies Meshy's rigging requirements:
+          </p>
+          <div class="callout callout-tip">
+            <div class="callout-title">Rigging-Readiness Checklist (Apply During Generation)</div>
+            <ul>
+              <li><strong>Pose:</strong> Set <code>pose_mode: "a-pose"</code> or <code>"t-pose"</code> so arms and legs are clearly separated from the torso and from each other.</li>
+              <li><strong>Single standing subject:</strong> One character, standing upright (or on all 4 legs for a quadruped), with <strong>no base or pedestal</strong>.</li>
+              <li><strong>Orientation:</strong> Facing forward (+Z axis for external GLBs).</li>
+              <li><strong>Textured &amp; within face budget:</strong> Rigging rejects untextured meshes and models over <code>380,000</code> triangles.</li>
+            </ul>
+          </div>
+
+          <!-- OPTION A: TEXT TO 3D -->
+          <h3 id="text-to-3d">Option A: Text to 3D (Two-Stage Preview &rarr; Refine)</h3>
+          <div class="endpoint-bar">
+            <span class="method-badge method-post">POST</span>
+            <span class="endpoint-path">/openapi/v2/text-to-3d</span>
+            <span class="endpoint-cost">Preview: 5–25 cr &middot; Refine: 10–15 cr</span>
+          </div>
+          <p>
+            Text to 3D splits geometry and texturing into two tasks on the same endpoint: first <code>mode: "preview"</code> (untextured mesh)
+            so you can inspect the silhouette, then <code>mode: "refine"</code> with <code>preview_task_id</code> to paint textures and PBR maps.
+          </p>
+
+          <h4>Stage 1A — Preview Parameters (<code>mode: "preview"</code>)</h4>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Parameter</th>
+                  <th>Type</th>
+                  <th>Status / Default</th>
+                  <th>Description</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td><code>mode</code></td><td>string</td><td><span class="badge badge-req">Required</span></td><td>Must be <code>"preview"</code>.</td></tr>
+                <tr><td><code>prompt</code></td><td>string</td><td><span class="badge badge-req">Required</span></td><td>Object description, up to <strong>800 characters</strong>.</td></tr>
+                <tr><td><code>model_type</code></td><td>string</td><td><span class="badge badge-def">standard</span></td><td><code>"standard"</code> or <code>"smart-topology"</code> (triangles only; ignores remesh flags).</td></tr>
+                <tr><td><code>ai_model</code></td><td>string</td><td><span class="badge badge-def">latest</span></td><td>Standard: <code>"meshy-7.1"</code> (<code>"latest"</code>), <code>"meshy-6"</code>, <code>"meshy-6-lite"</code>. Smart Topology: <code>"meshy-t2.5"</code> (default), <code>"meshy-t2"</code>.</td></tr>
+                <tr><td><code>geometry_resolution</code></td><td>string</td><td><span class="badge badge-def">standard</span></td><td><code>"standard"</code>, <code>"2k"</code>, or <code>"4k"</code> (<code>meshy-7.1</code>/<code>latest</code> only; +5 credits). Preview only; sending on refine returns <code>400</code>.</td></tr>
+                <tr><td><code>pose_mode</code></td><td>string</td><td><span class="badge badge-opt">Optional</span></td><td><code>"a-pose"</code> or <code>"t-pose"</code>. Essential for character rigging. (Replaces deprecated <code>is_a_t_pose</code>.)</td></tr>
+                <tr><td><code>should_remesh</code></td><td>boolean</td><td><span class="badge badge-def">false (true on 6-lite)</span></td><td>Set <code>true</code> on <code>standard</code> models if you want decimation before refine/rigging.</td></tr>
+                <tr><td><code>topology</code></td><td>string</td><td><span class="badge badge-def">triangle</span></td><td>When remeshing: <code>"triangle"</code> or <code>"quad"</code>. (<code>quad</code> returns <code>400</code> with Smart Topology.)</td></tr>
+                <tr><td><code>target_polycount</code></td><td>integer</td><td><span class="badge badge-opt">Optional</span></td><td>Remesh: <code>100–300,000</code> (default <code>30,000</code>). <code>meshy-t2.5</code>: <code>100–30,000</code> (default <code>15,000</code>). <code>meshy-t2</code>: <code>100–15,000</code> (default <code>4,000</code>).</td></tr>
+                <tr><td><code>decimation_mode</code></td><td>integer</td><td><span class="badge badge-opt">Optional</span></td><td>Adaptive face count: <code>1</code> (ultra), <code>2</code> (high), <code>3</code> (medium), <code>4</code> (low). Overrides <code>target_polycount</code>.</td></tr>
+                <tr><td><code>target_formats</code></td><td>string[]</td><td><span class="badge badge-opt">All except 3mf</span></td><td>Subset of <code>["glb", "obj", "fbx", "stl", "usdz", "3mf"]</code>. Include <code>"glb"</code> for downstream rigging.</td></tr>
+                <tr><td><code>moderation</code></td><td>boolean</td><td><span class="badge badge-def">false</span></td><td>Screen prompt for harmful content before creating task.</td></tr>
+                <tr><td><code>auto_size</code> / <code>origin_at</code></td><td>boolean / string</td><td><span class="badge badge-def">false / bottom</span></td><td>AI real-world scale estimation; <code>origin_at</code> can be <code>"bottom"</code> or <code>"center"</code>.</td></tr>
+                <tr><td><code>alpha_thumbnail</code></td><td>boolean</td><td><span class="badge badge-def">false</span></td><td>Render transparent RGBA preview in <code>alpha_thumbnail_url</code>.</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h4>Stage 1B — Refine Parameters (<code>mode: "refine"</code>)</h4>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Parameter</th>
+                  <th>Type</th>
+                  <th>Status / Default</th>
+                  <th>Description</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td><code>mode</code></td><td>string</td><td><span class="badge badge-req">Required</span></td><td>Must be <code>"refine"</code>.</td></tr>
+                <tr><td><code>preview_task_id</code></td><td>string</td><td><span class="badge badge-req">Required</span></td><td>ID of a <code>SUCCEEDED</code> Text to 3D preview task.</td></tr>
+                <tr><td><code>ai_model</code></td><td>string</td><td><span class="badge badge-def">Inherited</span></td><td>Texture model override: <code>"meshy-7"</code> (<code>"latest"</code>), <code>"meshy-6"</code>, <code>"meshy-6-lite"</code>, or <code>"meshy-n1"</code>.</td></tr>
+                <tr><td><code>enable_pbr</code></td><td>boolean</td><td><span class="badge badge-def">false</span></td><td>Generate metallic, roughness, and normal maps (plus emission on <code>meshy-6</code> at 2K/4K). Returns <code>400</code> with <code>meshy-n1</code>.</td></tr>
+                <tr><td><code>texture_resolution</code></td><td>string</td><td><span class="badge badge-def">2k</span></td><td><code>"2k"</code> (2048px), <code>"4k"</code> (4096px), or <code>"8k"</code> (8192px, 15 credits). <code>4k</code>/<code>8k</code> require <code>meshy-7</code>, <code>latest</code>, or <code>meshy-6</code>.</td></tr>
+                <tr><td><code>texture_prompt</code></td><td>string</td><td><span class="badge badge-opt">Optional</span></td><td>Up to 800 characters guiding texture style. Takes precedence if both prompt and image URL are sent. Invalid on <code>meshy-n1</code>.</td></tr>
+                <tr><td><code>texture_image_url</code></td><td>string</td><td><span class="badge badge-opt">Optional</span></td><td>Public URL or data URI (JPG/PNG/WebP &le; 20 MB, &ge; 32px/side). Required for <code>meshy-n1</code> unless preview stored one.</td></tr>
+                <tr><td><code>remove_lighting</code></td><td>boolean</td><td><span class="badge badge-def">true</span></td><td>Takes effect only on <code>meshy-6</code> (ignored by <code>meshy-7</code>/<code>latest</code>; returns <code>400</code> on <code>meshy-6-lite</code> and <code>meshy-n1</code>).</td></tr>
+                <tr><td><code>target_formats</code></td><td>string[]</td><td><span class="badge badge-opt">All except 3mf</span></td><td>Formats to export (<code>glb</code>, <code>obj</code>, <code>fbx</code>, <code>stl</code>, <code>usdz</code>, <code>3mf</code>).</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="code-group" data-group="text-to-3d">
+            <div class="code-header">
+              <div class="code-tabs">
+                <button class="code-tab active" data-lang="bash" type="button">cURL</button>
+                <button class="code-tab" data-lang="python" type="button">Python</button>
+                <button class="code-tab" data-lang="javascript" type="button">JavaScript</button>
+              </div>
+              <button class="copy-btn" type="button">Copy</button>
+            </div>
+            <div class="code-panel active" data-lang="bash">
+<pre><code class="language-bash"># 1. Create Preview (A-pose humanoid character, remeshed under 380k tris)
+PREVIEW_ID=$(curl -sS https://api.meshy.ai/openapi/v2/text-to-3d \
+  -H "Authorization: Bearer ${MESHY_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "mode": "preview",
+    "prompt": "a stylized sci-fi cybernetic ranger wearing sleek armor, full body standing, no base",
+    "ai_model": "meshy-7.1",
+    "pose_mode": "a-pose",
+    "should_remesh": true,
+    "target_polycount": 60000,
+    "target_formats": ["glb"]
+  }' | jq -r '.result')
+
+# 2. Wait for preview to SUCCEED, then Refine with 4K PBR textures
+curl -sS https://api.meshy.ai/openapi/v2/text-to-3d \
+  -H "Authorization: Bearer ${MESHY_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d "{
+    \"mode\": \"refine\",
+    \"preview_task_id\": \"${PREVIEW_ID}\",
+    \"enable_pbr\": true,
+    \"texture_resolution\": \"4k\",
+    \"texture_prompt\": \"matte titanium plates, brushed steel joints, glowing cyan visor\",
+    \"target_formats\": [\"glb\", \"fbx\"]
+  }"</code></pre>
+            </div>
+            <div class="code-panel" data-lang="python">
+<pre><code class="language-python"># Step 1A: Preview task
+preview_resp = requests.post(
+    "https://api.meshy.ai/openapi/v2/text-to-3d",
+    headers=HEADERS,
+    json={
+        "mode": "preview",
+        "prompt": "a stylized sci-fi cybernetic ranger wearing sleek armor, full body standing, no base",
+        "ai_model": "meshy-7.1",
+        "pose_mode": "a-pose",
+        "should_remesh": True,
+        "target_polycount": 60000,
+        "target_formats": ["glb"],
+    },
+    timeout=60,
+)
+preview_resp.raise_for_status()
+preview_task_id = preview_resp.json()["result"]
+wait_for_task("/v2/text-to-3d", preview_task_id)
+
+# Step 1B: Refine task (4K PBR textures)
+refine_resp = requests.post(
+    "https://api.meshy.ai/openapi/v2/text-to-3d",
+    headers=HEADERS,
+    json={
+        "mode": "refine",
+        "preview_task_id": preview_task_id,
+        "enable_pbr": True,
+        "texture_resolution": "4k",
+        "texture_prompt": "matte titanium plates, brushed steel joints, glowing cyan visor",
+        "target_formats": ["glb", "fbx"],
+    },
+    timeout=60,
+)
+refine_resp.raise_for_status()
+model_task_id = refine_resp.json()["result"]
+refined_task = wait_for_task("/v2/text-to-3d", model_task_id)</code></pre>
+            </div>
+            <div class="code-panel" data-lang="javascript">
+<pre><code class="language-javascript">// Step 1A: Preview task
+const previewRes = await fetch("https://api.meshy.ai/openapi/v2/text-to-3d", {
+  method: "POST",
+  headers: HEADERS,
+  body: JSON.stringify({
+    mode: "preview",
+    prompt: "a stylized sci-fi cybernetic ranger wearing sleek armor, full body standing, no base",
+    ai_model: "meshy-7.1",
+    pose_mode: "a-pose",
+    should_remesh: true,
+    target_polycount: 60000,
+    target_formats: ["glb"],
+  }),
+  signal: AbortSignal.timeout(60_000),
+});
+if (!previewRes.ok) throw new Error(await previewRes.text());
+const { result: previewTaskId } = await previewRes.json();
+await waitForTask("/v2/text-to-3d", previewTaskId);
+
+// Step 1B: Refine task (4K PBR textures)
+const refineRes = await fetch("https://api.meshy.ai/openapi/v2/text-to-3d", {
+  method: "POST",
+  headers: HEADERS,
+  body: JSON.stringify({
+    mode: "refine",
+    preview_task_id: previewTaskId,
+    enable_pbr: true,
+    texture_resolution: "4k",
+    texture_prompt: "matte titanium plates, brushed steel joints, glowing cyan visor",
+    target_formats: ["glb", "fbx"],
+  }),
+  signal: AbortSignal.timeout(60_000),
+});
+if (!refineRes.ok) throw new Error(await refineRes.text());
+const { result: modelTaskId } = await refineRes.json();
+const refinedTask = await waitForTask("/v2/text-to-3d", modelTaskId);</code></pre>
+            </div>
+          </div>
+
+          <div class="code-single">
+            <div class="code-header">
+              <span class="code-label">GET /openapi/v2/text-to-3d/:id — Refined Task Object</span>
+              <button class="copy-btn" type="button">Copy</button>
+            </div>
+<pre><code class="language-json">{
+  "id": "018a210d-8ba4-705c-b111-1f1776f7f578",
+  "type": "text-to-3d-refine",
+  "model_urls": {
+    "glb": "https://assets.meshy.ai/.../output/model.glb?Expires=...",
+    "fbx": "https://assets.meshy.ai/.../output/model.fbx?Expires=..."
+  },
+  "prompt": "a stylized sci-fi cybernetic ranger...",
+  "texture_prompt": "matte titanium plates, brushed steel joints, glowing cyan visor",
+  "thumbnail_url": "https://assets.meshy.ai/.../output/preview.png?Expires=...",
+  "progress": 100,
+  "started_at": 1747032300000,
+  "created_at": 1747032280000,
+  "finished_at": 1747032385000,
+  "status": "SUCCEEDED",
+  "texture_urls": [
+    {
+      "base_color": "https://assets.meshy.ai/.../output/texture_0.png?Expires=...",
+      "metallic": "https://assets.meshy.ai/.../output/texture_0_metallic.png?Expires=...",
+      "normal": "https://assets.meshy.ai/.../output/texture_0_normal.png?Expires=...",
+      "roughness": "https://assets.meshy.ai/.../output/texture_0_roughness.png?Expires=..."
+    }
+  ],
+  "preceding_tasks": 0,
+  "task_error": null,
+  "consumed_credits": 10
+}</code></pre>
+          </div>
+          <p>
+            Management endpoints for Text to 3D: <code>GET /openapi/v2/text-to-3d</code> (list), <code>GET /openapi/v2/text-to-3d/:id</code> (get),
+            <code>GET /openapi/v2/text-to-3d/:id/stream</code> (SSE), and <code>DELETE /openapi/v2/text-to-3d/:id</code>.
+          </p>
+
+          <!-- OPTION B: IMAGE TO 3D -->
+          <h3 id="image-to-3d">Option B: Image to 3D &amp; Multi-Image to 3D (Single-Stage)</h3>
+          <div class="endpoint-bar">
+            <span class="method-badge method-post">POST</span>
+            <span class="endpoint-path">/openapi/v1/image-to-3d</span>
+            <span class="endpoint-cost">15–35 Credits (Textured)</span>
+          </div>
+          <p>
+            Generates a textured 3D model in one request from a reference image (JPG, JPEG, PNG, or WebP &le; 20 MB, &ge; 32 px/side,
+            &le; 178,956,970 total pixels) or from a <code>SUCCEEDED</code> Text to Image / Image to Image task via <code>input_task_id</code>.
+            For 2–4 angles of the same character, use <code>POST /openapi/v1/multi-image-to-3d</code> with <code>image_urls</code> (front view first).
+          </p>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Parameter</th>
+                  <th>Endpoint(s)</th>
+                  <th>Description</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td><code>image_url</code> / <code>input_task_id</code></td><td>Image to 3D</td><td>Public URL or <code>data:image/png;base64,...</code> URI (or completed 2D task ID). <code>input_task_id</code> wins if both sent.</td></tr>
+                <tr><td><code>image_urls</code></td><td>Multi-Image to 3D</td><td>Array of 1–4 images (front view first). Optional <code>texture_image_urls</code> overrides texture reference views.</td></tr>
+                <tr><td><code>model_type</code> &amp; <code>ai_model</code></td><td>Image to 3D</td><td>Use <code>model_type: "smart-topology"</code> + <code>ai_model: "meshy-t2.5"</code> for rig-ready low-poly characters, or <code>"standard"</code> + <code>"meshy-7.1"</code>.</td></tr>
+                <tr><td><code>target_polycount</code> / <code>auto_polycount</code></td><td>Image to 3D</td><td><code>target_polycount</code> (<code>100–30,000</code> on <code>meshy-t2.5</code>), or <code>auto_polycount: true</code> (<code>meshy-t2.5</code> only; mutually exclusive).</td></tr>
+                <tr><td><code>should_texture</code> / <code>texture_model</code></td><td>Both</td><td><code>should_texture</code> defaults to <code>true</code>. <code>texture_model</code>: <code>"meshy-7"</code>, <code>"meshy-n1"</code> (or <code>"meshy-6-lite"</code> on single Image to 3D).</td></tr>
+                <tr><td><code>enable_pbr</code> / <code>texture_resolution</code></td><td>Both</td><td>PBR maps (not valid with <code>meshy-n1</code>) and <code>"2k"</code>, <code>"4k"</code>, or <code>"8k"</code> resolution.</td></tr>
+                <tr><td><code>pose_mode</code></td><td>Both</td><td><code>"a-pose"</code> or <code>"t-pose"</code> to separate limbs for rigging.</td></tr>
+                <tr><td><code>geometry_resolution</code></td><td>Both</td><td><code>"standard"</code> or <code>"2k"</code> on both; <code>"4k"</code> on single Image to 3D only (not supported on Multi-Image to 3D).</td></tr>
+                <tr><td><code>image_enhancement</code></td><td>Image to 3D</td><td>Default <code>true</code> on standard models; returns <code>400</code> on <code>smart-topology</code> or <code>meshy-6-lite</code>.</td></tr>
+                <tr><td><code>multi_view_thumbnails</code></td><td>Image to 3D</td><td>Default <code>false</code>. Set <code>true</code> for front, right, back, and left thumbnails in <code>thumbnail_urls</code> (+~5s).</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="code-group" data-group="image-to-3d">
+            <div class="code-header">
+              <div class="code-tabs">
+                <button class="code-tab active" data-lang="python" type="button">Python (Smart Topology + PBR Examples)</button>
+                <button class="code-tab" data-lang="javascript" type="button">JavaScript</button>
+                <button class="code-tab" data-lang="bash" type="button">cURL</button>
+              </div>
+              <button class="copy-btn" type="button">Copy</button>
+            </div>
+            <div class="code-panel active" data-lang="python">
+<pre><code class="language-python"># Game-ready character: Meshy T2.5 Smart Topology + Meshy N1 (15 credits total)
+smart_payload = {
+    "image_url": "https://example.com/character_front.png",
+    "model_type": "smart-topology",
+    "ai_model": "meshy-t2.5",
+    "target_polycount": 15000,
+    "texture_model": "meshy-n1",
+    "pose_mode": "a-pose",
+    "target_formats": ["glb", "fbx"],
+}
+res = requests.post("https://api.meshy.ai/openapi/v1/image-to-3d", headers=HEADERS, json=smart_payload, timeout=60)
+res.raise_for_status()
+task_id = res.json()["result"]
+task = wait_for_task("/v1/image-to-3d", task_id)
+
+# Multi-Image alternative (2-4 angles, front first, with 4K PBR via Meshy 7)
+multi_payload = {
+    "image_urls": [
+        "https://example.com/char_front.png",
+        "https://example.com/char_side.png",
+        "https://example.com/char_back.png",
+    ],
+    "ai_model": "meshy-7.1",
+    "texture_model": "meshy-7",
+    "enable_pbr": True,
+    "texture_resolution": "4k",
+    "should_remesh": True,
+    "target_polycount": 80000,
+    "pose_mode": "a-pose",
+}</code></pre>
+            </div>
+            <div class="code-panel" data-lang="javascript">
+<pre><code class="language-javascript">const res = await fetch("https://api.meshy.ai/openapi/v1/image-to-3d", {
+  method: "POST",
+  headers: HEADERS,
+  body: JSON.stringify({
+    image_url: "https://example.com/character_front.png",
+    model_type: "smart-topology",
+    ai_model: "meshy-t2.5",
+    target_polycount: 15000,
+    texture_model: "meshy-n1",
+    pose_mode: "a-pose",
+    target_formats: ["glb", "fbx"],
+  }),
+  signal: AbortSignal.timeout(60_000),
+});
+if (!res.ok) throw new Error(await res.text());
+const { result: taskId } = await res.json();
+const task = await waitForTask("/v1/image-to-3d", taskId);</code></pre>
+            </div>
+            <div class="code-panel" data-lang="bash">
+<pre><code class="language-bash">curl https://api.meshy.ai/openapi/v1/image-to-3d \
+  -X POST \
+  -H "Authorization: Bearer ${MESHY_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "image_url": "https://example.com/character_front.png",
+    "model_type": "smart-topology",
+    "ai_model": "meshy-t2.5",
+    "target_polycount": 15000,
+    "texture_model": "meshy-n1",
+    "pose_mode": "a-pose",
+    "target_formats": ["glb", "fbx"]
+  }'</code></pre>
+            </div>
+          </div>
+
+          <!-- OPTION C: RETEXTURE -->
+          <h3 id="retexture">Option C: Retexture an Existing or External Model</h3>
+          <div class="endpoint-bar">
+            <span class="method-badge method-post">POST</span>
+            <span class="endpoint-path">/openapi/v1/retexture</span>
+            <span class="endpoint-cost">10 Credits (2K/4K) &middot; 15 Credits (8K)</span>
+          </div>
+          <p>
+            Use <code>POST /openapi/v1/retexture</code> to apply textures to an untextured mesh (e.g., an external <code>.glb</code>, <code>.fbx</code>,
+            <code>.obj</code>, or <code>.stl</code>, or a mesh-only Meshy task) or to restyle a character without changing its geometry.
+          </p>
+          <ul>
+            <li><strong>Model input:</strong> <code>input_task_id</code> (uses that task's GLB) or <code>model_url</code> (&le; 400 MB HTTPS URL, or &le; 100 MB <code>data:application/octet-stream;base64,...</code>).</li>
+            <li><strong>Style input (pick one):</strong> <code>text_style_prompt</code> (&le; 800 chars), <code>image_style_url</code>, or <code>multiview_image_urls</code> (1–4 views, requires explicit <code>ai_model</code> of <code>"meshy-7"</code> or <code>"meshy-n1"</code>).</li>
+            <li><strong>UV preservation:</strong> Set <code>enable_original_uv: true</code> for Meshy-generated meshes or pre-unwrapped external models; leave <code>false</code> to auto-unwrap.</li>
+            <li><strong>Valid <code>ai_model</code> values:</strong> <code>"latest"</code> (<code>"meshy-7"</code>), <code>"meshy-6"</code>, <code>"meshy-6-lite"</code>, <code>"meshy-n1"</code>. <strong>Warning:</strong> Retexture rejects <code>"meshy-7.1"</code>.</li>
+          </ul>
+
+          <div class="code-single">
+            <div class="code-header">
+              <span class="code-label">Python — Retexture a Meshy Mesh with PBR Maps</span>
+              <button class="copy-btn" type="button">Copy</button>
+            </div>
+<pre><code class="language-python">retex_resp = requests.post(
+    "https://api.meshy.ai/openapi/v1/retexture",
+    headers=HEADERS,
+    json={
+        "input_task_id": existing_task_id,
+        "text_style_prompt": "weathered emerald samurai armor with gold filigree",
+        "ai_model": "meshy-7",
+        "enable_original_uv": True,
+        "enable_pbr": True,
+        "texture_resolution": "4k",
+        "target_formats": ["glb"],
+    },
+    timeout=60,
+)
+retex_resp.raise_for_status()
+retex_task = wait_for_task("/v1/retexture", retex_resp.json()["result"])</code></pre>
+          </div>
+        </section>
+
+        <!-- SECTION 5: STEP 2 REMESH -->
+        <section class="doc-section" id="step-2-remesh">
+          <h2>Step 2: Optional Remesh (Triangle Cap &amp; Topology Control)</h2>
+          <div class="endpoint-bar">
+            <span class="method-badge method-post">POST</span>
+            <span class="endpoint-path">/openapi/v1/remesh</span>
+            <span class="endpoint-cost">5 Credits</span>
+          </div>
+          <p>
+            Run Remesh whenever your textured mesh exceeds Rigging's <strong>380,000-triangle limit</strong> (for example, an unremeshed
+            <code>meshy-7.1</code> standard or Ultra <code>2k</code>/<code>4k</code> character), or when you need to switch between
+            <code>triangle</code> and <code>quad</code> topology.
+          </p>
+          <ul>
+            <li><strong>Recommended rigging targets:</strong> Use <code>topology: "triangle"</code> with <code>target_polycount</code> &le; <code>300000</code> (commonly <code>50000</code>–<code>120000</code> for game/animation characters). If using <code>topology: "quad"</code>, keep <code>target_polycount</code> &le; <code>150000</code> (because each quad counts as 2 triangles toward the 380k rigging cap) and note that <code>include_fingers: true</code> requires triangle topology.</li>
+            <li><strong>Preserve textures:</strong> Remeshing an <code>input_task_id</code> retains and rebakes its existing textures and PBR maps into the remeshed output.</li>
+          </ul>
+
+          <div class="code-group" data-group="remesh">
+            <div class="code-header">
+              <div class="code-tabs">
+                <button class="code-tab active" data-lang="python" type="button">Python</button>
+                <button class="code-tab" data-lang="javascript" type="button">JavaScript</button>
+                <button class="code-tab" data-lang="bash" type="button">cURL</button>
+              </div>
+              <button class="copy-btn" type="button">Copy</button>
+            </div>
+            <div class="code-panel active" data-lang="python">
+<pre><code class="language-python">remesh_resp = requests.post(
+    "https://api.meshy.ai/openapi/v1/remesh",
+    headers=HEADERS,
+    json={
+        "input_task_id": model_task_id,
+        "topology": "triangle",
+        "target_polycount": 80000,
+        "target_formats": ["glb", "fbx"],
+    },
+    timeout=60,
+)
+remesh_resp.raise_for_status()
+remesh_task_id = remesh_resp.json()["result"]
+remesh_task = wait_for_task("/v1/remesh", remesh_task_id)</code></pre>
+            </div>
+            <div class="code-panel" data-lang="javascript">
+<pre><code class="language-javascript">const remeshRes = await fetch("https://api.meshy.ai/openapi/v1/remesh", {
+  method: "POST",
+  headers: HEADERS,
+  body: JSON.stringify({
+    input_task_id: modelTaskId,
+    topology: "triangle",
+    target_polycount: 80000,
+    target_formats: ["glb", "fbx"],
+  }),
+  signal: AbortSignal.timeout(60_000),
+});
+if (!remeshRes.ok) throw new Error(await remeshRes.text());
+const { result: remeshTaskId } = await remeshRes.json();
+const remeshTask = await waitForTask("/v1/remesh", remeshTaskId);</code></pre>
+            </div>
+            <div class="code-panel" data-lang="bash">
+<pre><code class="language-bash">curl https://api.meshy.ai/openapi/v1/remesh \
+  -X POST \
+  -H "Authorization: Bearer ${MESHY_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "input_task_id": "018a210d-8ba4-705c-b111-1f1776f7f578",
+    "topology": "triangle",
+    "target_polycount": 80000,
+    "target_formats": ["glb", "fbx"]
+  }'</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION 6: STEP 3 RIGGING CHECK -->
+        <section class="doc-section" id="step-3-rig-check">
+          <h2>Step 3: Pre-Flight Rigging Check</h2>
+          <div class="endpoint-bar">
+            <span class="method-badge method-post">POST</span>
+            <span class="endpoint-path">/openapi/v1/rigging/check</span>
+            <span class="endpoint-cost">1 Credit</span>
+          </div>
+          <p>
+            Before spending 5 credits on rigging, run the optional Rigging Check endpoint on your <code>SUCCEEDED</code> model task.
+            It inspects the task's preview image and mesh metadata, returning whether the character is riggable, whether it is animatable,
+            and which <code>animation_type</code> (<code>"biped"</code>, <code>"quadruped"</code>, or <code>"other"</code>) to pass to Rigging.
+          </p>
+
+          <h4>Structured Failure Reasons (<code>result.reasons[].code</code>)</h4>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Reason Code</th>
+                  <th>Meaning</th>
+                  <th>Programmatic Remediation</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td><code>too_many_faces</code></td><td>Model exceeds 380,000 triangles.</td><td>Automatically run <code>POST /openapi/v1/remesh</code> with <code>target_polycount: 150000</code> (or &le; 300k).</td></tr>
+                <tr><td><code>limbs_not_separated</code></td><td>Arms or legs touch torso or each other.</td><td>Regenerate with <code>pose_mode: "a-pose"</code> or <code>"t-pose"</code>.</td></tr>
+                <tr><td><code>has_base</code></td><td>Character stands on a pedestal or base.</td><td>Include <code>"no base, no pedestal"</code> in prompt or crop image.</td></tr>
+                <tr><td><code>not_standing</code></td><td>Sitting, kneeling, crouching, or quadruped not on all 4 legs.</td><td>Regenerate in standing pose.</td></tr>
+                <tr><td><code>facing_away</code></td><td>Character faces away from the front (+Z).</td><td>Regenerate facing forward (front view first in multi-image).</td></tr>
+                <tr><td><code>multiple_subjects</code></td><td>More than one character in the model.</td><td>Isolate a single subject in prompt/image.</td></tr>
+                <tr><td><code>not_a_character</code></td><td>Prop, vehicle, or non-character object.</td><td>Cannot be rigged; skip rigging stage.</td></tr>
+                <tr><td><code>unsupported_body_type</code></td><td>Creature is neither biped nor quadruped (e.g., bird, snake).</td><td>Cannot be auto-rigged; rig manually in DCC tool.</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="code-group" data-group="rig-check">
+            <div class="code-header">
+              <div class="code-tabs">
+                <button class="code-tab active" data-lang="python" type="button">Python</button>
+                <button class="code-tab" data-lang="javascript" type="button">JavaScript</button>
+                <button class="code-tab" data-lang="bash" type="button">cURL</button>
+              </div>
+              <button class="copy-btn" type="button">Copy</button>
+            </div>
+            <div class="code-panel active" data-lang="python">
+<pre><code class="language-python">check_resp = requests.post(
+    "https://api.meshy.ai/openapi/v1/rigging/check",
+    headers=HEADERS,
+    json={"input_task_id": candidate_task_id},
+    timeout=60,
+)
+check_resp.raise_for_status()
+check_task = wait_for_task("/v1/rigging/check", check_resp.json()["result"])
+check_res = check_task["result"]
+
+if not check_res["riggable"]:
+    codes = {r["code"] for r in check_res.get("reasons", [])}
+    if codes == {"too_many_faces"}:
+        # Auto-recover by remeshing down to 120k triangles
+        remesh = requests.post(
+            "https://api.meshy.ai/openapi/v1/remesh",
+            headers=HEADERS,
+            json={"input_task_id": candidate_task_id, "topology": "triangle", "target_polycount": 120000},
+            timeout=60,
+        )
+        remesh.raise_for_status()
+        candidate_task_id = remesh.json()["result"]
+        wait_for_task("/v1/remesh", candidate_task_id)
+    else:
+        raise RuntimeError(f"Model not riggable: {check_res['reasons']}")</code></pre>
+            </div>
+            <div class="code-panel" data-lang="javascript">
+<pre><code class="language-javascript">const checkRes = await fetch("https://api.meshy.ai/openapi/v1/rigging/check", {
+  method: "POST",
+  headers: HEADERS,
+  body: JSON.stringify({ input_task_id: candidateTaskId }),
+  signal: AbortSignal.timeout(60_000),
+});
+if (!checkRes.ok) throw new Error(await checkRes.text());
+const checkTask = await waitForTask("/v1/rigging/check", (await checkRes.json()).result);
+
+if (!checkTask.result.riggable) {
+  throw new Error(`Not riggable: ${JSON.stringify(checkTask.result.reasons)}`);
+}
+const animationType = checkTask.result.animation_type; // "biped" or "quadruped"</code></pre>
+            </div>
+            <div class="code-panel" data-lang="bash">
+<pre><code class="language-bash">curl https://api.meshy.ai/openapi/v1/rigging/check \
+  -X POST \
+  -H "Authorization: Bearer ${MESHY_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{"input_task_id": "018a210d-8ba4-705c-b111-1f1776f7f578"}'</code></pre>
+            </div>
+          </div>
+
+          <div class="code-single">
+            <div class="code-header">
+              <span class="code-label">GET /openapi/v1/rigging/check/:id — Example Response</span>
+              <button class="copy-btn" type="button">Copy</button>
+            </div>
+<pre><code class="language-json">{
+  "id": "0193c1a2-5b7e-7d4f-9a3c-8e2f1b6d4c70",
+  "type": "rig-check",
+  "status": "SUCCEEDED",
+  "progress": 100,
+  "result": {
+    "riggable": true,
+    "animation_type": "biped",
+    "animatable": true,
+    "reasons": []
+  },
+  "consumed_credits": 1
+}</code></pre>
+          </div>
+        </section>
+
+        <!-- SECTION 7: STEP 4 RIGGING -->
+        <section class="doc-section" id="step-4-rigging">
+          <h2>Step 4: Auto-Rigging the Character</h2>
+          <div class="endpoint-bar">
+            <span class="method-badge method-post">POST</span>
+            <span class="endpoint-path">/openapi/v1/rigging</span>
+            <span class="endpoint-cost">5 Credits</span>
+          </div>
+          <p>
+            Automatically places a skeleton (armature), skins vertex weights onto the textured mesh, and outputs rigged
+            <code>.glb</code> and <code>.fbx</code> files along with default walking and running animations in <code>basic_animations</code>.
+          </p>
+
+          <h3>Rigging Request Parameters</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Parameter</th>
+                  <th>Type</th>
+                  <th>Status / Default</th>
+                  <th>Details &amp; Constraints</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td><code>input_task_id</code></td><td>string</td><td><span class="badge badge-req">Required*</span></td><td>Required unless <code>model_url</code> is provided. ID of a <code>SUCCEEDED</code> Meshy task (&le; 380,000 triangles).</td></tr>
+                <tr><td><code>model_url</code></td><td>string</td><td><span class="badge badge-req">Required*</span></td><td>Public <code>http(s)</code> URL (&le; 400 MB) or data URI (&le; 100 MB) to a <strong><code>.glb</code> only</strong> file facing <code>+Z</code>. Files &gt;100 MB must not use Draco compression and must have &le; 10M faces.</td></tr>
+                <tr><td><code>animation_type</code></td><td>string</td><td><span class="badge badge-def">biped</span></td><td><code>"biped"</code> (humanoid) or <code>"quadruped"</code> (four-legged animal). Any other value returns <code>400</code>.</td></tr>
+                <tr><td><code>height_meters</code></td><td>number</td><td><span class="badge badge-def">1.7 (biped)</span></td><td>Target character height in meters. For <code>quadruped</code>, omitting or sending <code>0</code> preserves original size. Negative values return <code>400</code>.</td></tr>
+                <tr><td><code>skeleton_template</code></td><td>string</td><td><span class="badge badge-def">meshyrig</span></td><td>Biped only. Sets bone names &amp; hierarchy for your target engine. See table below.</td></tr>
+                <tr><td><code>include_fingers</code></td><td>boolean</td><td><span class="badge badge-def">false</span></td><td>Biped only, 0 extra credits. Adds finger bones. Returns <code>400</code> on quadruped, quad topology, or with <code>texture_image_url</code>.</td></tr>
+                <tr><td><code>texture_image_url</code></td><td>string</td><td><span class="badge badge-dep">Deprecated</span></td><td><strong>Leave omitted!</strong> Meshy automatically reads textures from <code>input_task_id</code> or embedded in <code>model_url</code>. Sending this discards PBR maps and forces a single PNG base color.</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3 id="skeleton-templates">Skeleton Templates &amp; Finger Rigging</h3>
+          <p>
+            By default (<code>skeleton_template: "meshyrig"</code> with <code>include_fingers: false</code>), Meshy outputs a 24-bone
+            skeleton scaled in <strong>centimeters</strong>. When you specify any engine-specific template below—or set
+            <code>include_fingers: true</code>—Meshy outputs files in <strong>meters</strong> using that template's exact bone hierarchy
+            (Mixamo finger names such as <code>LeftHandThumb1</code> are used when <code>include_fingers: true</code> on <code>meshyrig</code>).
+          </p>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th><code>skeleton_template</code></th>
+                  <th>Target Engine / DCC</th>
+                  <th>Notes</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td><code>meshyrig</code></td><td>Meshy Default</td><td>Default 24-bone rig (cm), or meter-scale with Mixamo fingers when <code>include_fingers: true</code>.</td></tr>
+                <tr><td><code>unity_humanoid</code></td><td>Unity Humanoid Avatar</td><td>Direct Mecanim mapping in meters.</td></tr>
+                <tr><td><code>ue5_mannequin</code></td><td>Unreal Engine 5</td><td>UE5 Mannequin bone naming and hierarchy.</td></tr>
+                <tr><td><code>mixamo</code></td><td>Adobe Mixamo</td><td>Standard Mixamo bone hierarchy.</td></tr>
+                <tr><td><code>blender_rigify_basic_human</code></td><td>Blender Rigify</td><td>Compatible with Blender Rigify basic human meta-rig.</td></tr>
+                <tr><td><code>maya_human_ik</code></td><td>Autodesk Maya</td><td>Maya HumanIK naming convention.</td></tr>
+                <tr><td><code>max_biped</code></td><td>3ds Max Biped</td><td>Autodesk 3ds Max Biped hierarchy.</td></tr>
+                <tr><td><code>cc5_hd_neutral_base</code></td><td>Character Creator 5</td><td>Reallusion CC5 HD neutral base.</td></tr>
+                <tr><td><code>daz_genesis9</code></td><td>DAZ Studio</td><td>DAZ Genesis 9 bone hierarchy.</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="callout callout-info">
+            <div class="callout-title">Fallback Tip for <code>422 Unprocessable Entity</code></div>
+            <p>
+              If Meshy cannot fit an engine-specific <code>skeleton_template</code> or <code>include_fingers: true</code> to a stylized mesh,
+              it returns <code>422</code> without charging credits. Retry with <code>skeleton_template: "meshyrig"</code> and <code>include_fingers: false</code>.
+            </p>
+          </div>
+
+          <h3 id="quadruped-rigging">Rigging Four-Legged Animals (<code>animation_type: "quadruped"</code>)</h3>
+          <ul>
+            <li>Send <code>"animation_type": "quadruped"</code>. Sending <code>skeleton_template</code> or <code>include_fingers: true</code> returns <code>400</code>.</li>
+            <li>Omit <code>height_meters</code> (or send <code>0</code>) to keep the animal's original proportions.</li>
+            <li>The returned <code>basic_animations</code> contains quadruped walking/running clips; if either could not be generated, its URLs are empty strings while the rig task still succeeds.</li>
+            <li>Downstream Animation tasks must use library animations whose <code>rig_type</code> is <code>"quadruped"</code>.</li>
+          </ul>
+
+          <div class="code-group" data-group="rigging">
+            <div class="code-header">
+              <div class="code-tabs">
+                <button class="code-tab active" data-lang="python" type="button">Python</button>
+                <button class="code-tab" data-lang="javascript" type="button">JavaScript</button>
+                <button class="code-tab" data-lang="bash" type="button">cURL</button>
+              </div>
+              <button class="copy-btn" type="button">Copy</button>
+            </div>
+            <div class="code-panel active" data-lang="python">
+<pre><code class="language-python">rig_resp = requests.post(
+    "https://api.meshy.ai/openapi/v1/rigging",
+    headers=HEADERS,
+    json={
+        "input_task_id": candidate_task_id,
+        "animation_type": "biped",
+        "height_meters": 1.8,
+        "skeleton_template": "unity_humanoid",
+        "include_fingers": True,
+    },
+    timeout=60,
+)
+rig_resp.raise_for_status()
+rig_task_id = rig_resp.json()["result"]
+rig_task = wait_for_task("/v1/rigging", rig_task_id)
+
+rigged_glb = rig_task["result"]["rigged_character_glb_url"]
+rigged_fbx = rig_task["result"]["rigged_character_fbx_url"]</code></pre>
+            </div>
+            <div class="code-panel" data-lang="javascript">
+<pre><code class="language-javascript">const rigRes = await fetch("https://api.meshy.ai/openapi/v1/rigging", {
+  method: "POST",
+  headers: HEADERS,
+  body: JSON.stringify({
+    input_task_id: candidateTaskId,
+    animation_type: "biped",
+    height_meters: 1.8,
+    skeleton_template: "unity_humanoid",
+    include_fingers: true,
+  }),
+  signal: AbortSignal.timeout(60_000),
+});
+if (!rigRes.ok) throw new Error(await rigRes.text());
+const { result: rigTaskId } = await rigRes.json();
+const rigTask = await waitForTask("/v1/rigging", rigTaskId);</code></pre>
+            </div>
+            <div class="code-panel" data-lang="bash">
+<pre><code class="language-bash">curl https://api.meshy.ai/openapi/v1/rigging \
+  -X POST \
+  -H "Authorization: Bearer ${MESHY_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "input_task_id": "018a210d-8ba4-705c-b111-1f1776f7f578",
+    "animation_type": "biped",
+    "height_meters": 1.8,
+    "skeleton_template": "unity_humanoid",
+    "include_fingers": true
+  }'</code></pre>
+            </div>
+          </div>
+
+          <div class="code-single">
+            <div class="code-header">
+              <span class="code-label">GET /openapi/v1/rigging/:id — Rigging Task Object</span>
+              <button class="copy-btn" type="button">Copy</button>
+            </div>
+<pre><code class="language-json">{
+  "id": "018b314a-a1b5-716d-c222-2f1776f7f579",
+  "type": "rig",
+  "status": "SUCCEEDED",
+  "created_at": 1747032400453,
+  "progress": 100,
+  "started_at": 1747032401314,
+  "finished_at": 1747032418417,
+  "expires_at": 1747291618417,
+  "task_error": null,
+  "consumed_credits": 5,
+  "result": {
+    "rigged_character_fbx_url": "https://assets.meshy.ai/.../output/Character_output.fbx?Expires=...",
+    "rigged_character_glb_url": "https://assets.meshy.ai/.../output/Character_output.glb?Expires=...",
+    "basic_animations": {
+      "walking_glb_url": "https://assets.meshy.ai/.../output/Animation_Walking_withSkin.glb?Expires=...",
+      "walking_fbx_url": "https://assets.meshy.ai/.../output/Animation_Walking_withSkin.fbx?Expires=...",
+      "walking_armature_glb_url": "https://assets.meshy.ai/.../output/Animation_Walking_withSkin_armature.glb?Expires=...",
+      "running_glb_url": "https://assets.meshy.ai/.../output/Animation_Running_withSkin.glb?Expires=...",
+      "running_fbx_url": "https://assets.meshy.ai/.../output/Animation_Running_withSkin.fbx?Expires=...",
+      "running_armature_glb_url": "https://assets.meshy.ai/.../output/Animation_Running_withSkin_armature.glb?Expires=..."
+    }
+  }
+}</code></pre>
+          </div>
+        </section>
+
+        <!-- SECTION 8: STEP 5 ANIMATION -->
+        <section class="doc-section" id="step-5-animation">
+          <h2>Step 5: Optional Animation &amp; Post-Processing</h2>
+          <p>
+            Beyond the default walk/run included in <code>basic_animations</code>, you can apply up to 10 preset clips from the
+            Animation Library (or a custom Text-to-Motion clip) onto your rigged character.
+          </p>
+
+          <h3>5A. Browse the Live Animation Library</h3>
+          <div class="endpoint-bar">
+            <span class="method-badge method-get">GET</span>
+            <span class="endpoint-path">/openapi/v1/animations/library</span>
+            <span class="endpoint-cost">0 Credits</span>
+          </div>
+          <p>
+            Query parameters: <code>category</code> (e.g. <code>Fighting</code>, <code>Dancing</code>, <code>dog</code>, <code>horse</code>),
+            <code>sub_category</code>, <code>search</code> (matches <code>name</code> or <code>key</code>), and <code>action_ids</code>
+            (up to 200 comma-separated IDs). Always ensure the animation's <code>rig_type</code> (<code>biped</code> or <code>quadruped</code>) matches your rig.
+          </p>
+
+          <h3>5B. Apply Animations to the Rigged Character</h3>
+          <div class="endpoint-bar">
+            <span class="method-badge method-post">POST</span>
+            <span class="endpoint-path">/openapi/v1/animations</span>
+            <span class="endpoint-cost">3 Credits / Action</span>
+          </div>
+
+          <div class="callout callout-danger">
+            <div class="callout-title">Parameter Name Gotcha: Use <code>rig_task_id</code></div>
+            <p>
+              Unlike Remesh, Retexture, and Rigging—which use <code>input_task_id</code>—the Animation endpoint requires
+              <strong><code>rig_task_id</code></strong> pointing to your <code>SUCCEEDED</code> Rigging task.
+            </p>
+          </div>
+
+          <ul>
+            <li><strong>Send exactly one motion source:</strong>
+              <ul>
+                <li><code>action_id</code> (integer): single preset action ID.</li>
+                <li><code>action_ids</code> (integer[], 1–10 unique IDs): merges all clips into one GLB/FBX file in array order (ideal for game-engine animation state machines; billed 3 credits per ID).</li>
+                <li><code>motion_task_id</code> (string): ID of a <code>SUCCEEDED</code> Text to Motion task (<code>biped</code> rigs only; clip named <code>retarget_clip</code>).</li>
+              </ul>
+            </li>
+            <li><strong>Optional <code>post_process</code> object:</strong>
+              <ul>
+                <li><code>operation_type: "change_fps"</code> with <code>fps</code> in <code>24 | 25 | 30 | 60</code> &rarr; outputs <code>processed_animation_fps_fbx_url</code>.</li>
+                <li><code>operation_type: "fbx2usdz"</code> &rarr; outputs <code>processed_usdz_url</code>.</li>
+                <li><code>operation_type: "extract_armature"</code> &rarr; outputs <code>processed_armature_fbx_url</code>.</li>
+              </ul>
+            </li>
+          </ul>
+
+          <div class="code-group" data-group="animation">
+            <div class="code-header">
+              <div class="code-tabs">
+                <button class="code-tab active" data-lang="python" type="button">Python</button>
+                <button class="code-tab" data-lang="javascript" type="button">JavaScript</button>
+                <button class="code-tab" data-lang="bash" type="button">cURL</button>
+              </div>
+              <button class="copy-btn" type="button">Copy</button>
+            </div>
+            <div class="code-panel active" data-lang="python">
+<pre><code class="language-python"># 1. Find biped combat animations
+lib = requests.get(
+    "https://api.meshy.ai/openapi/v1/animations/library",
+    headers=HEADERS,
+    params={"category": "Fighting"},
+    timeout=30,
+).json()
+biped_ids = [a["action_id"] for a in lib if a["rig_type"] == "biped"][:2]
+
+# 2. Merge multiple clips into one character file at 60 FPS
+anim_resp = requests.post(
+    "https://api.meshy.ai/openapi/v1/animations",
+    headers=HEADERS,
+    json={
+        "rig_task_id": rig_task_id,
+        "action_ids": biped_ids,
+        "post_process": {"operation_type": "change_fps", "fps": 60},
+    },
+    timeout=60,
+)
+anim_resp.raise_for_status()
+anim_task = wait_for_task("/v1/animations", anim_resp.json()["result"])</code></pre>
+            </div>
+            <div class="code-panel" data-lang="javascript">
+<pre><code class="language-javascript">const animRes = await fetch("https://api.meshy.ai/openapi/v1/animations", {
+  method: "POST",
+  headers: HEADERS,
+  body: JSON.stringify({
+    rig_task_id: rigTaskId,
+    action_ids: [10, 25, 92],
+    post_process: { operation_type: "change_fps", fps: 60 },
+  }),
+  signal: AbortSignal.timeout(60_000),
+});
+if (!animRes.ok) throw new Error(await animRes.text());
+const animTask = await waitForTask("/v1/animations", (await animRes.json()).result);</code></pre>
+            </div>
+            <div class="code-panel" data-lang="bash">
+<pre><code class="language-bash">curl https://api.meshy.ai/openapi/v1/animations \
+  -X POST \
+  -H "Authorization: Bearer ${MESHY_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "rig_task_id": "018b314a-a1b5-716d-c222-2f1776f7f579",
+    "action_ids": [10, 25, 92],
+    "post_process": { "operation_type": "change_fps", "fps": 60 }
+  }'</code></pre>
+            </div>
+          </div>
+
+          <div class="code-single">
+            <div class="code-header">
+              <span class="code-label">GET /openapi/v1/animations/:id — Example Response</span>
+              <button class="copy-btn" type="button">Copy</button>
+            </div>
+<pre><code class="language-json">{
+  "id": "018c425b-b2c6-727e-d333-3c1887i9h791",
+  "type": "animate",
+  "status": "SUCCEEDED",
+  "progress": 100,
+  "consumed_credits": 9,
+  "result": {
+    "animation_glb_url": "https://assets.meshy.ai/.../Animation_Merged_withSkin.glb?Expires=...",
+    "animation_fbx_url": "https://assets.meshy.ai/.../Animation_Merged_withSkin.fbx?Expires=...",
+    "processed_animation_fps_fbx_url": "https://assets.meshy.ai/.../processed_60fps.fbx?Expires=..."
+  }
+}</code></pre>
+          </div>
+        </section>
+
+        <!-- SECTION 9: STEP 6 DOWNLOAD & RETENTION -->
+        <section class="doc-section" id="step-6-download">
+          <h2>Step 6: Download Assets &amp; Retention Policy</h2>
+          <p>
+            For all non-Enterprise plans, Meshy retains generated tasks and files for a maximum of <strong>3 days</strong> before permanently deleting them.
+            Enterprise customers retain assets indefinitely.
+          </p>
+          <ul>
+            <li><strong>Download immediately on <code>SUCCEEDED</code>:</strong> Store GLB, FBX, PBR maps (<code>base_color</code>, <code>metallic</code>, <code>roughness</code>, <code>normal</code>, <code>emission</code>), and animation clips in your own object storage (S3, GCS, local disk).</li>
+            <li><strong>Check key presence first:</strong> Not every format or PBR map key is present on every task; verify a URL is truthy before downloading.</li>
+            <li><strong>Never reuse expired <code>assets.meshy.ai</code> URLs:</strong> Signed URLs carry <code>?Expires=...&amp;Signature=...</code> and fail after <code>expires_at</code>. Reference live tasks via <code>input_task_id</code>, or upload your saved local copy after 3 days.</li>
+            <li><strong>API tasks are isolated from the Web UI:</strong> API-created tasks do not appear in "My Assets" on meshy.ai; retrieve them via each endpoint's list route.</li>
+          </ul>
+
+          <div class="code-single">
+            <div class="code-header">
+              <span class="code-label">Python — Safe Asset Downloader for Rigged Model, Textures &amp; Animations</span>
+              <button class="copy-btn" type="button">Copy</button>
+            </div>
+<pre><code class="language-python">from pathlib import Path
+import requests
+
+def download_file(url: str | None, dest: Path) -&gt; None:
+    if not url:
+        return
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with requests.get(url, stream=True, timeout=120) as r:
+        r.raise_for_status()
+        with open(dest, "wb") as f:
+            for chunk in r.iter_content(chunk_size=1024 * 64):
+                f.write(chunk)
+
+out = Path("./output/cyber_ranger")
+# 1. Textured mesh + PBR maps from model_task
+for fmt, url in (model_task.get("model_urls") or {}).items():
+    download_file(url, out / f"mesh.{fmt}")
+for idx, tex_set in enumerate(model_task.get("texture_urls") or []):
+    for map_name, url in tex_set.items():
+        download_file(url, out / "textures" / f"set{idx}_{map_name}.png")
+
+# 2. Rigged character + default animations
+rig_res = rig_task["result"]
+download_file(rig_res.get("rigged_character_glb_url"), out / "rigged.glb")
+download_file(rig_res.get("rigged_character_fbx_url"), out / "rigged.fbx")
+basic = rig_res.get("basic_animations") or {}
+download_file(basic.get("walking_glb_url"), out / "anim_walk.glb")
+download_file(basic.get("running_glb_url"), out / "anim_run.glb")
+
+# 3. Custom multi-clip animation output
+if anim_task:
+    download_file(anim_task["result"].get("animation_glb_url"), out / "anim_merged.glb")
+    download_file(anim_task["result"].get("processed_animation_fps_fbx_url"), out / "anim_merged_60fps.fbx")</code></pre>
+          </div>
+        </section>
+
+        <!-- SECTION 10: COMPLETE END-TO-END CODE -->
+        <section class="doc-section" id="end-to-end-code">
+          <h2>Complete End-to-End Pipelines (Runnable Scripts)</h2>
+          <p>
+            Copy-pasteable scripts implementing the full workflow: balance check, generation &amp; texturing, pre-flight rigging check
+            (with automatic Remesh recovery on <code>too_many_faces</code>), skeleton rigging, animation, and local asset download.
+          </p>
+
+          <div class="code-group" data-group="full-pipeline">
+            <div class="code-header">
+              <div class="code-tabs">
+                <button class="code-tab active" data-lang="python" type="button">Python (Text-to-3D &rarr; Rig &rarr; Animate)</button>
+                <button class="code-tab" data-lang="javascript" type="button">Node.js (Image-to-3D &rarr; Rig)</button>
+                <button class="code-tab" data-lang="bash" type="button">Bash (cURL + jq)</button>
+              </div>
+              <button class="copy-btn" type="button">Copy</button>
+            </div>
+            <div class="code-panel active" data-lang="python">
+<pre><code class="language-python">#!/usr/bin/env python3
+"""End-to-end Meshy pipeline: Balance -&gt; Text-to-3D (Preview+Refine) -&gt; Rig Check -&gt; Remesh -&gt; Rig -&gt; Animate -&gt; Download."""
+import os
+import time
+from pathlib import Path
+import requests
+
+BASE_URL = "https://api.meshy.ai/openapi"
+HEADERS = {"Authorization": f"Bearer {os.environ['MESHY_API_KEY']}"}
+
+
+def api_post(path: str, payload: dict) -&gt; str:
+    resp = requests.post(f"{BASE_URL}{path}", headers=HEADERS, json=payload, timeout=60)
+    resp.raise_for_status()
+    return resp.json()["result"]
+
+
+def wait_for_task(path: str, task_id: str, max_wait: int = 3600) -&gt; dict:
+    url = f"{BASE_URL}{path}/{task_id}"
+    deadline = time.time() + max_wait
+    status = "unknown"
+    while time.time() &lt; deadline:
+        try:
+            resp = requests.get(url, headers=HEADERS, timeout=30)
+        except requests.RequestException:
+            time.sleep(5)
+            continue
+        if resp.status_code == 429 or resp.status_code &gt;= 500:
+            time.sleep(int(resp.headers.get("Retry-After", 5)))
+            continue
+        resp.raise_for_status()
+        task = resp.json()
+        status = task["status"]
+        if status == "SUCCEEDED":
+            return task
+        if status in ("FAILED", "CANCELED"):
+            err = task.get("task_error") or {}
+            raise RuntimeError(f"{path}/{task_id} {status}: {err.get('message', err)}")
+        time.sleep(int(resp.headers.get("Retry-After", 5)))
+    raise TimeoutError(f"{url} still {status} after {max_wait}s")
+
+
+def download(url: str | None, dest: Path) -&gt; None:
+    if not url:
+        return
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with requests.get(url, stream=True, timeout=120) as r:
+        r.raise_for_status()
+        with open(dest, "wb") as f:
+            for chunk in r.iter_content(65536):
+                f.write(chunk)
+
+
+def main() -&gt; None:
+    # 0. Check credit balance (0 credits)
+    bal = requests.get(f"{BASE_URL}/v1/balance", headers=HEADERS, timeout=30).json()
+    print(f"Available credits: {bal['balance']}")
+    if bal["balance"] &lt; 45:
+        raise RuntimeError("Insufficient credits for full pipeline")
+
+    # 1. Text to 3D Preview (A-pose, remeshed for rigging)
+    preview_id = api_post("/v2/text-to-3d", {
+        "mode": "preview",
+        "prompt": "a heroic sci-fi explorer in sleek armored suit, full body standing, no base",
+        "ai_model": "meshy-7.1",
+        "pose_mode": "a-pose",
+        "should_remesh": True,
+        "target_polycount": 60000,
+        "target_formats": ["glb"],
+    })
+    wait_for_task("/v2/text-to-3d", preview_id)
+
+    # 2. Text to 3D Refine (4K PBR textures)
+    model_id = api_post("/v2/text-to-3d", {
+        "mode": "refine",
+        "preview_task_id": preview_id,
+        "enable_pbr": True,
+        "texture_resolution": "4k",
+        "texture_prompt": "matte ceramic armor, carbon fiber undersuit, subtle worn edges",
+        "target_formats": ["glb", "fbx"],
+    })
+    model_task = wait_for_task("/v2/text-to-3d", model_id)
+
+    # 3. Rigging Check (1 credit) + automatic Remesh fallback if needed
+    check_id = api_post("/v1/rigging/check", {"input_task_id": model_id})
+    check = wait_for_task("/v1/rigging/check", check_id)["result"]
+
+    rig_source_id = model_id
+    anim_type = check["animation_type"]
+    if not check["riggable"]:
+        codes = {r["code"] for r in check.get("reasons", [])}
+        if codes == {"too_many_faces"}:
+            rig_source_id = api_post("/v1/remesh", {
+                "input_task_id": model_id,
+                "topology": "triangle",
+                "target_polycount": 120000,
+                "target_formats": ["glb"],
+            })
+            wait_for_task("/v1/remesh", rig_source_id)
+        else:
+            raise RuntimeError(f"Cannot rig model: {check['reasons']}")
+
+    # 4. Auto-Rigging (5 credits)
+    rig_id = api_post("/v1/rigging", {
+        "input_task_id": rig_source_id,
+        "animation_type": anim_type,
+        "height_meters": 1.8 if anim_type == "biped" else 0,
+        **({"skeleton_template": "unity_humanoid", "include_fingers": True} if anim_type == "biped" else {}),
+    })
+    rig_task = wait_for_task("/v1/rigging", rig_id)
+
+    # 5. Apply 2 library animations (6 credits)
+    lib = requests.get(
+        f"{BASE_URL}/v1/animations/library",
+        headers=HEADERS,
+        params={"category": "Fighting"},
+        timeout=30,
+    ).json()
+    action_ids = [a["action_id"] for a in lib if a["rig_type"] == anim_type][:2]
+    anim_task = None
+    if action_ids:
+        anim_id = api_post("/v1/animations", {
+            "rig_task_id": rig_id,
+            "action_ids": action_ids,
+            "post_process": {"operation_type": "change_fps", "fps": 60},
+        })
+        anim_task = wait_for_task("/v1/animations", anim_id)
+
+    # 6. Download all files locally within the 3-day retention window
+    out = Path("./meshy_character")
+    for fmt, url in (model_task.get("model_urls") or {}).items():
+        download(url, out / f"textured.{fmt}")
+    for i, tex in enumerate(model_task.get("texture_urls") or []):
+        for k, url in tex.items():
+            download(url, out / "textures" / f"mat{i}_{k}.png")
+
+    r = rig_task["result"]
+    download(r.get("rigged_character_glb_url"), out / "rigged.glb")
+    download(r.get("rigged_character_fbx_url"), out / "rigged.fbx")
+    if anim_task:
+        download(anim_task["result"].get("animation_glb_url"), out / "animations.glb")
+        download(anim_task["result"].get("processed_animation_fps_fbx_url"), out / "animations_60fps.fbx")
+    print(f"Done! Files saved to {out.resolve()}")
+
+
+if __name__ == "__main__":
+    main()</code></pre>
+            </div>
+
+            <div class="code-panel" data-lang="javascript">
+<pre><code class="language-javascript">import fs from "node:fs/promises";
+import path from "node:path";
+
+const BASE_URL = "https://api.meshy.ai/openapi";
+const HEADERS = {
+  Authorization: `Bearer ${process.env.MESHY_API_KEY}`,
+  "Content-Type": "application/json",
+};
+
+const sleep = (ms) =&gt; new Promise((r) =&gt; setTimeout(r, ms));
+
+async function apiPost(endpoint, payload) {
+  const res = await fetch(`${BASE_URL}${endpoint}`, {
+    method: "POST",
+    headers: HEADERS,
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!res.ok) throw new Error(`POST ${endpoint} -&gt; ${res.status}: ${await res.text()}`);
+  return (await res.json()).result;
+}
+
+async function waitForTask(endpoint, taskId, maxWaitMs = 3600_000) {
+  const deadline = Date.now() + maxWaitMs;
+  while (Date.now() &lt; deadline) {
+    let res;
+    try {
+      res = await fetch(`${BASE_URL}${endpoint}/${taskId}`, {
+        headers: HEADERS,
+        signal: AbortSignal.timeout(30_000),
+      });
+    } catch {
+      await sleep(5000);
+      continue;
+    }
+    if (res.status === 429 || res.status &gt;= 500) {
+      await sleep(Number(res.headers.get("Retry-After") || 5) * 1000);
+      continue;
+    }
+    if (!res.ok) throw new Error(`GET ${endpoint}/${taskId} -&gt; ${res.status}`);
+    const task = await res.json();
+    if (task.status === "SUCCEEDED") return task;
+    if (task.status === "FAILED" || task.status === "CANCELED") {
+      throw new Error(`Task ${taskId} ${task.status}: ${JSON.stringify(task.task_error)}`);
+    }
+    await sleep(Number(res.headers.get("Retry-After") || 5) * 1000);
+  }
+  throw new Error(`Timed out waiting for ${endpoint}/${taskId}`);
+}
+
+async function downloadFile(url, destPath) {
+  if (!url) return;
+  const res = await fetch(url, { signal: AbortSignal.timeout(120_000) });
+  if (!res.ok) throw new Error(`Download failed: ${res.status}`);
+  await fs.mkdir(path.dirname(destPath), { recursive: true });
+  await fs.writeFile(destPath, Buffer.from(await res.arrayBuffer()));
+}
+
+async function run() {
+  // 1. Generate Smart Topology game character from concept art
+  const modelTaskId = await apiPost("/v1/image-to-3d", {
+    image_url: "https://example.com/character_concept.png",
+    model_type: "smart-topology",
+    ai_model: "meshy-t2.5",
+    target_polycount: 15000,
+    texture_model: "meshy-n1",
+    pose_mode: "a-pose",
+    target_formats: ["glb", "fbx"],
+  });
+  const modelTask = await waitForTask("/v1/image-to-3d", modelTaskId);
+
+  // 2. Rigging check
+  const checkId = await apiPost("/v1/rigging/check", { input_task_id: modelTaskId });
+  const check = (await waitForTask("/v1/rigging/check", checkId)).result;
+  if (!check.riggable) throw new Error(`Not riggable: ${JSON.stringify(check.reasons)}`);
+
+  // 3. Rig character
+  const rigId = await apiPost("/v1/rigging", {
+    input_task_id: modelTaskId,
+    animation_type: check.animation_type,
+    height_meters: 1.75,
+    skeleton_template: "ue5_mannequin",
+    include_fingers: true,
+  });
+  const rigTask = await waitForTask("/v1/rigging", rigId);
+
+  // 4. Download outputs locally
+  await downloadFile(modelTask.model_urls?.glb, "./output/textured.glb");
+  await downloadFile(modelTask.texture_urls?.[0]?.base_color, "./output/base_color.png");
+  await downloadFile(rigTask.result?.rigged_character_glb_url, "./output/rigged.glb");
+  await downloadFile(rigTask.result?.rigged_character_fbx_url, "./output/rigged.fbx");
+  console.log("Pipeline complete! Files saved in ./output/");
+}
+
+run().catch((err) =&gt; {
+  console.error(err);
+  process.exit(1);
+});</code></pre>
+            </div>
+
+            <div class="code-panel" data-lang="bash">
+<pre><code class="language-bash">#!/usr/bin/env bash
+set -euo pipefail
+
+BASE="https://api.meshy.ai/openapi"
+AUTH="Authorization: Bearer ${MESHY_API_KEY:?Set MESHY_API_KEY}"
+
+poll() {
+  local path="$1" id="$2"
+  while true; do
+    local body status
+    body=$(curl -sS --max-time 30 "${BASE}${path}/${id}" -H "$AUTH")
+    status=$(echo "$body" | jq -r '.status')
+    if [[ "$status" == "SUCCEEDED" ]]; then
+      echo "$body"
+      return 0
+    elif [[ "$status" == "FAILED" || "$status" == "CANCELED" ]]; then
+      echo "$body" | jq '.task_error' &gt;&amp;2
+      return 1
+    fi
+    sleep 5
+  done
+}
+
+# 1. Text-to-3D Preview
+PREVIEW_ID=$(curl -sS -X POST "${BASE}/v2/text-to-3d" -H "$AUTH" -H "Content-Type: application/json" \
+  -d '{"mode":"preview","prompt":"stylized fantasy knight, standing full body, no base","pose_mode":"a-pose","should_remesh":true,"target_polycount":50000}' \
+  | jq -r '.result')
+poll "/v2/text-to-3d" "$PREVIEW_ID" &gt; /dev/null
+
+# 2. Text-to-3D Refine (PBR)
+MODEL_ID=$(curl -sS -X POST "${BASE}/v2/text-to-3d" -H "$AUTH" -H "Content-Type: application/json" \
+  -d "{\"mode\":\"refine\",\"preview_task_id\":\"${PREVIEW_ID}\",\"enable_pbr\":true,\"texture_resolution\":\"2k\"}" \
+  | jq -r '.result')
+poll "/v2/text-to-3d" "$MODEL_ID" &gt; model_task.json
+
+# 3. Rigging Check
+CHECK_ID=$(curl -sS -X POST "${BASE}/v1/rigging/check" -H "$AUTH" -H "Content-Type: application/json" \
+  -d "{\"input_task_id\":\"${MODEL_ID}\"}" | jq -r '.result')
+RIGGABLE=$(poll "/v1/rigging/check" "$CHECK_ID" | jq -r '.result.riggable')
+[[ "$RIGGABLE" == "true" ]] || { echo "Model is not riggable" &gt;&amp;2; exit 1; }
+
+# 4. Auto-Rigging
+RIG_ID=$(curl -sS -X POST "${BASE}/v1/rigging" -H "$AUTH" -H "Content-Type: application/json" \
+  -d "{\"input_task_id\":\"${MODEL_ID}\",\"height_meters\":1.8,\"skeleton_template\":\"mixamo\"}" \
+  | jq -r '.result')
+poll "/v1/rigging" "$RIG_ID" &gt; rig_task.json
+
+# 5. Download rigged GLB &amp; FBX
+curl -sSL "$(jq -r '.result.rigged_character_glb_url' rig_task.json)" -o rigged_character.glb
+curl -sSL "$(jq -r '.result.rigged_character_fbx_url' rig_task.json)" -o rigged_character.fbx
+echo "Saved rigged_character.glb and rigged_character.fbx"</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION 11: PRICING & ESTIMATOR -->
+        <section class="doc-section" id="pricing-estimator">
+          <h2>Credit Pricing, Timing &amp; Interactive Estimator</h2>
+          <p>
+            Calculate the credit cost and typical median processing duration for your chosen generation + rigging pipeline.
+            Remember that failed tasks refund credits automatically, and <code>GET /openapi/v1/balance</code> is free.
+          </p>
+
+          <div class="estimator" id="pipelineEstimator">
+            <div class="estimator-grid">
+              <div class="est-field">
+                <label for="estSource">1. Input Endpoint</label>
+                <select id="estSource">
+                  <option value="text-to-3d">Text to 3D (Preview + Refine)</option>
+                  <option value="image-to-3d" selected>Image to 3D (Single-stage)</option>
+                  <option value="multi-image-to-3d">Multi-Image to 3D (2–4 views)</option>
+                </select>
+              </div>
+              <div class="est-field">
+                <label for="estGeoModel">2. Geometry Model</label>
+                <select id="estGeoModel">
+                  <option value="meshy-7.1">meshy-7.1 (latest)</option>
+                  <option value="meshy-6">meshy-6</option>
+                  <option value="meshy-6-lite">meshy-6-lite (Budget)</option>
+                  <option value="meshy-t2.5" selected>meshy-t2.5 (Smart Topology)</option>
+                  <option value="meshy-t2">meshy-t2 (Fast Smart Topology)</option>
+                </select>
+              </div>
+              <div class="est-field">
+                <label for="estUltra">3. Ultra Geometry</label>
+                <select id="estUltra">
+                  <option value="standard" selected>standard (+0 cr)</option>
+                  <option value="2k">2k Ultra (+5 cr, 7.1 only)</option>
+                  <option value="4k">4k Ultra (+5 cr, 7.1 only)</option>
+                </select>
+              </div>
+              <div class="est-field">
+                <label for="estTexRes">4. Texture Resolution</label>
+                <select id="estTexRes">
+                  <option value="2k" selected>2K (10 cr texture)</option>
+                  <option value="4k">4K (10 cr texture)</option>
+                  <option value="8k">8K (15 cr texture)</option>
+                </select>
+              </div>
+              <div class="est-field">
+                <label for="estAnims">5. Extra Animations (0–10)</label>
+                <input type="number" id="estAnims" min="0" max="10" value="2" />
+              </div>
+            </div>
+            <div class="est-checks">
+              <label class="est-check"><input type="checkbox" id="estRemesh" /> Post-Remesh (+5 cr)</label>
+              <label class="est-check"><input type="checkbox" id="estRigCheck" checked /> Rigging Check (+1 cr)</label>
+              <label class="est-check"><input type="checkbox" id="estRigging" checked /> Auto-Rigging (+5 cr)</label>
+            </div>
+            <div class="est-results">
+              <div>
+                <div class="est-metric-label">Estimated Total Cost</div>
+                <div class="est-metric-val" id="estCreditsOut">25 Credits</div>
+              </div>
+              <div>
+                <div class="est-metric-label">Typical Median Time</div>
+                <div class="est-metric-val" id="estTimeOut">~2.2 min</div>
+              </div>
+              <div class="est-breakdown" id="estBreakdownOut"></div>
+            </div>
+            <div class="est-warning" id="estWarning"></div>
+          </div>
+
+          <h3>Credit Pricing &amp; Median Time Reference</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Endpoint / Stage</th>
+                  <th>Configuration</th>
+                  <th>Credits</th>
+                  <th>Typical Median Time</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td>Text to 3D (Preview)</td><td><code>meshy-7.1</code> / <code>meshy-6</code> (<code>+5</code> for 2k/4k geometry)</td><td>20 (+5)</td><td>75–90 s (+up to 1 min Ultra)</td></tr>
+                <tr><td>Text to 3D (Preview)</td><td><code>meshy-6-lite</code> / <code>meshy-t2</code> / <code>meshy-t2.5</code></td><td>5</td><td>10–45 s</td></tr>
+                <tr><td>Text to 3D (Refine)</td><td>2K or 4K / 8K</td><td>10 / 15</td><td>80 s (2K/4K) &middot; 3.5 min (8K)</td></tr>
+                <tr><td>Image to 3D (Textured)</td><td><code>meshy-7.1</code> / <code>meshy-6</code> (2K–4K / 8K)</td><td>30 / 35</td><td>2–3.5 min (+30–60s PBR)</td></tr>
+                <tr><td>Image to 3D (Textured)</td><td><code>meshy-t2.5</code> / <code>meshy-t2</code> / <code>meshy-6-lite</code> (2K–4K)</td><td>15</td><td>60–80 s</td></tr>
+                <tr><td>Retexture</td><td>2K or 4K / 8K</td><td>10 / 15</td><td>55 s (2K) &middot; 90 s (4K) &middot; 2.5 min (8K)</td></tr>
+                <tr><td>Remesh</td><td>Any supported format/topology</td><td>5</td><td>2 min</td></tr>
+                <tr><td>Rigging Check</td><td><code>POST /openapi/v1/rigging/check</code></td><td>1</td><td>~7 s</td></tr>
+                <tr><td>Auto-Rigging</td><td>Biped or Quadruped (includes walk/run)</td><td>5</td><td>40 s</td></tr>
+                <tr><td>Animation</td><td>Per action (up to 10 in <code>action_ids</code>)</td><td>3 / action</td><td>15 s / request</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- SECTION 12: RATE LIMITS & ERRORS -->
+        <section class="doc-section" id="rate-limits-errors">
+          <h2>Rate Limits &amp; Error Handling</h2>
+
+          <h3>Plan Rate Limits &amp; Concurrency</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Plan</th>
+                  <th>Requests / Second (All Endpoints)</th>
+                  <th>Concurrent Tasks (<code>PENDING</code> + <code>IN_PROGRESS</code>)</th>
+                  <th>Queue Priority</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td><strong>Pro</strong></td><td>20 RPS</td><td>10</td><td>Default</td></tr>
+                <tr><td><strong>Premium</strong></td><td>20 RPS</td><td>30</td><td>Higher than Pro</td></tr>
+                <tr><td><strong>Ultra</strong></td><td>20 RPS</td><td>100</td><td>Highest</td></tr>
+                <tr><td><strong>Studio</strong></td><td>20 RPS</td><td>60 (20 on some earlier plans)</td><td>Higher than Pro</td></tr>
+                <tr><td><strong>Enterprise</strong></td><td>100 RPS</td><td>100 (or custom)</td><td>Highest</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            Every response includes <code>X-RateLimit-Limit</code>, <code>X-RateLimit-Remaining</code>, and <code>X-RateLimit-Reset</code> (seconds).
+            A <code>429 Too Many Requests</code> with message <code>Rate limit exceeded</code> includes <code>Retry-After</code>;
+            a <code>429</code> starting with <code>NoMorePendingTasks</code> means your concurrent task queue is full (no <code>Retry-After</code> header; wait for an active task to finish).
+          </p>
+
+          <h3>HTTP Status Codes &amp; Async <code>task_error</code> Codes</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Code</th>
+                  <th>Category</th>
+                  <th>Cause &amp; Resolution</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td><code>400</code></td><td>HTTP Request</td><td>Invalid/conflicting parameters, prompt &gt; 800 chars, &gt; 380k triangles for Rigging, or unsupported model option (e.g. <code>enable_pbr: true</code> with <code>meshy-n1</code>).</td></tr>
+                <tr><td><code>401</code></td><td>HTTP Request</td><td>Missing or invalid Bearer token.</td></tr>
+                <tr><td><code>402</code></td><td>HTTP Request</td><td>Insufficient credits or Free plan attempting task creation.</td></tr>
+                <tr><td><code>403</code></td><td>HTTP Request</td><td>IP allowlist refusal (<code>ip_not_authorized</code>), moderation block, or unsupported model type (e.g. bas-relief).</td></tr>
+                <tr><td><code>404</code></td><td>HTTP Request</td><td>Task ID does not exist or expired after 3 days.</td></tr>
+                <tr><td><code>409</code></td><td>HTTP Request</td><td>Attempted <code>DELETE</code> on an <code>IN_PROGRESS</code> task. Wait until terminal state.</td></tr>
+                <tr><td><code>422</code></td><td>HTTP Request</td><td>Input cannot be processed (e.g. Rigging pose estimation failed, or <code>skeleton_template</code>/<code>include_fingers</code> unsupported on mesh). Retry with <code>meshyrig</code>.</td></tr>
+                <tr><td><code>invalid_input</code> / <code>image_too_complex</code></td><td><code>task_error</code></td><td>Corrupted file, Draco compression (&gt;100 MB), ASCII FBX (&gt;100 MB), or overly noisy image. Credits refunded.</td></tr>
+                <tr><td><code>moderation_blocked</code></td><td><code>task_error</code></td><td>Prompt or image tripped safety filters. Rephrase/replace input.</td></tr>
+                <tr><td><code>timeout</code> / <code>queue_timeout</code></td><td><code>task_error</code></td><td>Server-side processing or queue timeout. Credits refunded; safe to create a fresh task.</td></tr>
+                <tr><td><code>format_conversion_failed</code></td><td><code>task_error</code></td><td>Geometry succeeded, but converting to a requested format failed. Retry or request <code>["glb"]</code> only.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- SECTION 13: COMMON MISTAKES -->
+        <section class="doc-section" id="common-mistakes">
+          <h2>Common Mistakes Checklist</h2>
+          <ul>
+            <li><strong>Expecting synchronous results from <code>POST</code>:</strong> Creation calls return <code>{"result": "&lt;task_id&gt;"}</code>, never <code>model_urls</code>.</li>
+            <li><strong>Sending <code>input_task_id</code> to Animation:</strong> <code>POST /openapi/v1/animations</code> requires <strong><code>rig_task_id</code></strong>.</li>
+            <li><strong>Rigging unremeshed <code>meshy-7.1</code> meshes:</strong> Always keep triangles &le; 380,000 via <code>meshy-t2.5</code>, <code>should_remesh: true</code>, or Remesh.</li>
+            <li><strong>Passing <code>meshy-7.1</code> to Retexture:</strong> Retexture accepts <code>meshy-7</code> (<code>latest</code>), <code>meshy-6</code>, <code>meshy-6-lite</code>, and <code>meshy-n1</code>—not <code>meshy-7.1</code>.</li>
+            <li><strong>Combining incompatible <code>meshy-n1</code> options:</strong> Never send <code>enable_pbr: true</code>, <code>texture_prompt</code>, <code>4k</code>/<code>8k</code>, <code>remove_lighting: true</code>, or <code>topology: "quad"</code> with <code>meshy-n1</code>.</li>
+            <li><strong>Sending deprecated <code>texture_image_url</code> to Rigging:</strong> Doing so strips PBR maps from your character.</li>
+            <li><strong>Letting 3-day signed URLs expire:</strong> Download assets immediately on <code>SUCCEEDED</code> and never pass expired <code>assets.meshy.ai</code> URLs back as <code>model_url</code>.</li>
+          </ul>
+        </section>
+
+        <footer>
+          <span>Verified against official <a href="https://docs.meshy.ai" target="_blank" rel="noopener">docs.meshy.ai</a> specifications.</span>
+          <span>Generated for local developer reference &middot; Self-contained HTML5</span>
+        </footer>
+      </div>
+    </main>
+  </div>
+
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/highlight.min.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      /* ---------- Theme Toggle ---------- */
+      const root = document.documentElement;
+      const themeToggle = document.getElementById("themeToggle");
+      const themeIcon = document.getElementById("themeIcon");
+      const themeLabel = document.getElementById("themeLabel");
+
+      function applyTheme(theme) {
+        root.setAttribute("data-theme", theme);
+        if (theme === "light") {
+          themeIcon.textContent = "\u263E";
+          themeLabel.textContent = "Dark Mode";
+        } else {
+          themeIcon.textContent = "\u2600";
+          themeLabel.textContent = "Light Mode";
+        }
+        try { localStorage.setItem("meshy_docs_theme", theme); } catch (_) {}
+      }
+
+      const savedTheme = (() => {
+        try { return localStorage.getItem("meshy_docs_theme"); } catch (_) { return null; }
+      })();
+      applyTheme(savedTheme === "light" ? "light" : "dark");
+
+      themeToggle.addEventListener("click", () => {
+        applyTheme(root.getAttribute("data-theme") === "light" ? "dark" : "light");
+      });
+
+      /* ---------- Mobile Sidebar Drawer ---------- */
+      const sidebar = document.getElementById("sidebar");
+      const backdrop = document.getElementById("sidebarBackdrop");
+      const menuToggle = document.getElementById("menuToggle");
+
+      function closeDrawer() {
+        sidebar.classList.remove("open");
+        backdrop.classList.remove("open");
+      }
+
+      menuToggle.addEventListener("click", () => {
+        sidebar.classList.toggle("open");
+        backdrop.classList.toggle("open");
+      });
+      backdrop.addEventListener("click", closeDrawer);
+
+      /* ---------- Sidebar Filter ---------- */
+      const navFilter = document.getElementById("navFilter");
+      const navLinks = Array.from(document.querySelectorAll("#sidebarNav .nav-link"));
+
+      navFilter.addEventListener("input", () => {
+        const q = navFilter.value.trim().toLowerCase();
+        navLinks.forEach((link) => {
+          const match = !q || link.textContent.toLowerCase().includes(q);
+          link.style.display = match ? "block" : "none";
+        });
+      });
+
+      navLinks.forEach((link) => {
+        link.addEventListener("click", () => {
+          if (window.innerWidth <= 980) closeDrawer();
+        });
+      });
+
+      /* ---------- Active Section Scroll-Spy ---------- */
+      const targets = navLinks
+        .map((l) => document.getElementById(l.getAttribute("href").slice(1)))
+        .filter(Boolean);
+
+      function updateActiveNav() {
+        const scrollY = window.scrollY + 120;
+        let currentId = targets[0] ? targets[0].id : "";
+        for (const el of targets) {
+          if (el.offsetTop <= scrollY) currentId = el.id;
+        }
+        navLinks.forEach((l) => {
+          l.classList.toggle("active", l.getAttribute("href") === "#" + currentId);
+        });
+      }
+      window.addEventListener("scroll", updateActiveNav, { passive: true });
+      updateActiveNav();
+
+      /* ---------- Tabbed Code Switchers + Synced Language ---------- */
+      document.querySelectorAll(".code-group").forEach((group) => {
+        const tabs = Array.from(group.querySelectorAll(".code-tab"));
+        const panels = Array.from(group.querySelectorAll(".code-panel"));
+        tabs.forEach((tab) => {
+          tab.addEventListener("click", () => {
+            const lang = tab.dataset.lang;
+            tabs.forEach((t) => t.classList.toggle("active", t.dataset.lang === lang));
+            panels.forEach((p) => p.classList.toggle("active", p.dataset.lang === lang));
+          });
+        });
+      });
+
+      /* ---------- Copy Buttons ---------- */
+      document.querySelectorAll(".copy-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const box = btn.closest(".code-group, .code-single");
+          const activePanel = box.querySelector(".code-panel.active code") || box.querySelector("pre code");
+          if (!activePanel) return;
+          const text = activePanel.textContent;
+          try {
+            await navigator.clipboard.writeText(text);
+          } catch (_) {
+            const ta = document.createElement("textarea");
+            ta.value = text;
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand("copy");
+            document.body.removeChild(ta);
+          }
+          const orig = btn.textContent;
+          btn.textContent = "Copied!";
+          btn.classList.add("copied");
+          setTimeout(() => {
+            btn.textContent = orig;
+            btn.classList.remove("copied");
+          }, 1600);
+        });
+      });
+
+      /* ---------- Syntax Highlighting (Highlight.js + Built-in Offline Fallback) ---------- */
+      function escapeHtml(str) {
+        return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      }
+
+      function highlightFallback(codeEl) {
+        const raw = codeEl.textContent;
+        const cls = codeEl.className || "";
+        let lang = "bash";
+        if (cls.includes("language-json")) lang = "json";
+        else if (cls.includes("language-python")) lang = "python";
+        else if (cls.includes("language-javascript")) lang = "javascript";
+
+        const patterns = {
+          json: /("(?:\\.|[^"\\])*")\s*(:)|("(?:\\.|[^"\\])*")|\b(true|false|null)\b|(-?\d+(?:\.\d+)?)/g,
+          python: /(#[^\n]*)|("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\b(import|from|as|def|return|if|elif|else|while|for|in|try|except|raise|with|and|or|not|True|False|None|pass|break|continue)\b|\b(print|len|int|str|dict|open|Path|RuntimeError|TimeoutError)\b|(\b\d+(?:\.\d+)?\b)/g,
+          javascript: /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|(`(?:\\.|[^`\\])*`|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\b(import|from|export|async|await|const|let|var|function|return|if|else|while|for|of|try|catch|throw|new|true|false|null|undefined|continue|break)\b|\b(fetch|console|JSON|Promise|Buffer|Error|Number|AbortSignal|process|Date)\b|(\b\d+(?:_\d+)*(?:\.\d+)?\b)/g,
+          bash: /(#[^\n]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\b(local|if|then|elif|else|fi|while|do|done|return|exit|export|set|true|false)\b|\b(curl|jq|sleep|echo)\b|(\$\{?[A-Za-z_][A-Za-z0-9_]*\}?)/g,
+        };
+
+        const rx = patterns[lang];
+        let out = "";
+        let lastIndex = 0;
+        let match;
+
+        while ((match = rx.exec(raw)) !== null) {
+          if (match.index > lastIndex) {
+            out += escapeHtml(raw.slice(lastIndex, match.index));
+          }
+          const full = match[0];
+          if (lang === "json") {
+            if (match[1] && match[2]) {
+              out += `<span class="hljs-attr">${escapeHtml(match[1])}</span>${escapeHtml(match[2])}`;
+            } else if (match[3]) {
+              out += `<span class="hljs-string">${escapeHtml(match[3])}</span>`;
+            } else if (match[4]) {
+              out += `<span class="hljs-keyword">${escapeHtml(match[4])}</span>`;
+            } else {
+              out += `<span class="hljs-number">${escapeHtml(full)}</span>`;
+            }
+          } else if (lang === "python" || lang === "javascript") {
+            if (match[1]) out += `<span class="hljs-comment">${escapeHtml(match[1])}</span>`;
+            else if (match[2]) out += `<span class="hljs-string">${escapeHtml(match[2])}</span>`;
+            else if (match[3]) out += `<span class="hljs-keyword">${escapeHtml(match[3])}</span>`;
+            else if (match[4]) out += `<span class="hljs-built_in">${escapeHtml(match[4])}</span>`;
+            else if (match[5]) out += `<span class="hljs-number">${escapeHtml(match[5])}</span>`;
+          } else {
+            if (match[1]) out += `<span class="hljs-comment">${escapeHtml(match[1])}</span>`;
+            else if (match[2]) out += `<span class="hljs-string">${escapeHtml(match[2])}</span>`;
+            else if (match[3]) out += `<span class="hljs-keyword">${escapeHtml(match[3])}</span>`;
+            else if (match[4]) out += `<span class="hljs-built_in">${escapeHtml(match[4])}</span>`;
+            else if (match[5]) out += `<span class="hljs-variable">${escapeHtml(match[5])}</span>`;
+          }
+          lastIndex = rx.lastIndex;
+        }
+        if (lastIndex < raw.length) {
+          out += escapeHtml(raw.slice(lastIndex));
+        }
+        codeEl.innerHTML = out;
+        codeEl.classList.add("hljs");
+      }
+
+      function initHighlighting() {
+        if (window.hljs && typeof window.hljs.highlightElement === "function") {
+          document.querySelectorAll("pre code").forEach((el) => {
+            window.hljs.highlightElement(el);
+          });
+        } else {
+          document.querySelectorAll("pre code").forEach(highlightFallback);
+        }
+      }
+
+      window.addEventListener("load", initHighlighting);
+      if (document.readyState === "complete") initHighlighting();
+
+      /* ---------- Interactive Credit & Time Estimator ---------- */
+      const estSource = document.getElementById("estSource");
+      const estGeoModel = document.getElementById("estGeoModel");
+      const estUltra = document.getElementById("estUltra");
+      const estTexRes = document.getElementById("estTexRes");
+      const estAnims = document.getElementById("estAnims");
+      const estRemesh = document.getElementById("estRemesh");
+      const estRigCheck = document.getElementById("estRigCheck");
+      const estRigging = document.getElementById("estRigging");
+      const estCreditsOut = document.getElementById("estCreditsOut");
+      const estTimeOut = document.getElementById("estTimeOut");
+      const estBreakdownOut = document.getElementById("estBreakdownOut");
+      const estWarning = document.getElementById("estWarning");
+
+      function updateEstimator() {
+        const source = estSource.value;
+        const geo = estGeoModel.value;
+        const ultra = estUltra.value;
+        const texRes = estTexRes.value;
+        const animCount = Math.max(0, Math.min(10, parseInt(estAnims.value || "0", 10) || 0));
+        const warnings = [];
+
+        const isLiteOrSmart = geo === "meshy-6-lite" || geo === "meshy-t2" || geo === "meshy-t2.5";
+        let meshCredits = isLiteOrSmart ? 5 : 20;
+        let ultraCredits = 0;
+
+        if (ultra !== "standard") {
+          if (geo !== "meshy-7.1") {
+            warnings.push("Ultra geometry (2k/4k) is only supported on meshy-7.1.");
+          } else if (source === "multi-image-to-3d" && ultra === "4k") {
+            warnings.push("4k geometry_resolution is not available on Multi-Image to 3D (use 2k or standard).");
+          } else {
+            ultraCredits = 5;
+          }
+        }
+
+        if (source === "multi-image-to-3d" && (geo === "meshy-t2" || geo === "meshy-t2.5")) {
+          warnings.push("Smart Topology models (meshy-t2 / meshy-t2.5) are not supported on Multi-Image to 3D.");
+        }
+
+        let texCredits = texRes === "8k" ? 15 : 10;
+        if (geo === "meshy-6-lite" && texRes !== "2k" && source !== "text-to-3d") {
+          warnings.push("meshy-6-lite texture model supports 2K textures only (switch texture model to meshy-7 for 4K/8K).");
+        }
+
+        let totalCredits = meshCredits + ultraCredits + texCredits;
+        const parts = [`Mesh (${geo}): ${meshCredits}`];
+        if (ultraCredits) parts.push(`Ultra (${ultra}): +${ultraCredits}`);
+        parts.push(`Texture (${texRes}): +${texCredits}`);
+
+        let seconds = 0;
+        if (source === "text-to-3d") {
+          seconds += geo === "meshy-7.1" ? 75 : geo === "meshy-6" ? 90 : geo === "meshy-6-lite" ? 45 : 12;
+          seconds += texRes === "8k" ? 210 : 80;
+        } else if (source === "image-to-3d") {
+          seconds += texRes === "8k" ? 210 : texRes === "4k" ? 150 : 120;
+          if (isLiteOrSmart) seconds -= 45;
+        } else {
+          seconds += texRes === "8k" ? 210 : texRes === "4k" ? 180 : 150;
+        }
+        if (ultraCredits) seconds += 45;
+
+        if (estRemesh.checked) {
+          totalCredits += 5;
+          seconds += 120;
+          parts.push("Remesh: +5");
+        } else if (geo === "meshy-7.1" || geo === "meshy-6") {
+          warnings.push("Note: Unremeshed meshy-7.1/meshy-6 meshes often exceed 380k triangles; enable should_remesh or Remesh before Rigging.");
+        }
+
+        if (estRigCheck.checked) {
+          totalCredits += 1;
+          seconds += 7;
+          parts.push("Rig Check: +1");
+        }
+
+        if (estRigging.checked) {
+          totalCredits += 5;
+          seconds += 40;
+          parts.push("Rigging: +5");
+        }
+
+        if (animCount > 0) {
+          const animCr = animCount * 3;
+          totalCredits += animCr;
+          seconds += 15;
+          parts.push(`Animations (${animCount}x3): +${animCr}`);
+        }
+
+        estCreditsOut.textContent = `${totalCredits} Credits`;
+        const mins = (seconds / 60).toFixed(1);
+        estTimeOut.textContent = seconds < 90 ? `~${seconds} s` : `~${mins} min`;
+        estBreakdownOut.textContent = parts.join(" · ");
+
+        if (warnings.length) {
+          estWarning.style.display = "block";
+          estWarning.textContent = warnings.join(" ");
+        } else {
+          estWarning.style.display = "none";
+          estWarning.textContent = "";
+        }
+      }
+
+      [estSource, estGeoModel, estUltra, estTexRes, estAnims, estRemesh, estRigCheck, estRigging].forEach((el) => {
+        el.addEventListener("change", updateEstimator);
+        el.addEventListener("input", updateEstimator);
+      });
+      updateEstimator();
+    })();
+  </script>
+</body>
+</html>

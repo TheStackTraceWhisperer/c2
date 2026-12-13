@@ -1,23 +1,16 @@
 package com.example.zone.engine;
 
-import com.example.asset.collision.CollisionMap;
-import com.example.asset.geometry.RayHit;
-import com.example.asset.geometry.Vector3f;
-import com.example.asset.interaction.ZoneInteraction;
-import com.example.asset.interaction.ZoneInteractionParser;
 import com.example.config.ZoneServerProperties;
 import com.example.server.SessionContext;
 import com.example.server.concurrent.VirtualThreadTaskDispatcher;
 import com.example.server.entity.CharacterRecord;
 import com.example.server.entity.CharacterStateSnapshot;
-import com.example.server.entity.NpcRecord;
 import com.example.server.entity.ZoneLineRecord;
 import com.example.server.protocol.ZoneTransferRequestControlMessage;
 import com.example.server.repository.CharacterRepository;
 import com.example.server.repository.NpcJdbcRepository;
 import com.example.server.repository.ZoneInstanceJdbcRepository;
 import com.example.server.repository.ZoneLineJdbcRepository;
-import com.example.zone.ZoneDatLoader;
 import com.example.zone.collision.ZoneCollisionService;
 import com.example.zone.collision.ZoneMovementValidator;
 import com.example.zone.dto.EntityMovementUpdate;
@@ -26,9 +19,9 @@ import com.example.zone.dto.PlayerMovementRequest;
 import com.example.zone.dto.PlayerMovementResponse;
 import com.example.zone.dto.ZoneStateDeltaMessage;
 import com.example.zone.patrol.NpcPatrolSimulation;
-import com.example.zone.patrol.ZonePatrolCatalog;
 import com.example.zone.spatial.FastMath3D;
 import com.example.zone.spatial.SpatialGrid;
+import com.example.zone.spatial.ZoneTriggerTracker;
 import com.example.zone.state.ZoneEntityState;
 import io.micronaut.core.annotation.Nullable;
 import io.netty.channel.ChannelHandlerContext;
@@ -70,9 +63,6 @@ public class ZoneSimulationEngine {
   public static final int MAX_DESPAWNS_PER_DELTA = 100;
   private static final long FLUSH_INTERVAL_TICKS = 600L; // 30s
   private static final int MAX_DEFERRED_MOVEMENTS_PER_CHAR = 64;
-  private static final int NPC_MOVING_NO_GROUND_SNAP_MASK = 0x8000;
-  private static final float NPC_FLOOR_RAY_OFFSET_Y = 0.5f;
-  private static final float NPC_FLOOR_RAY_MAX_DISTANCE = 5.0f;
   public static final long ZONELINE_COOLDOWN_MS = PendingTransferTracker.DEFAULT_ZONELINE_COOLDOWN_MS;
 
   private final ZoneServerProperties properties;
@@ -97,6 +87,7 @@ public class ZoneSimulationEngine {
   private final List<QueuedMovement> readyDeferredMovements = new ArrayList<>();
   private final List<ZoneLineRecord> cachedZoneLines = new CopyOnWriteArrayList<>();
   private final PendingTransferTracker transferTracker = new PendingTransferTracker();
+  private final ZoneTriggerTracker triggerTracker = new ZoneTriggerTracker();
   private ScheduledExecutorService tickExecutor;
 
   enum MovementOutcome {
@@ -125,16 +116,6 @@ public class ZoneSimulationEngine {
       float vz,
       double horizontalDisplacement
   ) {}
-
-  private record AoIDelta(
-      List<EntitySpawnRecord> spawns,
-      List<EntityMovementUpdate> updates,
-      List<Long> despawns
-  ) {
-    boolean isEmpty() {
-      return spawns.isEmpty() && updates.isEmpty() && despawns.isEmpty();
-    }
-  }
 
   @Inject
   public ZoneSimulationEngine(
@@ -165,15 +146,18 @@ public class ZoneSimulationEngine {
     PlayerMovementRequest request
   ) {}
 
+  public ZoneTriggerTracker getTriggerTracker() {
+    return triggerTracker;
+  }
+
   @PostConstruct
   public void start() {
     cachedZoneLines.addAll(zoneLineRepository.findBySourceZoneId(properties.getZoneId()));
-    if (cachedZoneLines.isEmpty()) {
-      loadDatZoneLines();
-    }
+    ZoneDatVolumeHelper.loadZoneVolumes(properties, collisionService, cachedZoneLines, triggerTracker);
     log.info("[ZONE-ENGINE] Loaded {} trigger zone lines for Zone #{}", cachedZoneLines.size(), properties.getZoneId());
 
-    loadAuthenticNpcs();
+    ZoneNpcLoader.loadAuthenticNpcs(
+        npcRepository, properties, collisionService, patrolSimulation, entities, spatialGrid);
 
     tickExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
       Thread t = new Thread(r, "zone-simulation-loop");
@@ -183,68 +167,6 @@ public class ZoneSimulationEngine {
 
     tickExecutor.scheduleAtFixedRate(this::tick, 0, TICK_INTERVAL_MS, TimeUnit.MILLISECONDS);
     log.info("[ZONE-ENGINE] 20 Hz Authoritative Spatial Simulation initialized for Zone #{}", properties.getZoneId());
-  }
-
-  private void loadAuthenticNpcs() {
-    if (npcRepository == null) {
-      return;
-    }
-    List<NpcRecord> npcs = npcRepository.findByZoneId(properties.getZoneId());
-    int loaded = 0;
-    int skipped = 0;
-    int seededPatrols = 0;
-    for (NpcRecord r : npcs) {
-      if (!NpcSpawnFilter.shouldSpawn(r)) {
-        skipped++;
-        continue;
-      }
-      ZoneEntityState npcState = ZoneEntityState.createNpc(r);
-      npcState.setY(resolveGroundedNpcY(r));
-      registerNpc(npcState);
-      if (properties.isNpcPatrolsEnabled()) {
-        Optional<ZonePatrolCatalog.PatrolDefinition> patrolDef = ZonePatrolCatalog.findRoute(r.zoneId(), r.name());
-        if (patrolDef.isPresent()) {
-          ZonePatrolCatalog.PatrolDefinition def = patrolDef.get();
-          patrolSimulation.registerPatrol(npcState.getCharacterId(), def.route(), def.moveSpeed());
-          seededPatrols++;
-        }
-      }
-      loaded++;
-    }
-    log.info(
-        "[ZONE-ENGINE] Spawned {} authentic LandSandBoat NPCs into Zone #{} (filtered/skipped {}, seededPatrols={})",
-        loaded,
-        properties.getZoneId(),
-        skipped,
-        seededPatrols);
-  }
-
-  /**
-   * Resolves the authoritative spawn height for an NPC record in native FFXI coordinates ({@code -Y = Up}).
-   * Grounded NPCs without {@code moving & 0x8000} snap downward onto the loaded zone collision floor when present.
-   */
-  private float resolveGroundedNpcY(NpcRecord record) {
-    if (record == null) {
-      return 0.0f;
-    }
-    if (collisionService == null
-        || !properties.isCollisionEnabled()
-        || (record.moving() & NPC_MOVING_NO_GROUND_SNAP_MASK) != 0) {
-      return record.posY();
-    }
-    Optional<CollisionMap> mapOpt = collisionService.getCollisionMap(record.zoneId());
-    if (mapOpt.isEmpty()) {
-      return record.posY();
-    }
-    Optional<RayHit> hit = mapOpt.get().raycastFloor(
-        new Vector3f(record.posX(), record.posY(), record.posZ()),
-        NPC_FLOOR_RAY_OFFSET_Y,
-        NPC_FLOOR_RAY_MAX_DISTANCE,
-        true);
-    if (hit.isPresent() && Float.isFinite(hit.get().point().y())) {
-      return hit.get().point().y();
-    }
-    return record.posY();
   }
 
   private void applyEntityRegistration(
@@ -314,7 +236,14 @@ public class ZoneSimulationEngine {
 
   void tick() {
     try {
-      drainCommandQueue();
+      Runnable cmd;
+      while ((cmd = commandQueue.poll()) != null) {
+        try {
+          cmd.run();
+        } catch (Throwable t) {
+          log.error("[ZONE-ENGINE] Command queue task failed", t);
+        }
+      }
       long tickNumber = currentTick.incrementAndGet();
 
       processInboundMovements(tickNumber);
@@ -326,24 +255,14 @@ public class ZoneSimulationEngine {
           spatialGrid,
           collisionService
       );
-      broadcastAoIDeltas(tickNumber);
+      ZoneAoIDispatcher.broadcastAoIDeltas(entities, spatialGrid, tickNumber);
 
       if (tickNumber % FLUSH_INTERVAL_TICKS == 0) {
-        flushDirtyEntitiesAsync();
+        ZoneDatVolumeHelper.flushDirtyEntitiesAsync(
+            entities.values(), transferTracker, dispatcher, characterRepository);
       }
     } catch (Throwable t) {
       log.error("[ZONE-ENGINE] Critical error in simulation tick", t);
-    }
-  }
-
-  private void drainCommandQueue() {
-    Runnable cmd;
-    while ((cmd = commandQueue.poll()) != null) {
-      try {
-        cmd.run();
-      } catch (Throwable t) {
-        log.error("[ZONE-ENGINE] Command queue task failed", t);
-      }
     }
   }
 
@@ -379,17 +298,17 @@ public class ZoneSimulationEngine {
 
     state.setChannelContext(ctx);
 
-    if (isTransferBlockingMovement(charId)) {
+    if (transferTracker.isTransferBlocking(charId)) {
       return;
     }
 
-    if (!isFinite(req)) {
+    if (!ZoneDatVolumeHelper.isFinite(req)) {
       log.warn("[ZONE-KINEMATICS] Rejected non-finite movement values from Char #{}", charId);
-      sendPlayerMovementResponse(ctx, sid, charId, state, tickNumber, req.clientTick(), true);
+      ZoneAoIDispatcher.sendPlayerMovementResponse(ctx, sid, charId, state, tickNumber, req.clientTick(), true);
       return;
     }
 
-    boolean zoneChanged = resetEntityForZoneOrTick(state, req, tickNumber, currentZoneId);
+    boolean zoneChanged = ZoneDatVolumeHelper.resetEntityForZoneOrTick(state, req, tickNumber, currentZoneId);
     float startX = state.getX();
     float startY = state.getY();
     float startZ = state.getZ();
@@ -398,13 +317,15 @@ public class ZoneSimulationEngine {
         charId, startX, startY, startZ, state.getTickDisplacement(), req, currentZoneId, zoneChanged);
     applyMovementOutcome(state, req, step, tickNumber);
 
-    if (step.outcome() != MovementOutcome.REJECTED
-        && tryTriggerZoneLineTransfer(ctx, sid, charId, state, startX, startY, startZ)) {
-      return;
+    if (step.outcome() != MovementOutcome.REJECTED) {
+      ZoneDatVolumeHelper.updateTriggers(triggerTracker, charId, state.getX(), state.getY(), state.getZ());
+      if (tryTriggerZoneLineTransfer(ctx, sid, charId, state, startX, startY, startZ)) {
+        return;
+      }
     }
 
     spatialGrid.updatePosition(charId, state.getX(), state.getZ());
-    sendPlayerMovementResponse(ctx, sid, charId, state, tickNumber, req.clientTick(), step.outcome().isReconciled());
+    ZoneAoIDispatcher.sendPlayerMovementResponse(ctx, sid, charId, state, tickNumber, req.clientTick(), step.outcome().isReconciled());
   }
 
   private void deferUnloadedMovement(QueuedMovement m, long sid, long charId, ChannelHandlerContext ctx) {
@@ -422,31 +343,6 @@ public class ZoneSimulationEngine {
     }
   }
 
-  private boolean isTransferBlockingMovement(long charId) {
-    return transferTracker.isTransferBlocking(charId);
-  }
-
-  private boolean resetEntityForZoneOrTick(
-      ZoneEntityState state,
-      PlayerMovementRequest req,
-      long tickNumber,
-      int currentZoneId) {
-    boolean zoneChanged = state.getZoneId() != currentZoneId;
-    if (zoneChanged) {
-      state.setZoneId(currentZoneId);
-      state.setX(req.x());
-      state.setY(req.y());
-      state.setZ(req.z());
-      state.getKnownEntities().clear();
-      state.setDisplacementTick(tickNumber);
-      state.setTickDisplacement(0.0);
-    } else if (state.getDisplacementTick() != tickNumber) {
-      state.setDisplacementTick(tickNumber);
-      state.setTickDisplacement(0.0);
-    }
-    return zoneChanged;
-  }
-
   private MovementStepResult evaluateMovementStep(
       long charId,
       float startX,
@@ -456,7 +352,7 @@ public class ZoneSimulationEngine {
       PlayerMovementRequest req,
       int currentZoneId,
       boolean zoneChanged) {
-    // Clamp horizontal (XZ) and vertical (Y) velocities independently before delay-lead prediction
+    // Clamp horizontal (XZ) and vertical (Y) velocities independently; validate reported coordinates directly
     ZoneMovementValidator.ClampedVelocity clampedVel =
         ZoneMovementValidator.clampVelocity(req.vx(), req.vy(), req.vz());
     float vx = clampedVel.vx();
@@ -466,21 +362,14 @@ public class ZoneSimulationEngine {
     float predX = req.x();
     float predY = req.y();
     float predZ = req.z();
-
-    float delayLeadSec = (float) TICK_INTERVAL_MS / 1000.0f; // 50ms lead time (1 simulation tick)
-    double clampedSpeedSq = (double) vx * vx + (double) vy * vy + (double) vz * vz;
-    if (clampedSpeedSq > 1e-4) {
-      predX += vx * delayLeadSec;
-      predY += vy * delayLeadSec;
-      predZ += vz * delayLeadSec;
-    }
+    float tickDtSec = (float) TICK_INTERVAL_MS / 1000.0f;
 
     ZoneMovementValidator.DisplacementValidationResult dispVal =
         ZoneMovementValidator.validateDisplacement(
             startX, startY, startZ,
             predX, predY, predZ,
             currentTickDisplacement,
-            delayLeadSec);
+            tickDtSec);
     if (!zoneChanged && !dispVal.allowed()) {
       log.warn("[ZONE-KINEMATICS] Client #{} movement rejected ({}, horizDist={}, dy={}, tickHorizTotal={}). Reconciling.",
           charId, dispVal.reason(),
@@ -619,7 +508,7 @@ public class ZoneSimulationEngine {
     log.info("[ZONE-LINE] Player #{} entered zone line '{}' (Zone #{} -> Zone #{}); requesting World-authoritative transfer",
       charId, line.name(), sourceZoneId, targetZoneId);
 
-    float[] safeReturn = computeSafeReturnPosition(startX, startY, startZ, line);
+    float[] safeReturn = ZoneDatVolumeHelper.computeSafeReturnPosition(startX, startY, startZ, line);
     transferTracker.startTransfer(sid, charId, targetZoneId, safeReturn[0], safeReturn[1], safeReturn[2]);
 
     float destYaw = line.destYaw();
@@ -675,231 +564,9 @@ public class ZoneSimulationEngine {
 
       ChannelHandlerContext ctx = state.getChannelContext();
       if (ctx != null && ctx.channel() != null && ctx.channel().isActive()) {
-        sendPlayerMovementResponse(ctx, sessionId, characterId, state, currentTick.get(), 0L, true);
+        ZoneAoIDispatcher.sendPlayerMovementResponse(ctx, sessionId, characterId, state, currentTick.get(), 0L, true);
       }
     });
-  }
-
-  private static float[] computeSafeReturnPosition(float startX, float startY, float startZ, ZoneLineRecord line) {
-    boolean startInsideObb = FastMath3D.lineSegmentIntersectsObb(
-      startX, startY, startZ,
-      startX, startY, startZ,
-      line.centerX(), line.centerY(), line.centerZ(),
-      line.extentX(), line.extentY(), line.extentZ(),
-      line.rotationYaw()
-    );
-    if (!startInsideObb) {
-      return new float[]{startX, startY, startZ};
-    }
-
-    float dx = startX - line.centerX();
-    float dz = startZ - line.centerZ();
-    float len = (float) Math.hypot(dx, dz);
-    float dirX;
-    float dirZ;
-    if (len > 1e-4f) {
-      dirX = dx / len;
-      dirZ = dz / len;
-    } else {
-      double rad = Math.toRadians(line.rotationYaw());
-      dirX = (float) Math.sin(rad);
-      dirZ = (float) Math.cos(rad);
-    }
-    float pushDist = (float) Math.hypot(line.extentX(), line.extentZ()) + 1.5f;
-    return new float[]{
-      line.centerX() + dirX * pushDist,
-      startY,
-      line.centerZ() + dirZ * pushDist
-    };
-  }
-
-  private void sendPlayerMovementResponse(
-      ChannelHandlerContext ctx,
-      long sid,
-      long charId,
-      ZoneEntityState state,
-      long tickNumber,
-      long clientTick,
-      boolean reconciled) {
-    PlayerMovementResponse response = new PlayerMovementResponse(
-      charId,
-      state.getX(), state.getY(), state.getZ(),
-      state.getVx(), state.getVy(), state.getVz(),
-      state.getYaw(), state.getPitch(),
-      state.getMoveFlags(),
-      tickNumber,
-      clientTick,
-      reconciled
-    );
-    runOnChannelEventLoop(ctx, () -> {
-      if (ctx.channel() != null) {
-        ctx.channel().attr(SessionContext.SESSION_ID).set(sid);
-        ctx.channel().attr(SessionContext.CHARACTER_ID).set(charId);
-      }
-      ctx.writeAndFlush(response);
-    });
-  }
-
-  private static boolean isFinite(PlayerMovementRequest req) {
-    return Float.isFinite(req.x())
-      && Float.isFinite(req.y())
-      && Float.isFinite(req.z())
-      && Float.isFinite(req.vx())
-      && Float.isFinite(req.vy())
-      && Float.isFinite(req.vz())
-      && Float.isFinite(req.yaw())
-      && Float.isFinite(req.pitch());
-  }
-
-  private void broadcastAoIDeltas(long tickNumber) {
-    for (ZoneEntityState observer : entities.values()) {
-      ChannelHandlerContext ctx = observer.getChannelContext();
-      if (observer.isNpc() || ctx == null || ctx.channel() == null || !ctx.channel().isActive()) {
-        continue;
-      }
-
-      AoIDelta delta = computeObserverDelta(observer);
-      if (!delta.isEmpty()) {
-        dispatchObserverDeltas(observer, ctx, delta, tickNumber);
-      }
-    }
-
-    clearNetworkDirtyFlags();
-  }
-
-  private AoIDelta computeObserverDelta(ZoneEntityState observer) {
-    Set<Long> nearbyCharIds = spatialGrid.getNearbyEntities(observer.getX(), observer.getZ());
-    Set<Long> known = observer.getKnownEntities();
-
-    List<EntitySpawnRecord> spawns = new ArrayList<>();
-    List<EntityMovementUpdate> updates = new ArrayList<>();
-    List<Long> despawns = new ArrayList<>();
-
-    for (Long neighborId : nearbyCharIds) {
-      if (neighborId.equals(observer.getCharacterId())) {
-        continue;
-      }
-
-      ZoneEntityState neighbor = entities.get(neighborId);
-      if (neighbor == null) {
-        continue;
-      }
-
-      if (!known.contains(neighborId)) {
-        spawns.add(toSpawnRecord(neighbor));
-      } else if (neighbor.isNetworkDirty()) {
-        updates.add(toMovementUpdate(neighbor));
-      }
-    }
-
-    for (Long knownId : known) {
-      if (!nearbyCharIds.contains(knownId) || !entities.containsKey(knownId)) {
-        despawns.add(knownId);
-      }
-    }
-
-    return new AoIDelta(spawns, updates, despawns);
-  }
-
-  private static EntitySpawnRecord toSpawnRecord(ZoneEntityState neighbor) {
-    return new EntitySpawnRecord(
-        neighbor.getCharacterId(),
-        neighbor.getName(),
-        neighbor.getMainJobId(),
-        neighbor.getSubJobId(),
-        neighbor.getLevel(),
-        neighbor.getX(), neighbor.getY(), neighbor.getZ(),
-        neighbor.getVx(), neighbor.getVy(), neighbor.getVz(),
-        neighbor.getYaw(), neighbor.getPitch(),
-        neighbor.toActorAppearance());
-  }
-
-  private static EntityMovementUpdate toMovementUpdate(ZoneEntityState neighbor) {
-    return new EntityMovementUpdate(
-        neighbor.getCharacterId(),
-        neighbor.getX(), neighbor.getY(), neighbor.getZ(),
-        neighbor.getVx(), neighbor.getVy(), neighbor.getVz(),
-        neighbor.getYaw(), neighbor.getPitch(),
-        neighbor.getMoveFlags());
-  }
-
-  private void dispatchObserverDeltas(
-      ZoneEntityState observer,
-      ChannelHandlerContext ctx,
-      AoIDelta delta,
-      long tickNumber) {
-    Set<Long> known = observer.getKnownEntities();
-    List<EntitySpawnRecord> spawns = delta.spawns();
-    List<EntityMovementUpdate> updates = delta.updates();
-    List<Long> despawns = delta.despawns();
-
-    int spawnIdx = 0;
-    int updateIdx = 0;
-    int despawnIdx = 0;
-    while (spawnIdx < spawns.size() || updateIdx < updates.size() || despawnIdx < despawns.size()) {
-      if (!ctx.channel().isActive()) {
-        break;
-      }
-      int spawnEnd = Math.min(spawnIdx + MAX_SPAWNS_PER_DELTA, spawns.size());
-      int updateEnd = Math.min(updateIdx + MAX_UPDATES_PER_DELTA, updates.size());
-      int despawnEnd = Math.min(despawnIdx + MAX_DESPAWNS_PER_DELTA, despawns.size());
-
-      List<EntitySpawnRecord> spawnChunk = new ArrayList<>(spawns.subList(spawnIdx, spawnEnd));
-      List<EntityMovementUpdate> updateChunk = new ArrayList<>(updates.subList(updateIdx, updateEnd));
-      List<Long> despawnChunk = new ArrayList<>(despawns.subList(despawnIdx, despawnEnd));
-
-      for (EntitySpawnRecord spawn : spawnChunk) {
-        known.add(spawn.characterId());
-      }
-      for (Long despawnId : despawnChunk) {
-        known.remove(despawnId);
-      }
-
-      ZoneStateDeltaMessage chunkMessage = new ZoneStateDeltaMessage(tickNumber, spawnChunk, updateChunk, despawnChunk);
-      runOnChannelEventLoop(ctx, () -> {
-        if (ctx.channel().isActive()) {
-          ctx.channel().attr(SessionContext.SESSION_ID).set(observer.getSessionId());
-          ctx.channel().attr(SessionContext.CHARACTER_ID).set(observer.getCharacterId());
-          ctx.writeAndFlush(chunkMessage);
-        }
-      });
-
-      spawnIdx = spawnEnd;
-      updateIdx = updateEnd;
-      despawnIdx = despawnEnd;
-    }
-  }
-
-  private void clearNetworkDirtyFlags() {
-    for (ZoneEntityState entity : entities.values()) {
-      entity.setNetworkDirty(false);
-    }
-  }
-
-  private void registerNpc(ZoneEntityState npcState) {
-    entities.put(npcState.getCharacterId(), npcState);
-    spatialGrid.updatePosition(npcState.getCharacterId(), npcState.getX(), npcState.getZ());
-  }
-
-  private void flushDirtyEntitiesAsync() {
-    List<CharacterStateSnapshot> dirtySnapshots = new ArrayList<>();
-    for (ZoneEntityState state : entities.values()) {
-      if (state.isNpc() || transferTracker.hasPendingTransfer(state.getCharacterId())) {
-        continue;
-      }
-      if (state.isDirty()) {
-        state.setDirty(false);
-        dirtySnapshots.add(new CharacterStateSnapshot(
-          state.getCharacterId(),
-          state.getZoneId(),
-          state.getX(), state.getY(), state.getZ(),
-          state.getYaw(), state.getPitch()
-        ));
-      }
-    }
-    if (!dirtySnapshots.isEmpty()) {
-      dispatcher.dispatch(() -> characterRepository.flushStateBatch(dirtySnapshots));
-    }
   }
 
   public void removeEntityBySession(long sessionId) {
@@ -912,6 +579,7 @@ public class ZoneSimulationEngine {
       if (characterId != null) {
         deferredMovements.remove(characterId);
         transferTracker.clearCharacter(characterId);
+        triggerTracker.removeEntity(characterId);
         ZoneEntityState state = entities.remove(characterId);
         spatialGrid.removeEntity(characterId);
 
@@ -926,45 +594,6 @@ public class ZoneSimulationEngine {
         }
       }
     });
-  }
-
-  private void loadDatZoneLines() {
-    byte[] zoneBytes = ZoneDatLoader.loadZoneDatBytes(properties.getZoneId(), properties);
-    if (zoneBytes == null) {
-      return;
-    }
-    List<ZoneInteraction> interactions = ZoneInteractionParser.parseInteractions(zoneBytes);
-    int idx = 1;
-    int sourceZoneId = properties.getZoneId();
-    for (ZoneInteraction zi : interactions) {
-      if (!zi.isZoneLine() || zi.isMogHouse()) {
-        continue;
-      }
-      Integer resolvedTarget = zi.getTargetZoneId();
-      if (resolvedTarget == null || resolvedTarget <= 0 || resolvedTarget == sourceZoneId) {
-        continue;
-      }
-      float halfX = Math.max(0.5f, Math.abs(zi.getSize().x()) / 2.0f);
-      float halfY = Math.max(1.0f, Math.abs(zi.getSize().y()) / 2.0f);
-      float halfZ = Math.max(0.5f, Math.abs(zi.getSize().z()) / 2.0f);
-      float yaw = (float) -Math.toDegrees(zi.getOrientation().y());
-
-      cachedZoneLines.add(new ZoneLineRecord(
-        idx++,
-        sourceZoneId,
-        resolvedTarget,
-        zi.getSourceId() + "->" + zi.getDestId(),
-        "DISCRETE",
-        zi.getPosition().x(), zi.getPosition().y(), zi.getPosition().z(),
-        halfX, halfY, halfZ,
-        yaw,
-        0f, 0f, 0f, 0f, 0f,
-        0f, 0f, 0f,
-        1000,
-        0.5f
-      ));
-    }
-    log.info("[ZONE-ENGINE] Harvested {} authentic DAT zonelines for Zone #{}", cachedZoneLines.size(), sourceZoneId);
   }
 
   @PreDestroy

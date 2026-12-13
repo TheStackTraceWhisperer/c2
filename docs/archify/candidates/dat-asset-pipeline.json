@@ -1,0 +1,188 @@
+{
+  "schema_version": 1,
+  "diagram_type": "dataflow",
+  "meta": {
+    "title": "FFXI Retail DAT Asset & Render Dataflow",
+    "locale": "en",
+    "output": "docs/archify/dat-asset-pipeline.dataflow.html",
+    "quality_profile": "showcase",
+    "parentHref": "system-architecture.html",
+    "repository": {
+      "url": "git@github.com:TheStackTraceWhisperer/c2.git",
+      "provider": "github",
+      "link_mode": "local-only",
+      "revision": "db7d87f8f5e65669822da5b5ce84e43c2da3e076"
+    }
+  },
+  "stages": [
+    { "label": "Sources" },
+    { "label": "Scan & Decrypt" },
+    { "label": "Section Parsers" },
+    { "label": "Load & Cache" },
+    { "label": "Runtime Consumers" }
+  ],
+  "nodes": [
+    {
+      "id": "retail_dats",
+      "type": "database",
+      "label": "FFXI DAT Files",
+      "sublabel": "ROM zone & actor DATs",
+      "stage": 0,
+      "row": 0,
+      "tag": "binary"
+    },
+    {
+      "id": "ffxi_main_dll",
+      "type": "security",
+      "label": "FFXiMain.dll",
+      "sublabel": "KeyTables xor keys",
+      "stage": 0,
+      "row": 2,
+      "tag": "key table"
+    },
+    {
+      "id": "dat_parser",
+      "type": "backend",
+      "label": "DatParser",
+      "sublabel": "parseResourceGraph",
+      "stage": 1,
+      "row": 0,
+      "sources": [
+        { "path": "game-asset-pipeline/src/main/java/com/ffxi/parser/DatParser.java", "line": 100, "end_line": 144, "label": "Resource graph scan" }
+      ]
+    },
+    {
+      "id": "zone_decryptor",
+      "type": "security",
+      "label": "ZoneDecryptor",
+      "sublabel": "XOR S1C & S2E sections",
+      "stage": 1,
+      "row": 2,
+      "sources": [
+        { "path": "game-asset-pipeline/src/main/java/com/ffxi/crypto/ZoneDecryptor.java", "line": 8, "end_line": 50, "label": "Zone section decrypt" }
+      ]
+    },
+    {
+      "id": "zone_def_parser",
+      "type": "backend",
+      "label": "ZoneDefParser",
+      "sublabel": "S1C collision triangles",
+      "stage": 2,
+      "row": 0,
+      "sources": [
+        { "path": "game-asset-pipeline/src/main/java/com/example/asset/parser/ZoneDefParser.java", "line": 39, "end_line": 55, "label": "Collision DAT parse" }
+      ]
+    },
+    {
+      "id": "zone_sec_parser",
+      "type": "backend",
+      "label": "ZoneSectionParser",
+      "sublabel": "S1C, S2E, S2F env",
+      "stage": 2,
+      "row": 1,
+      "sources": [
+        { "path": "game-asset-pipeline/src/main/java/com/ffxi/parser/ZoneSectionParser.java", "line": 31, "end_line": 65, "label": "Zone def/mesh/env" }
+      ]
+    },
+    {
+      "id": "skel_tex_parser",
+      "type": "backend",
+      "label": "Skeleton & Texture",
+      "sublabel": "S25/29/2A/2B, S20, S05",
+      "stage": 2,
+      "row": 2,
+      "sources": [
+        { "path": "game-asset-pipeline/src/main/java/com/ffxi/parser/SkeletonSectionParser.java", "line": 209, "end_line": 250, "label": "Skeleton mesh parser" },
+        { "path": "game-asset-pipeline/src/main/java/com/ffxi/parser/TextureSectionParser.java", "line": 16, "end_line": 55, "label": "Texture header parser" }
+      ]
+    },
+    {
+      "id": "collision_svc",
+      "type": "backend",
+      "label": "Collision Service",
+      "sublabel": "ZoneCollisionService",
+      "stage": 3,
+      "row": 0,
+      "sources": [
+        { "path": "platform-modulith/src/main/java/com/example/zone/collision/ZoneCollisionService.java", "line": 94, "end_line": 107, "label": "Load zone CollisionMap" }
+      ]
+    },
+    {
+      "id": "zone_loader",
+      "type": "frontend",
+      "label": "ZoneModelLoader",
+      "sublabel": "LoadedZone meshes",
+      "stage": 3,
+      "row": 1,
+      "sources": [
+        { "path": "client-desktop/src/main/java/com/ffxi/viewer/model/ZoneModelLoader.java", "line": 57, "end_line": 95, "label": "Load zone models" }
+      ]
+    },
+    {
+      "id": "char_loader",
+      "type": "frontend",
+      "label": "Character Loader",
+      "sublabel": "CharacterModelLoader",
+      "stage": 3,
+      "row": 2,
+      "sources": [
+        { "path": "client-desktop/src/main/java/com/ffxi/viewer/model/CharacterModelLoader.java", "line": 78, "end_line": 115, "label": "Load character rig/gear" }
+      ]
+    },
+    {
+      "id": "zone_engine",
+      "type": "backend",
+      "label": "Zone Engine",
+      "sublabel": "ZoneSimulationEngine",
+      "stage": 4,
+      "row": 0,
+      "href": "zone-movement.workflow.html",
+      "sources": [
+        { "path": "platform-modulith/src/main/java/com/example/zone/engine/ZoneSimulationEngine.java", "line": 450, "end_line": 505, "label": "Movement clamp" }
+      ]
+    },
+    {
+      "id": "world_scene",
+      "type": "frontend",
+      "label": "WorldScene",
+      "sublabel": "OpenGL multi-pass",
+      "stage": 4,
+      "row": 2,
+      "sources": [
+        { "path": "client-desktop/src/main/java/com/example/client/desktop/scene/WorldScene.java", "line": 471, "end_line": 508, "label": "Framebuffer render passes" }
+      ]
+    }
+  ],
+  "flows": [
+    { "id": "dat-to-parser", "from": "retail_dats", "to": "dat_parser", "label": "raw DAT bytes", "variant": "emphasis" },
+    { "id": "dat-to-def", "from": "retail_dats", "to": "zone_def_parser", "label": "zone DAT bytes", "variant": "default" },
+    { "id": "dll-to-decrypt", "from": "ffxi_main_dll", "to": "zone_decryptor", "label": "key table 1", "variant": "security" },
+    { "id": "parser-to-decrypt", "from": "dat_parser", "to": "zone_decryptor", "label": "S1C/S2E data", "variant": "default" },
+    { "id": "decrypt-to-zone", "from": "zone_decryptor", "to": "zone_sec_parser", "label": "decrypted zone", "variant": "emphasis" },
+    { "id": "parser-to-skel", "from": "dat_parser", "to": "skel_tex_parser", "label": "rigs & DXT", "variant": "dashed" },
+    { "id": "def-to-col", "from": "zone_def_parser", "to": "collision_svc", "label": "CollisionMap", "variant": "emphasis" },
+    { "id": "zone-to-loader", "from": "zone_sec_parser", "to": "zone_loader", "label": "zone meshes/env", "variant": "emphasis" },
+    { "id": "skel-to-char", "from": "skel_tex_parser", "to": "char_loader", "label": "skeleton & clips", "variant": "default" },
+    { "id": "col-to-engine", "from": "collision_svc", "to": "zone_engine", "label": "floor/wall clamp", "variant": "emphasis" },
+    { "id": "zone-to-scene", "from": "zone_loader", "to": "world_scene", "label": "zone geometry", "variant": "emphasis" },
+    { "id": "char-to-scene", "from": "char_loader", "to": "world_scene", "label": "actor meshes", "variant": "default" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Shared Asset Pipeline",
+      "items": [
+        "game-asset-pipeline parses retail DATs with zero LWJGL or Netty dependencies",
+        "Server loads CollisionMap via ZoneDefParser; client loads full visuals via DatParser"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Section-Family Split",
+      "items": [
+        "ZoneSectionParser, SkeletonSectionParser, TextureSectionParser, and ParticleSectionParser",
+        "WorldScene renders resolved zone geometry, sky, lighting, and actors"
+      ]
+    }
+  ]
+}

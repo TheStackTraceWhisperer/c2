@@ -46,10 +46,11 @@ public final class CollisionObject {
                 result = worldSpaceTriangles;
                 if (result == null) {
                     Matrix3f invTranspose = transform.toCollisionSpace().truncateTo3x3().transpose();
+                    boolean mirrored = transform.isMirrored();
                     List<CollisionTriangle> transformed = new ArrayList<>(mesh.triangles().size());
 
                     for (CollisionTriangle tri : mesh.triangles()) {
-                        transformed.add(tri.transform(transform.toWorldSpace(), invTranspose));
+                        transformed.add(tri.transform(transform.toWorldSpace(), invTranspose, mirrored));
                     }
                     result = Collections.unmodifiableList(transformed);
                     worldSpaceTriangles = result;

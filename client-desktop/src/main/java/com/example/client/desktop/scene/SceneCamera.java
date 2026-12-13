@@ -3,17 +3,15 @@ package com.example.client.desktop.scene;
 import com.example.client.desktop.camera.Camera;
 import com.example.client.desktop.input.GamepadSnapshot;
 import com.ffxi.viewer.collision.ZoneCollisionSystem;
-import imgui.ImGui;
 import jakarta.inject.Singleton;
 import lombok.Getter;
 import lombok.Setter;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
-import org.lwjgl.glfw.GLFW;
 
 /**
- * Unified Scene Camera abstraction supporting retail third-person gameplay,
- * directed in-game cutscenes, and free development inspection.
+ * Unified Scene Camera abstraction supporting retail third-person gameplay, first-person,
+ * lock-on framing, directed in-game cutscenes, and free development inspection.
  * Uses the unified client-side right-handed coordinate convention:
  * -Y = Up, North = +Z, East = +X, yaw = 0 deg faces North (+Z), 90 deg faces East (+X).
  */
@@ -41,7 +39,13 @@ public class SceneCamera implements Camera {
     public static final float CAMERA_COLLISION_MARGIN = 0.25f;
     private static final float TARGET_OFFSET_Y = 1.0f;
 
-    private final CameraMode mode = CameraMode.THIRD_PERSON;
+    private final CameraRigState rigState = new CameraRigState();
+    private final CameraSpringArm springArm = new CameraSpringArm();
+    private final FirstPersonCameraController firstPersonController = new FirstPersonCameraController();
+    private final LockOnCameraController lockOnController = new LockOnCameraController();
+    private final SceneCameraInputHelper inputHelper = new SceneCameraInputHelper();
+
+    private CameraMode mode = CameraMode.THIRD_PERSON;
     @Setter private float fov = DEFAULT_FOV;
     @Setter private float nearPlane = 0.1f;
     @Setter private float farPlane = 100000.0f;
@@ -56,7 +60,10 @@ public class SceneCamera implements Camera {
     private float distance = DEFAULT_DISTANCE;
     @Setter private boolean cameraCollisionEnabled = true;
 
-    // Derived spatial vectors
+    // Derived spatial vectors & look target
+    private float lookX = 0.0f;
+    private float lookY = -TARGET_OFFSET_Y;
+    private float lookZ = 0.0f;
     private float eyeX;
     private float eyeY;
     private float eyeZ;
@@ -65,13 +72,67 @@ public class SceneCamera implements Camera {
     private float rightX;
     private float rightZ;
 
-    // Mouse drag state
-    private double lastMouseX = 0.0;
-    private double lastMouseY = 0.0;
-    private boolean mouseDragging = false;
-
     public SceneCamera() {
         updateVectors();
+    }
+
+    public void setMode(CameraMode nextMode) {
+        if (nextMode == null || nextMode == this.mode) {
+            return;
+        }
+        if (this.mode == CameraMode.FIRST_PERSON) {
+            firstPersonController.exitToThirdPerson(rigState);
+        } else if (nextMode == CameraMode.FIRST_PERSON) {
+            rigState.setModeBeforeFirstPerson(this.mode);
+            this.pitch = FirstPersonCameraController.clampPitch(this.pitch);
+        }
+        this.mode = nextMode;
+        updateVectors();
+    }
+
+    public void toggleFirstPerson() {
+        if (this.mode == CameraMode.FIRST_PERSON) {
+            this.mode = firstPersonController.exitToThirdPerson(rigState);
+        } else {
+            rigState.setModeBeforeFirstPerson(this.mode);
+            this.mode = CameraMode.FIRST_PERSON;
+            this.pitch = FirstPersonCameraController.clampPitch(this.pitch);
+        }
+        updateVectors();
+    }
+
+    public boolean isFirstPerson() {
+        return this.mode == CameraMode.FIRST_PERSON;
+    }
+
+    public void setLockTarget(float x, float y, float z, boolean active) {
+        rigState.setLockTarget(x, y, z, active);
+        if (active && this.mode == CameraMode.THIRD_PERSON) {
+            this.mode = CameraMode.LOCK_ON;
+        } else if (!active && this.mode == CameraMode.LOCK_ON) {
+            this.mode = CameraMode.THIRD_PERSON;
+            rigState.setUnlockHoldTicks(CameraRigState.FIRST_PERSON_UNLOCK_TICKS);
+        }
+    }
+
+    public boolean isLockedOn() {
+        return this.mode == CameraMode.LOCK_ON && rigState.isLockTargetActive();
+    }
+
+    public float getLocalPlayerAlpha() {
+        return rigState.getLocalPlayerAlpha();
+    }
+
+    public void notifyManualCameraInput() {
+        rigState.notifyManualInput(targetX, targetZ);
+    }
+
+    public void setAutoChaseEnabled(boolean enabled) {
+        rigState.setAutoChaseEnabled(enabled);
+    }
+
+    public boolean isAutoChaseEnabled() {
+        return rigState.isAutoChaseEnabled();
     }
 
     @Override
@@ -79,29 +140,39 @@ public class SceneCamera implements Camera {
         this.targetX = x;
         this.targetY = y;
         this.targetZ = z;
+        rigState.snapFocus(x, y - TARGET_OFFSET_Y, z);
         updateVectors();
     }
 
     @Override
     public void setYaw(float yaw) {
-        this.yaw = normalizeAngle(yaw);
+        float norm = yaw % 360.0f;
+        this.yaw = norm < 0.0f ? norm + 360.0f : norm;
         updateVectors();
     }
 
     @Override
     public void setPitch(float pitch) {
-        this.pitch = Math.max(MIN_PITCH, Math.min(MAX_PITCH, pitch));
+        float minP = (mode == CameraMode.FIRST_PERSON) ? FirstPersonCameraController.MIN_PITCH : MIN_PITCH;
+        float maxP = (mode == CameraMode.FIRST_PERSON) ? FirstPersonCameraController.MAX_PITCH : MAX_PITCH;
+        this.pitch = Math.max(minP, Math.min(maxP, pitch));
         updateVectors();
     }
 
     @Override
     public void setDistance(float distance) {
-        this.distance = Math.max(MIN_DISTANCE, Math.min(MAX_DISTANCE, distance));
+        float clamped = Math.max(MIN_DISTANCE, Math.min(MAX_DISTANCE, distance));
+        this.distance = clamped;
+        rigState.setDesiredDistance(clamped);
+        rigState.setActualDistance(clamped);
         updateVectors();
     }
 
     @Override
     public void rotate(float deltaYaw, float deltaPitch) {
+        if (deltaYaw != 0.0f || deltaPitch != 0.0f) {
+            notifyManualCameraInput();
+        }
         setYaw(this.yaw + deltaYaw);
         setPitch(this.pitch + deltaPitch);
     }
@@ -117,84 +188,13 @@ public class SceneCamera implements Camera {
         this.pitch = DEFAULT_PITCH;
         this.distance = DEFAULT_DISTANCE;
         this.fov = DEFAULT_FOV;
+        rigState.reset(DEFAULT_DISTANCE);
         updateVectors();
     }
 
     @Override
     public void update(long windowHandle, float dt) {
-        if (windowHandle == 0L) {
-            return;
-        }
-
-        boolean uiWantsKeyboard = false;
-        boolean uiWantsMouse = false;
-        try {
-            var imguiCtx = ImGui.getCurrentContext();
-            if (imguiCtx != null && imguiCtx.isValidPtr()) {
-                var io = ImGui.getIO();
-                uiWantsKeyboard = io.getWantCaptureKeyboard();
-                uiWantsMouse = io.getWantCaptureMouse();
-            }
-        } catch (Throwable ignored) {}
-
-        // 1. Keyboard rotation (Q/E or Arrow Left/Right for yaw, Arrow Up/Down for pitch, PageUp/PageDown for zoom, Home to reset)
-        if (!uiWantsKeyboard) {
-            float dYaw = 0.0f;
-            float dPitch = 0.0f;
-
-            if (isKeyDown(windowHandle, GLFW.GLFW_KEY_Q) || isKeyDown(windowHandle, GLFW.GLFW_KEY_LEFT)) {
-                dYaw -= KEYBOARD_TURN_SPEED * dt;
-            }
-            if (isKeyDown(windowHandle, GLFW.GLFW_KEY_E) || isKeyDown(windowHandle, GLFW.GLFW_KEY_RIGHT)) {
-                dYaw += KEYBOARD_TURN_SPEED * dt;
-            }
-            if (isKeyDown(windowHandle, GLFW.GLFW_KEY_UP)) {
-                dPitch += KEYBOARD_PITCH_SPEED * dt;
-            }
-            if (isKeyDown(windowHandle, GLFW.GLFW_KEY_DOWN)) {
-                dPitch -= KEYBOARD_PITCH_SPEED * dt;
-            }
-            if (isKeyDown(windowHandle, GLFW.GLFW_KEY_PAGE_UP)) {
-                zoom(-ZOOM_SPEED * dt);
-            }
-            if (isKeyDown(windowHandle, GLFW.GLFW_KEY_PAGE_DOWN)) {
-                zoom(ZOOM_SPEED * dt);
-            }
-            if (isKeyDown(windowHandle, GLFW.GLFW_KEY_HOME)) {
-                reset();
-            }
-
-            if (dYaw != 0.0f || dPitch != 0.0f) {
-                rotate(dYaw, dPitch);
-            }
-        }
-
-        // 2. Mouse drag rotation (Left or Right Mouse Button free orbit when not interacting with ImGui UI)
-        boolean mouseDown = !uiWantsMouse && (
-                GLFW.glfwGetMouseButton(windowHandle, GLFW.GLFW_MOUSE_BUTTON_RIGHT) == GLFW.GLFW_PRESS
-                || GLFW.glfwGetMouseButton(windowHandle, GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS
-        );
-        double[] xpos = new double[1];
-        double[] ypos = new double[1];
-        GLFW.glfwGetCursorPos(windowHandle, xpos, ypos);
-
-        if (mouseDown) {
-            if (!mouseDragging) {
-                mouseDragging = true;
-                lastMouseX = xpos[0];
-                lastMouseY = ypos[0];
-            } else {
-                double dx = xpos[0] - lastMouseX;
-                double dy = ypos[0] - lastMouseY;
-                if (dx != 0.0 || dy != 0.0) {
-                    rotate((float) (dx * MOUSE_SENSITIVITY), (float) (-dy * MOUSE_SENSITIVITY));
-                }
-                lastMouseX = xpos[0];
-                lastMouseY = ypos[0];
-            }
-        } else {
-            mouseDragging = false;
-        }
+        inputHelper.poll(this, windowHandle, dt);
     }
 
     /**
@@ -227,35 +227,84 @@ public class SceneCamera implements Camera {
     }
 
     /**
+     * Advances the active camera rig mode (third-person spring arm, first-person head view,
+     * or lock-on framing) and resolves zone occlusion.
+     */
+    public void updateRig(
+            float playerX,
+            float playerY,
+            float playerZ,
+            float playerFacingYaw,
+            float dt,
+            ZoneCollisionSystem collisionSystem
+    ) {
+        this.targetX = playerX;
+        this.targetY = playerY;
+        this.targetZ = playerZ;
+        firstPersonController.stepAlphaFade(rigState, mode == CameraMode.FIRST_PERSON, dt);
+
+        if (mode == CameraMode.FIRST_PERSON) {
+            var out = firstPersonController.computeView(rigState, playerX, playerY, playerZ, yaw, pitch);
+            this.pitch = out.clampedPitch();
+            this.eyeX = out.eyeX();
+            this.eyeY = out.eyeY();
+            this.eyeZ = out.eyeZ();
+            this.lookX = out.lookX();
+            this.lookY = out.lookY();
+            this.lookZ = out.lookZ();
+            updateHorizontalBasis();
+            return;
+        }
+
+        if (mode == CameraMode.LOCK_ON && rigState.isLockTargetActive()) {
+            var out = lockOnController.step(
+                    rigState, playerX, playerY, playerZ,
+                    eyeX, eyeY, eyeZ, fov, dt, cameraCollisionEnabled, collisionSystem
+            );
+            this.lookX = out.lookX();
+            this.lookY = out.lookY();
+            this.lookZ = out.lookZ();
+            this.eyeX = out.eyeX();
+            this.eyeY = out.eyeY();
+            this.eyeZ = out.eyeZ();
+            this.yaw = out.yawDeg();
+            this.pitch = Math.max(MIN_PITCH, Math.min(MAX_PITCH, out.pitchDeg()));
+            updateHorizontalBasis();
+            return;
+        }
+
+        var out = springArm.step(
+                rigState, playerX, playerY, playerZ, playerFacingYaw,
+                yaw, pitch, distance, dt, cameraCollisionEnabled, collisionSystem
+        );
+        this.yaw = out.yaw();
+        this.lookX = out.focusX();
+        this.lookY = out.focusY();
+        this.lookZ = out.focusZ();
+        this.eyeX = out.eyeX();
+        this.eyeY = out.eyeY();
+        this.eyeZ = out.eyeZ();
+        updateHorizontalBasis();
+    }
+
+    /**
      * Pulls the camera eye inward along its orbit ray when zone geometry lies between the target focus
      * and the desired orbit eye, and prevents the camera eye from dropping below the local floor surface.
      */
     public void applyCollisionClamp(ZoneCollisionSystem collisionSystem) {
-        if (collisionSystem == null || !cameraCollisionEnabled) {
+        if (collisionSystem == null || !cameraCollisionEnabled || mode == CameraMode.FIRST_PERSON) {
             return;
         }
         updateVectors();
-
-        float focusY = targetY - TARGET_OFFSET_Y;
-        float hitDist = collisionSystem.raycastSegmentDistance(
-                targetX, focusY, targetZ,
+        Vector3f clamped = springArm.resolveOcclusion(
+                rigState, collisionSystem,
+                lookX, lookY, lookZ,
                 eyeX, eyeY, eyeZ,
-                0.05f
+                CAMERA_COLLISION_MARGIN
         );
-        if (Float.isFinite(hitDist) && hitDist < distance) {
-            float clamped = Math.max(MIN_COLLISION_DISTANCE, Math.min(distance, hitDist - CAMERA_COLLISION_MARGIN));
-            double yawRad = Math.toRadians(yaw);
-            double pitchRad = Math.toRadians(pitch);
-            double cosPitch = Math.cos(pitchRad);
-            this.eyeX = (float) (targetX - clamped * cosPitch * Math.sin(yawRad));
-            this.eyeY = (float) (focusY - clamped * Math.sin(pitchRad));
-            this.eyeZ = (float) (targetZ - clamped * cosPitch * Math.cos(yawRad));
-        }
-
-        float floorY = collisionSystem.findFloorY(eyeX, eyeZ, focusY - 0.5f);
-        if (Float.isFinite(floorY) && eyeY > floorY - CAMERA_COLLISION_MARGIN) {
-            this.eyeY = floorY - CAMERA_COLLISION_MARGIN;
-        }
+        this.eyeX = clamped.x;
+        this.eyeY = clamped.y;
+        this.eyeZ = clamped.z;
     }
 
     public Matrix4f getProjectionMatrix(float aspect) {
@@ -265,43 +314,43 @@ public class SceneCamera implements Camera {
     public Matrix4f getViewMatrix() {
         return new Matrix4f().lookAt(
                 new Vector3f(eyeX, eyeY, eyeZ),
-                new Vector3f(targetX, targetY - TARGET_OFFSET_Y, targetZ),
+                new Vector3f(lookX, lookY, lookZ),
                 new Vector3f(0f, -1f, 0f)
         );
     }
 
     private void updateVectors() {
+        updateHorizontalBasis();
+        if (mode == CameraMode.FIRST_PERSON) {
+            var out = firstPersonController.computeView(rigState, targetX, targetY, targetZ, yaw, pitch);
+            this.eyeX = out.eyeX();
+            this.eyeY = out.eyeY();
+            this.eyeZ = out.eyeZ();
+            this.lookX = out.lookX();
+            this.lookY = out.lookY();
+            this.lookZ = out.lookZ();
+            return;
+        }
         double yawRad = Math.toRadians(yaw);
         double pitchRad = Math.toRadians(pitch);
-
         double cosPitch = Math.cos(pitchRad);
-        double sinPitch = Math.sin(pitchRad);
-        double sinYaw = Math.sin(yawRad);
-        double cosYaw = Math.cos(yawRad);
-
-        // Unified native FFXI coordinate system:
-        // -Y = Up, North = +Z, East = +X; yaw = 0 deg faces North (+Z), 90 deg faces East (+X).
-        this.forwardX = (float) sinYaw;
-        this.forwardZ = (float) cosYaw;
-
-        this.rightX = (float) cosYaw;
-        this.rightZ = (float) -sinYaw;
 
         float focusY = targetY - TARGET_OFFSET_Y;
-        this.eyeX = (float) (targetX - distance * cosPitch * sinYaw);
-        this.eyeY = (float) (focusY - distance * sinPitch);
-        this.eyeZ = (float) (targetZ - distance * cosPitch * cosYaw);
+        this.lookX = targetX;
+        this.lookY = focusY;
+        this.lookZ = targetZ;
+        this.eyeX = (float) (targetX - distance * cosPitch * Math.sin(yawRad));
+        this.eyeY = (float) (focusY - distance * Math.sin(pitchRad));
+        this.eyeZ = (float) (targetZ - distance * cosPitch * Math.cos(yawRad));
     }
 
-    private static boolean isKeyDown(long windowHandle, int key) {
-        return GLFW.glfwGetKey(windowHandle, key) == GLFW.GLFW_PRESS;
-    }
-
-    private static float normalizeAngle(float degrees) {
-        degrees %= 360.0f;
-        if (degrees < 0.0f) {
-            degrees += 360.0f;
-        }
-        return degrees;
+    private void updateHorizontalBasis() {
+        double yawRad = Math.toRadians(yaw);
+        double sinYaw = Math.sin(yawRad);
+        double cosYaw = Math.cos(yawRad);
+        this.forwardX = (float) sinYaw;
+        this.forwardZ = (float) cosYaw;
+        this.rightX = (float) cosYaw;
+        this.rightZ = (float) -sinYaw;
     }
 }

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "6704bc36-60ac-4485-a00a-657ba0472502",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/home/samuel/projects/c2/docs/archify/candidates/system-architecture.json",
+  "output": "/home/samuel/projects/c2/docs/archify/system-architecture.html",
+  "specification": {
+    "sha256": "862c8cedbbb256921cbfa0a007fa8d06a70ea8519a7cf7ce0b848e3f6c1f0832",
+    "bytes": 8741
+  },
+  "artifact": {
+    "sha256": "40fa1042171cb1a16e2a6d23a189be2268a61b2adbfa9c78c619471a38e27c18",
+    "bytes": 969045
+  }
+}

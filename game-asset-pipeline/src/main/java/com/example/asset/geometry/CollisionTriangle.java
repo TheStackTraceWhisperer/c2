@@ -30,20 +30,27 @@ public record CollisionTriangle(
     }
 
     public CollisionTriangle transform(Matrix4f toWorldSpace, Matrix3f invTransposeTransform) {
+        return transform(toWorldSpace, invTransposeTransform, false);
+    }
+
+    public CollisionTriangle transform(Matrix4f toWorldSpace, Matrix3f invTransposeTransform, boolean mirrored) {
         Vector3f w0 = toWorldSpace.transform(v0);
         Vector3f w1 = toWorldSpace.transform(v1);
         Vector3f w2 = toWorldSpace.transform(v2);
 
         Vector3f wNormal = invTransposeTransform.transform(normal).normalize();
 
-        // Ensure winding consistency with wNormal
-        Vector3f crossNormal = w1.sub(w0).cross(w2.sub(w0)).normalize();
-        float windingCheck = crossNormal.dot(wNormal);
+        boolean swapWinding;
+        if (mirrored) {
+            swapWinding = true;
+        } else {
+            Vector3f crossNormal = w1.sub(w0).cross(w2.sub(w0)).normalize();
+            swapWinding = crossNormal.dot(wNormal) < 0f;
+        }
 
-        Vector3f newV0 = w0;
-        Vector3f newV1 = (windingCheck < 0f) ? w2 : w1;
-        Vector3f newV2 = (windingCheck < 0f) ? w1 : w2;
+        Vector3f newV1 = swapWinding ? w2 : w1;
+        Vector3f newV2 = swapWinding ? w1 : w2;
 
-        return new CollisionTriangle(newV0, newV1, newV2, wNormal, flags, terrainType);
+        return new CollisionTriangle(w0, newV1, newV2, wNormal, flags, terrainType);
     }
 }

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "1fe2efa4-7462-4827-930c-c02118f5e51d",
+  "status": "current",
+  "command": "deliver",
+  "type": "erd",
+  "input": "/home/samuel/projects/c2/docs/archify/candidates/database-schema.json",
+  "output": "/home/samuel/projects/c2/docs/archify/database-schema.erd.html",
+  "specification": {
+    "sha256": "a7c858d805e8c8aaf5e95ca2ef515f942fa44aca68e391be4690d3978a4f3ee8",
+    "bytes": 12657
+  },
+  "artifact": {
+    "sha256": "3af4dabeb0e797ae6499f7b9bf860f48d7e4fe8a6824c575dcf8e7c01f022440",
+    "bytes": 1010655
+  }
+}

@@ -1,21 +1,22 @@
 package com.ffxi.viewer;
 
 import com.example.common.protocol.MovementFlags;
-import com.ffxi.model.JointAnimation;
 import com.ffxi.model.SkeletonAnimationResource;
 import com.ffxi.model.SkeletonResource;
 import com.ffxi.viewer.LocomotionTransitionQueue.TransitionClip;
+import com.ffxi.viewer.MotionRegionQueue.EnqueueOptions;
 import org.joml.Matrix4f;
 
-import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Authentic retail FFXI character locomotion and posture controller.
- * Drives skeletal pose evaluation using authentic retail motion DAT animations,
- * supporting dual-slot upper/lower body layering, smooth dual-state cross-fading,
+ * Drives skeletal pose evaluation using authentic retail motion DAT animations
+ * via a 7-region {@link MotionRegionQueue} and {@link MotionLayerBlender},
+ * supporting directional strafing, jump/overlay triggers, cycle phase continuity,
  * and non-destructive debug animation/emote overrides.
  */
 public final class AuthenticLocomotionController {
@@ -27,7 +28,8 @@ public final class AuthenticLocomotionController {
         REST,
         SIT,
         DEAD,
-        COMBAT
+        COMBAT,
+        JUMP
     }
 
     public enum OverrideMode {
@@ -50,38 +52,64 @@ public final class AuthenticLocomotionController {
             ClipCategory category,
             SkeletonAnimationResource lower,
             SkeletonAnimationResource upper,
-            float durationSeconds
+            float durationSeconds,
+            Map<Integer, SkeletonAnimationResource> regions
     ) {
+        public AnimationClipEntry {
+            regions = (regions == null || regions.isEmpty())
+                    ? Map.of()
+                    : java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(regions));
+        }
+
+        public AnimationClipEntry(
+                String clipId,
+                String displayName,
+                ClipCategory category,
+                SkeletonAnimationResource lower,
+                SkeletonAnimationResource upper,
+                float durationSeconds
+        ) {
+            this(clipId, displayName, category, lower, upper, durationSeconds, defaultRegions(lower, upper));
+        }
+
+        public SkeletonAnimationResource region(int regionIndex) {
+            return regions.get(regionIndex);
+        }
+
+        private static Map<Integer, SkeletonAnimationResource> defaultRegions(
+                SkeletonAnimationResource lower,
+                SkeletonAnimationResource upper
+        ) {
+            Map<Integer, SkeletonAnimationResource> map = new java.util.LinkedHashMap<>();
+            if (lower != null) {
+                map.put(0, lower);
+            }
+            if (upper != null) {
+                map.put(1, upper);
+            }
+            return map;
+        }
     }
 
-    /** Authentic FFXI motion transition blend duration: 16 client ticks at 60 Hz (~267ms) matching vana-client motion.rs */
-    public static final float BLEND_TICKS = 16.0f;
-    public static final float DEFAULT_TRANSITION_DURATION = BLEND_TICKS / 60.0f; // ~0.2667s
+    /** Authentic FFXI motion transition blend duration: 16 client ticks at 60 Hz (~267ms). */
+    public static final float BLEND_TICKS = MotionRegionQueue.DEFAULT_BLEND_TICKS;
+    public static final float DEFAULT_TRANSITION_DURATION = BLEND_TICKS / MotionRegionQueue.TICKS_PER_SECOND;
 
-    /** Authentic baseline player speed in Vana'diel units per second (SpeedBase 50 * 0.1) */
+    /** Authentic baseline player speed in Vana'diel units per second (SpeedBase 50 * 0.1). */
     public static final float SPEED_BASE = 5.0f;
 
     public static final float MIN_OVERRIDE_SPEED = 0.1f;
     public static final float MAX_OVERRIDE_SPEED = 2.0f;
 
-    private static final int MOVEMENT_DIRECTION_MASK =
-            MovementFlags.FORWARD
-                    | MovementFlags.BACKWARD
-                    | MovementFlags.STRAFE_LEFT
-                    | MovementFlags.STRAFE_RIGHT;
-
-    private record ClipPair(String clipId, SkeletonAnimationResource lower, SkeletonAnimationResource upper) {
-    }
-
     private final SkeletonResource skeleton;
     private final List<SkeletonAnimationResource> baseSlot0Animations;
     private final List<SkeletonAnimationResource> baseSlot1Animations;
-    private final Map<State, CharacterAnimator> animators = new EnumMap<>(State.class);
-    private final Map<State, String> stateClipIds = new EnumMap<>(State.class);
-    private final Map<State, Float> stateDurations = new EnumMap<>(State.class);
-    private final Map<State, Double> stateOneShotHoldTimes = new EnumMap<>(State.class);
-    private final Map<State, TransitionClip> enterTransitions = new EnumMap<>(State.class);
-    private final Map<State, TransitionClip> exitTransitions = new EnumMap<>(State.class);
+    private final LocomotionStateRegistry registry;
+    private final LocomotionTransitionQueue transitionQueue = new LocomotionTransitionQueue();
+    private final LocomotionOverrideController overrides = new LocomotionOverrideController();
+    private final MotionRegionQueue regionQueue = new MotionRegionQueue();
+    private final MotionLayerBlender layerBlender = new MotionLayerBlender();
+    private final CharacterAnimator poseAnimator;
     private final Matrix4f[] tPose;
 
     private List<SkeletonAnimationResource> extraAnimations = List.of();
@@ -89,26 +117,12 @@ public final class AuthenticLocomotionController {
 
     private State currentState = State.IDLE;
     private State targetState = State.IDLE;
-
-    private float blendWeight = 1.0f; // 1.0 = fully in targetState (or currentState when not transitioning)
+    private String activeClipId;
+    private StrafeDirection strafeDirection = StrafeDirection.NONE;
     private float transitionDuration = DEFAULT_TRANSITION_DURATION;
-    private float moveRatio = 0.0f;
-    private double currentTime = 0.0;
-    private double targetTime = 0.0;
-
-    // Transition clip queue for enter/exit motion sequencing (e.g., idle -> rx0 -> rx1 -> rx2 -> idle)
-    private final LocomotionTransitionQueue transitionQueue = new LocomotionTransitionQueue();
-
-    // Non-destructive debug override state
-    private OverrideMode overrideMode = OverrideMode.AUTO;
-    private State overrideState = State.IDLE;
-    private AnimationClipEntry overrideClip = null;
-    private CharacterAnimator overrideClipAnimator = null;
-    private boolean overridePaused = false;
-    private boolean overrideLooping = true;
-    private float overridePlaybackSpeed = 1.0f;
-    private double overrideTime = 0.0;
-    private boolean cancelOverrideOnMove = true;
+    private float moveRatio;
+    private Matrix4f[] cachedPose;
+    private boolean poseDirty = true;
 
     public AuthenticLocomotionController(
             SkeletonResource skeleton,
@@ -118,205 +132,15 @@ public final class AuthenticLocomotionController {
         this.skeleton = skeleton;
         this.baseSlot0Animations = slot0Animations != null ? List.copyOf(slot0Animations) : List.of();
         this.baseSlot1Animations = slot1Animations != null ? List.copyOf(slot1Animations) : List.of();
+        this.registry = new LocomotionStateRegistry(skeleton, this.baseSlot0Animations, this.baseSlot1Animations);
+        this.poseAnimator = skeleton != null ? new CharacterAnimator(skeleton, null, null) : null;
+        this.tPose = this.poseAnimator != null ? this.poseAnimator.computeTPoseMatrices() : new Matrix4f[0];
+        this.availableClips = LocomotionClipCatalog.buildAvailableClips(
+                this.baseSlot0Animations, this.baseSlot1Animations, this.extraAnimations);
 
-        if (skeleton != null) {
-            CharacterAnimator baseAnimator = new CharacterAnimator(skeleton, null, null);
-            this.tPose = baseAnimator.computeTPoseMatrices();
-        } else {
-            this.tPose = new Matrix4f[0];
-        }
-
-        if (skeleton != null) {
-            registerStateAnimator(State.IDLE, skeleton, this.baseSlot0Animations, this.baseSlot1Animations, "idl", "idle");
-            registerStateAnimator(State.WALK, skeleton, this.baseSlot0Animations, this.baseSlot1Animations, "wlk", "walk");
-            registerStateAnimator(State.RUN, skeleton, this.baseSlot0Animations, this.baseSlot1Animations, "run");
-            registerStateAnimator(State.REST, skeleton, this.baseSlot0Animations, this.baseSlot1Animations, "rx1", "si1", "rx0", "si0", "rest", "sit");
-            registerStateAnimator(State.SIT, skeleton, this.baseSlot0Animations, this.baseSlot1Animations, "si1", "si0", "rx1", "sit", "rest");
-            registerStateAnimator(State.DEAD, skeleton, this.baseSlot0Animations, this.baseSlot1Animations, "cor", "ded", "die", "death");
-            registerStateAnimator(State.COMBAT, skeleton, this.baseSlot0Animations, this.baseSlot1Animations, "btl", "atk", "com");
-
-            registerEnterTransition(State.REST, skeleton, this.baseSlot0Animations, this.baseSlot1Animations, "Rest / Heal Start", "rx0");
-            registerExitTransition(State.REST, skeleton, this.baseSlot0Animations, this.baseSlot1Animations, "Stand Up (Rest)", "rx2");
-            registerEnterTransition(State.SIT, skeleton, this.baseSlot0Animations, this.baseSlot1Animations, "Sit Down", "si0");
-            registerExitTransition(State.SIT, skeleton, this.baseSlot0Animations, this.baseSlot1Animations, "Stand Up (Sit)", "si2");
-            registerEnterTransition(State.DEAD, skeleton, this.baseSlot0Animations, this.baseSlot1Animations, "KO / Fall", "ded");
-            registerExitTransition(State.DEAD, skeleton, this.baseSlot0Animations, this.baseSlot1Animations, "Raise / Stand Up", "std");
-            registerEnterTransition(State.COMBAT, skeleton, this.baseSlot0Animations, this.baseSlot1Animations, "Draw Weapon", "ina", "ind", "inb", "in0");
-            registerExitTransition(State.COMBAT, skeleton, this.baseSlot0Animations, this.baseSlot1Animations, "Sheathe Weapon", "ota", "otd", "otb", "ot0");
-        }
-
-        // Fallbacks if specific animations are missing in the DAT
-        CharacterAnimator idleAnim = animators.get(State.IDLE);
-        float idleDuration = stateDurations.getOrDefault(State.IDLE, 0.0f);
-        double idleHold = stateOneShotHoldTimes.getOrDefault(State.IDLE, 0.0);
-        if (idleAnim == null && skeleton != null && !this.baseSlot0Animations.isEmpty()) {
-            SkeletonAnimationResource s0 = this.baseSlot0Animations.getFirst();
-            SkeletonAnimationResource s1 = !this.baseSlot1Animations.isEmpty() ? this.baseSlot1Animations.getFirst() : null;
-            idleAnim = new CharacterAnimator(skeleton, s0, s1);
-            idleDuration = computeClipDuration(s0, s1);
-            idleHold = computeOneShotHoldTime(s0, s1);
-            animators.put(State.IDLE, idleAnim);
-            stateDurations.put(State.IDLE, idleDuration);
-            stateOneShotHoldTimes.put(State.IDLE, idleHold);
-        }
-
-        if (!animators.containsKey(State.WALK)) {
-            animators.put(State.WALK, animators.getOrDefault(State.RUN, idleAnim));
-            stateDurations.put(State.WALK, stateDurations.getOrDefault(State.RUN, idleDuration));
-            stateOneShotHoldTimes.put(State.WALK, stateOneShotHoldTimes.getOrDefault(State.RUN, idleHold));
-        }
-        if (!animators.containsKey(State.RUN)) {
-            animators.put(State.RUN, animators.getOrDefault(State.WALK, idleAnim));
-            stateDurations.put(State.RUN, stateDurations.getOrDefault(State.WALK, idleDuration));
-            stateOneShotHoldTimes.put(State.RUN, stateOneShotHoldTimes.getOrDefault(State.WALK, idleHold));
-        }
-        if (!animators.containsKey(State.REST)) {
-            animators.put(State.REST, idleAnim);
-            stateDurations.put(State.REST, idleDuration);
-            stateOneShotHoldTimes.put(State.REST, idleHold);
-        }
-        if (!animators.containsKey(State.SIT)) {
-            animators.put(State.SIT, animators.getOrDefault(State.REST, idleAnim));
-            stateDurations.put(State.SIT, stateDurations.getOrDefault(State.REST, idleDuration));
-            stateOneShotHoldTimes.put(State.SIT, stateOneShotHoldTimes.getOrDefault(State.REST, idleHold));
-        }
-        if (!animators.containsKey(State.DEAD)) {
-            animators.put(State.DEAD, idleAnim);
-            stateDurations.put(State.DEAD, idleDuration);
-            stateOneShotHoldTimes.put(State.DEAD, idleHold);
-        }
-        if (!animators.containsKey(State.COMBAT)) {
-            animators.put(State.COMBAT, idleAnim);
-            stateDurations.put(State.COMBAT, idleDuration);
-            stateOneShotHoldTimes.put(State.COMBAT, idleHold);
-        }
-
-        rebuildAvailableClips();
-    }
-
-    private void registerStateAnimator(
-            State state,
-            SkeletonResource skeleton,
-            List<SkeletonAnimationResource> slot0,
-            List<SkeletonAnimationResource> slot1,
-            String... prefixes
-    ) {
-        ClipPair pair = findClipPair(slot0, slot1, prefixes);
-        if (pair != null) {
-            animators.put(state, new CharacterAnimator(skeleton, pair.lower(), pair.upper()));
-            stateClipIds.put(state, pair.clipId());
-            stateDurations.put(state, computeClipDuration(pair.lower(), pair.upper()));
-            stateOneShotHoldTimes.put(state, computeOneShotHoldTime(pair.lower(), pair.upper()));
-        }
-    }
-
-    private void registerEnterTransition(
-            State state,
-            SkeletonResource skeleton,
-            List<SkeletonAnimationResource> slot0,
-            List<SkeletonAnimationResource> slot1,
-            String displayName,
-            String... prefixes
-    ) {
-        ClipPair pair = findClipPair(slot0, slot1, prefixes);
-        if (pair != null && !pair.clipId().equals(stateClipIds.get(state))) {
-            float dur = computeClipDuration(pair.lower(), pair.upper());
-            if (dur > 0.0f) {
-                enterTransitions.put(state, new TransitionClip(
-                        pair.clipId(),
-                        displayName,
-                        new CharacterAnimator(skeleton, pair.lower(), pair.upper()),
-                        dur
-                ));
-            }
-        }
-    }
-
-    private void registerExitTransition(
-            State state,
-            SkeletonResource skeleton,
-            List<SkeletonAnimationResource> slot0,
-            List<SkeletonAnimationResource> slot1,
-            String displayName,
-            String... prefixes
-    ) {
-        ClipPair pair = findClipPair(slot0, slot1, prefixes);
-        if (pair != null && !pair.clipId().equals(stateClipIds.get(state))) {
-            float dur = computeClipDuration(pair.lower(), pair.upper());
-            if (dur > 0.0f) {
-                exitTransitions.put(state, new TransitionClip(
-                        pair.clipId(),
-                        displayName,
-                        new CharacterAnimator(skeleton, pair.lower(), pair.upper()),
-                        dur
-                ));
-            }
-        }
-    }
-
-    private static ClipPair findClipPair(
-            List<SkeletonAnimationResource> slot0,
-            List<SkeletonAnimationResource> slot1,
-            String... prefixes
-    ) {
-        for (String prefix : prefixes) {
-            String p = prefix.toLowerCase(Locale.ROOT);
-            SkeletonAnimationResource lower = findExactAnim(slot0, p + "0");
-            if (lower == null) {
-                lower = findExactAnim(slot1, p + "0");
-            }
-            SkeletonAnimationResource upper = findExactAnim(slot1, p + "1");
-            if (upper == null) {
-                upper = findExactAnim(slot0, p + "1");
-            }
-            if (lower != null || upper != null) {
-                return new ClipPair(p, lower, upper);
-            }
-
-            SkeletonAnimationResource fallbackLower = findAnim(slot0, p);
-            SkeletonAnimationResource fallbackUpper = findAnim(slot1, p);
-            if (fallbackUpper == null && fallbackLower != null && slot0 != null) {
-                String s0Id = fallbackLower.sectionId().trim().toLowerCase(Locale.ROOT);
-                String upperName = s0Id.endsWith("0") ? s0Id.substring(0, s0Id.length() - 1) + "1" : null;
-                if (upperName != null) {
-                    fallbackUpper = findExactAnim(slot0, upperName);
-                }
-            }
-            if (fallbackLower != null) {
-                String clipId = fallbackLower.sectionId() != null
-                        ? fallbackLower.sectionId().trim().toLowerCase(Locale.ROOT)
-                        : p;
-                return new ClipPair(clipId, fallbackLower, fallbackUpper);
-            }
-        }
-        return null;
-    }
-
-    private static SkeletonAnimationResource findExactAnim(List<SkeletonAnimationResource> anims, String exactId) {
-        if (anims == null || exactId == null) {
-            return null;
-        }
-        for (SkeletonAnimationResource a : anims) {
-            if (a != null && a.sectionId() != null
-                    && a.sectionId().trim().equalsIgnoreCase(exactId)) {
-                return a;
-            }
-        }
-        return null;
-    }
-
-    private static SkeletonAnimationResource findAnim(List<SkeletonAnimationResource> anims, String... prefixes) {
-        if (anims == null) return null;
-        for (String prefix : prefixes) {
-            String p = prefix.toLowerCase(Locale.ROOT);
-            for (SkeletonAnimationResource a : anims) {
-                String id = a.sectionId().trim().toLowerCase(Locale.ROOT);
-                if (id.startsWith(p)) {
-                    return a;
-                }
-            }
-        }
-        return null;
+        String idleClip = registry.stateClipId(State.IDLE);
+        this.activeClipId = idleClip;
+        enqueueLocomotionClip(idleClip, 1.0f, 1.0f, false);
     }
 
     public void setTransitionDuration(float duration) {
@@ -332,92 +156,77 @@ public final class AuthenticLocomotionController {
     }
 
     public boolean isTransitioning() {
-        return blendWeight < 1.0f && currentState != targetState;
+        return getBlendWeight() < 1.0f && currentState != targetState;
     }
 
     public float getBlendWeight() {
-        return blendWeight;
+        return regionQueue.regionEntryCount(MotionRegionQueue.REGION_LOWER) > 0
+                ? regionQueue.latestWeight(MotionRegionQueue.REGION_LOWER)
+                : 1.0f;
+    }
+
+    public StrafeDirection getStrafeDirection() {
+        return strafeDirection;
+    }
+
+    public void setStrafeDirection(StrafeDirection direction) {
+        this.strafeDirection = direction != null ? direction : StrafeDirection.NONE;
+    }
+
+    MotionRegionQueue getRegionQueue() {
+        return regionQueue;
     }
 
     // -------------------------------------------------------------------------
     // Debug Animation / State / Emote Override API
     // -------------------------------------------------------------------------
 
-    /**
-     * Attaches lazily loaded extra animations (such as retail race emote DATs) and rebuilds
-     * the auto-paired clip catalog returned by {@link #getAvailableClips()}.
-     */
     public void setExtraAnimations(List<SkeletonAnimationResource> extraAnimations) {
         this.extraAnimations = extraAnimations != null ? List.copyOf(extraAnimations) : List.of();
-        rebuildAvailableClips();
+        this.registry.rebuildExtraAnimations(this.extraAnimations);
+        this.availableClips = LocomotionClipCatalog.buildAvailableClips(
+                baseSlot0Animations, baseSlot1Animations, this.extraAnimations);
+        this.poseDirty = true;
     }
 
-    /**
-     * Returns all available animation clips from base locomotion DATs and any attached extra/emote DATs,
-     * with {@code *0} (lower body) and {@code *1} (upper body) sections automatically paired.
-     */
     public List<AnimationClipEntry> getAvailableClips() {
         return availableClips;
     }
 
     public OverrideMode getOverrideMode() {
-        return overrideMode;
+        return overrides.mode();
     }
 
     public void clearOverride() {
-        clearTransitions();
-        this.overrideMode = OverrideMode.AUTO;
-        this.overridePaused = false;
+        overrides.clear(transitionQueue);
     }
 
-    /**
-     * Switches from a forced debug {@link OverrideMode#STATE} back to {@link OverrideMode#AUTO}
-     * while playing any exit transition (for example, standing up from Rest/Sit or sheathing weapon).
-     */
     public void transitionToAuto() {
-        if (overrideMode == OverrideMode.STATE) {
-            State prev = this.overrideState;
-            this.overrideMode = OverrideMode.AUTO;
-            this.overridePaused = false;
+        if (overrides.mode() == OverrideMode.STATE) {
+            State prev = overrides.overrideState();
+            overrides.clear(transitionQueue);
             this.currentState = prev;
             this.targetState = State.IDLE;
-            this.blendWeight = 1.0f;
-            this.currentTime = 0.0;
-            this.targetTime = 0.0;
-            enqueueTransitions(prev, State.IDLE);
+            transitionQueue.enqueue(prev, State.IDLE, registry.exitTransitions(), registry.enterTransitions());
+            String idleClip = registry.stateClipId(State.IDLE);
+            this.activeClipId = idleClip;
+            enqueueLocomotionClip(idleClip, 1.0f, 1.0f, false);
         } else {
             clearOverride();
         }
+        this.poseDirty = true;
     }
 
     public void setOverrideState(State state) {
-        State next = state != null ? state : State.IDLE;
-        State prev = switch (overrideMode) {
-            case STATE -> this.overrideState;
-            case AUTO -> this.targetState;
-            case T_POSE, CLIP -> State.IDLE;
-        };
-        if (overrideMode != OverrideMode.STATE || prev != next) {
-            enqueueTransitions(prev, next);
-        }
-        this.overrideState = next;
-        this.overrideMode = OverrideMode.STATE;
-        this.overrideTime = 0.0;
+        overrides.setState(state, targetState, transitionQueue, registry);
     }
 
-    /**
-     * Immediately switches to {@code state} without playing enter/exit transition clips
-     * (used when restoring an override across equipment hot-swaps).
-     */
     public void setOverrideStateImmediate(State state) {
-        clearTransitions();
-        this.overrideState = state != null ? state : State.IDLE;
-        this.overrideMode = OverrideMode.STATE;
-        this.overrideTime = 0.0;
+        overrides.setStateImmediate(state, transitionQueue);
     }
 
     public State getOverrideState() {
-        return overrideState;
+        return overrides.overrideState();
     }
 
     public boolean isPlayingTransition() {
@@ -433,8 +242,7 @@ public final class AuthenticLocomotionController {
     }
 
     public void setOverrideTPose() {
-        clearTransitions();
-        this.overrideMode = OverrideMode.T_POSE;
+        overrides.setTPose(transitionQueue);
     }
 
     public boolean setOverrideClip(String clipId) {
@@ -452,149 +260,106 @@ public final class AuthenticLocomotionController {
     }
 
     public void setOverrideClip(AnimationClipEntry clip) {
-        clearTransitions();
-        if (clip == null) {
-            clearOverride();
-            return;
-        }
-        this.overrideClip = clip;
-        this.overrideClipAnimator = (skeleton != null)
-                ? new CharacterAnimator(skeleton, clip.lower(), clip.upper())
-                : null;
-        this.overrideMode = OverrideMode.CLIP;
-        this.overrideTime = 0.0;
+        overrides.setClip(clip, skeleton, transitionQueue);
     }
 
     public AnimationClipEntry getOverrideClip() {
-        return overrideClip;
+        return overrides.overrideClip();
     }
 
     public boolean isOverridePaused() {
-        return overridePaused;
+        return overrides.isPaused();
     }
 
     public void setOverridePaused(boolean paused) {
-        this.overridePaused = paused;
+        overrides.setPaused(paused);
     }
 
     public boolean isOverrideLooping() {
-        return overrideLooping;
+        return overrides.isLooping();
     }
 
     public void setOverrideLooping(boolean looping) {
-        this.overrideLooping = looping;
+        overrides.setLooping(looping);
     }
 
     public float getOverridePlaybackSpeed() {
-        return overridePlaybackSpeed;
+        return overrides.playbackSpeed();
     }
 
     public void setOverridePlaybackSpeed(float speed) {
-        if (!Float.isFinite(speed)) {
-            return;
-        }
-        this.overridePlaybackSpeed = Math.max(MIN_OVERRIDE_SPEED, Math.min(MAX_OVERRIDE_SPEED, speed));
+        overrides.setPlaybackSpeed(speed);
     }
 
     public double getOverrideTime() {
-        if (overrideMode == OverrideMode.STATE && transitionQueue.isPlaying()) {
-            return transitionQueue.time();
-        }
-        return overrideTime;
+        return overrides.time(transitionQueue);
     }
 
     public void setOverrideTime(double timeSeconds) {
-        if (!Double.isFinite(timeSeconds)) {
-            return;
-        }
-        double clamped = Math.max(0.0, timeSeconds);
-        if (overrideMode == OverrideMode.STATE && transitionQueue.isPlaying()) {
-            transitionQueue.setTime(clamped);
-            return;
-        }
-        double holdTime = getActiveOneShotHoldTimeSeconds();
-        if (!overrideLooping && holdTime > 0.0) {
-            clamped = Math.min(clamped, holdTime);
-        }
-        this.overrideTime = clamped;
+        overrides.setTime(timeSeconds, transitionQueue, registry);
     }
 
     public float getActiveOverrideDurationSeconds() {
-        return switch (overrideMode) {
-            case CLIP -> overrideClip != null ? overrideClip.durationSeconds() : 0.0f;
-            case STATE -> transitionQueue.isPlaying()
-                    ? transitionQueue.activeDurationSeconds()
-                    : stateDurations.getOrDefault(overrideState, 0.0f);
-            case AUTO, T_POSE -> 0.0f;
-        };
-    }
-
-    private double getActiveOneShotHoldTimeSeconds() {
-        return switch (overrideMode) {
-            case CLIP -> overrideClip != null ? computeOneShotHoldTime(overrideClip.lower(), overrideClip.upper()) : 0.0;
-            case STATE -> stateOneShotHoldTimes.getOrDefault(overrideState, 0.0);
-            case AUTO, T_POSE -> 0.0;
-        };
+        return overrides.activeDurationSeconds(transitionQueue, registry);
     }
 
     public boolean isCancelOverrideOnMove() {
-        return cancelOverrideOnMove;
+        return overrides.isCancelOnMove();
     }
 
     public void setCancelOverrideOnMove(boolean cancelOnMove) {
-        this.cancelOverrideOnMove = cancelOnMove;
+        overrides.setCancelOnMove(cancelOnMove);
     }
 
     // -------------------------------------------------------------------------
-    // Update & Pose Evaluation
+    // Update, Overlays & Pose Evaluation
     // -------------------------------------------------------------------------
 
-    /**
-     * Determines desired locomotion state based on movement flags and velocity,
-     * advancing cross-fading blend progress and animation playback times.
-     * Evaluates authentic move_ratio smoothing (0.25 new + 0.75 old) matching FFXiMain FUN_100c68f0.
-     */
     public void update(float dt, int movementFlags, float horizontalSpeed) {
-        if (updateOverridePlayback(dt, movementFlags, horizontalSpeed)) {
+        update(dt, movementFlags, horizontalSpeed, this.strafeDirection);
+    }
+
+    public void update(float dt, int movementFlags, float horizontalSpeed, StrafeDirection direction) {
+        this.poseDirty = true;
+        this.strafeDirection = direction != null ? direction : StrafeDirection.NONE;
+        if (overrides.updatePlayback(dt, movementFlags, horizontalSpeed, transitionQueue, registry)) {
             return;
         }
 
         updateMoveRatio(horizontalSpeed);
         State desired = resolveDesiredState(movementFlags, moveRatio);
-        applyDesiredStateChange(desired);
-        advanceBlendAndPlayback(dt);
+        String desiredClipId = resolveEffectiveClipId(desired, this.strafeDirection);
+        applyDesiredStateChange(desired, desiredClipId);
+        advancePlayback(dt, desired);
     }
 
-    private boolean updateOverridePlayback(float dt, int movementFlags, float horizontalSpeed) {
-        if (overrideMode == OverrideMode.AUTO) {
+    public boolean playOverlay(String clipId) {
+        return playOverlay(clipId, MotionRegionQueue.REGION_OVERLAY, BLEND_TICKS);
+    }
+
+    public boolean playOverlay(String clipId, int region, float blendTicks) {
+        Map<Integer, SkeletonAnimationResource> chunks = registry.regionsForClip(clipId);
+        if (chunks.isEmpty()) {
             return false;
         }
-        boolean moving = horizontalSpeed >= 1e-4f || (movementFlags & MOVEMENT_DIRECTION_MASK) != 0;
-        if (cancelOverrideOnMove && moving) {
-            clearOverride();
+        int clampedRegion = Math.clamp(region, MotionRegionQueue.REGION_OVERLAY, MotionRegionQueue.REGION_OVERLAY_TALK);
+        float blend = blendTicks > 0.0f ? blendTicks : BLEND_TICKS;
+        regionQueue.enqueueMotion(chunks, clampedRegion, EnqueueOptions.oneShot(1.0f, blend, blend));
+        this.poseDirty = true;
+        return true;
+    }
+
+    public boolean playJump() {
+        Map<Integer, SkeletonAnimationResource> chunks = registry.regionsForClip("jmp");
+        if (chunks.isEmpty()) {
             return false;
         }
-        if (overrideMode == OverrideMode.T_POSE) {
-            return true;
-        }
-        if (!overridePaused && dt > 0.0f) {
-            if (overrideMode == OverrideMode.STATE && transitionQueue.isPlaying()) {
-                advanceTransition(dt * overridePlaybackSpeed);
-                return true;
-            }
-            overrideTime += dt * overridePlaybackSpeed;
-            if (!overrideLooping) {
-                double holdTime = getActiveOneShotHoldTimeSeconds();
-                if (holdTime > 0.0) {
-                    overrideTime = Math.min(overrideTime, holdTime);
-                }
-            }
-        }
+        regionQueue.enqueueMotion(chunks, MotionRegionQueue.REGION_LOWER, EnqueueOptions.oneShot(1.0f, 4.0f, 8.0f));
+        this.poseDirty = true;
         return true;
     }
 
     private void updateMoveRatio(float horizontalSpeed) {
-        // Authentic movement ratio: stops below 1e-4 units, else smooths 0.25 new + 0.75 old, capped at 3.0
         if (horizontalSpeed < 1e-4f) {
             moveRatio = 0.0f;
         } else {
@@ -603,200 +368,126 @@ public final class AuthenticLocomotionController {
         }
     }
 
-    private void applyDesiredStateChange(State desired) {
-        if (desired == targetState) {
+    private String resolveEffectiveClipId(State desired, StrafeDirection direction) {
+        String baseClip = registry.stateClipId(desired);
+        if ((desired == State.WALK || desired == State.RUN) && direction != null && direction.clipPrefix() != null) {
+            String strafeClip = direction.clipPrefix();
+            if (!registry.regionsForClip(strafeClip).isEmpty()) {
+                return strafeClip;
+            }
+        }
+        return baseClip;
+    }
+
+    private void applyDesiredStateChange(State desired, String desiredClipId) {
+        if (desired == targetState && Objects.equals(desiredClipId, activeClipId)) {
             return;
         }
         State prev = targetState;
         if (desired == State.WALK || desired == State.RUN) {
-            clearTransitions();
+            transitionQueue.clear();
             if (prev == State.REST || prev == State.SIT || prev == State.DEAD) {
-                TransitionClip exit = exitTransitions.get(prev);
+                TransitionClip exit = registry.exitTransitions().get(prev);
                 if (exit != null) {
                     transitionQueue.setSingle(exit);
                 }
             }
-        } else {
-            enqueueTransitions(prev, desired);
+        } else if (desired != prev) {
+            transitionQueue.enqueue(prev, desired, registry.exitTransitions(), registry.enterTransitions());
         }
-        if (blendWeight >= 1.0f) {
+
+        boolean carry = isCyclicLocomotion(prev, activeClipId) && isCyclicLocomotion(desired, desiredClipId);
+        float blendTicks = transitionDuration * MotionRegionQueue.TICKS_PER_SECOND;
+        float rate = computePlaybackRate(desired);
+        enqueueLocomotionClip(desiredClipId, rate, blendTicks, carry);
+
+        if (getBlendWeight() >= 1.0f) {
             currentState = prev;
-            currentTime = targetTime;
         }
         targetState = desired;
-        blendWeight = 0.0f;
-        targetTime = 0.0;
+        activeClipId = desiredClipId;
     }
 
-    private void advanceBlendAndPlayback(float dt) {
+    private void advancePlayback(float dt, State desired) {
         if (transitionQueue.isPlaying()) {
-            if (dt > 0.0f && advanceTransition(dt)) {
+            if (dt > 0.0f && transitionQueue.advance(dt)) {
                 currentState = targetState;
-                blendWeight = 1.0f;
-                currentTime = 0.0;
-                targetTime = 0.0;
             }
             return;
         }
-
-        if (blendWeight < 1.0f) {
-            blendWeight = Math.min(1.0f, blendWeight + (dt / transitionDuration));
-            if (blendWeight >= 1.0f) {
+        regionQueue.setRate(computePlaybackRate(desired));
+        if (dt > 0.0f) {
+            regionQueue.tickSeconds(dt);
+            if (!isTransitioning()) {
                 currentState = targetState;
-                currentTime = targetTime;
             }
         }
+    }
 
-        // Playback speed scaling matching vana-client motion.rs choose() rate
-        float speedMultiplier = 1.0f;
-        if (targetState == State.RUN) {
-            speedMultiplier = Math.max(0.5f, Math.min(2.0f, moveRatio));
-        } else if (targetState == State.WALK) {
-            speedMultiplier = Math.max(0.5f, Math.min(2.0f, moveRatio * 3.0f));
+    private float computePlaybackRate(State state) {
+        if (state == State.RUN) {
+            return Math.max(0.5f, Math.min(2.0f, moveRatio));
         }
-
-        currentTime += dt * speedMultiplier;
-        targetTime += dt * speedMultiplier;
-    }
-
-    private void clearTransitions() {
-        transitionQueue.clear();
-    }
-
-    private void enqueueTransitions(State fromState, State toState) {
-        transitionQueue.enqueue(fromState, toState, exitTransitions, enterTransitions);
-    }
-
-    private boolean advanceTransition(double deltaSeconds) {
-        boolean finished = transitionQueue.advance(deltaSeconds);
-        if (finished) {
-            overrideTime = 0.0;
+        if (state == State.WALK) {
+            return Math.max(0.5f, Math.min(2.0f, moveRatio * 3.0f));
         }
-        return finished;
+        return 1.0f;
+    }
+
+    private void enqueueLocomotionClip(String clipId, float rate, float blendTicks, boolean carry) {
+        Map<Integer, SkeletonAnimationResource> chunks = registry.regionsForClip(clipId);
+        if (!chunks.isEmpty()) {
+            regionQueue.enqueueMotion(
+                    chunks,
+                    MotionRegionQueue.REGION_LOWER,
+                    EnqueueOptions.status(rate, blendTicks, carry)
+            );
+        }
+    }
+
+    private static boolean isCyclicLocomotion(State state, String clipId) {
+        if (state == State.WALK || state == State.RUN) {
+            return true;
+        }
+        return "mvb".equals(clipId) || "mvl".equals(clipId) || "mvr".equals(clipId);
     }
 
     public State resolveDesiredState(int movementFlags, float ratio) {
         if ((movementFlags & MovementFlags.RESTING) != 0) {
             return State.REST;
         }
-
-        // Authentic FFXI ratio thresholds from motion.rs:
-        // if ratio > 1/3: if ratio * 3 <= 1.5 -> walk, else run.
-        // else if ratio > 1e-4: walk. else: idle/combat stand.
         if (ratio > (1.0f / 3.0f)) {
-            if (ratio * 3.0f <= 1.5f) {
-                return State.WALK;
-            } else {
-                return State.RUN;
-            }
-        } else if (ratio > 1e-4f) {
+            return (ratio * 3.0f <= 1.5f) ? State.WALK : State.RUN;
+        }
+        if (ratio > 1e-4f) {
             return State.WALK;
         }
-
         if ((movementFlags & MovementFlags.ENGAGED) != 0) {
             return State.COMBAT;
         }
         return State.IDLE;
     }
 
-    /**
-     * Computes the current world-space joint matrices for uploading to CharacterShader.
-     * Evaluates active debug override or smooth cross-fading when transitioning between live states.
-     */
     public Matrix4f[] computePoseMatrices() {
-        return switch (overrideMode) {
-            case T_POSE -> tPose;
-            case STATE -> {
-                Matrix4f[] transPose = transitionQueue.computeActivePoseMatrices();
-                if (transPose != null) {
-                    yield transPose;
-                }
-                CharacterAnimator forced = animators.get(overrideState);
-                yield forced != null ? forced.computePoseMatrices(overrideTime, overrideLooping) : tPose;
-            }
-            case CLIP -> overrideClipAnimator != null
-                    ? overrideClipAnimator.computePoseMatrices(overrideTime, overrideLooping)
-                    : tPose;
-            case AUTO -> {
-                Matrix4f[] transPose = transitionQueue.computeActivePoseMatrices();
-                yield transPose != null ? transPose : computeAutoPoseMatrices();
-            }
-        };
-    }
-
-    private Matrix4f[] computeAutoPoseMatrices() {
-        CharacterAnimator curr = animators.get(currentState);
-        CharacterAnimator target = animators.get(targetState);
-
-        if (target == null && curr == null) {
-            return tPose;
+        if (overrides.mode() != OverrideMode.AUTO) {
+            this.cachedPose = null;
+            this.poseDirty = true;
+            return overrides.computePoseMatrices(transitionQueue, registry, tPose);
         }
-        if (target == null) {
-            return curr.computePoseMatrices(currentTime);
+        if (!poseDirty && cachedPose != null) {
+            return cachedPose;
         }
-        if (curr == null || blendWeight >= 1.0f || curr == target) {
-            return target.computePoseMatrices(targetTime);
+        Matrix4f[] transPose = transitionQueue.computeActivePoseMatrices();
+        Matrix4f[] computed;
+        if (transPose != null) {
+            computed = transPose;
+        } else if (poseAnimator == null) {
+            computed = tPose;
+        } else {
+            computed = poseAnimator.computePoseMatrices(regionQueue.snapshot(), layerBlender);
         }
-
-        return curr.computeBlendedPoseMatrices(target, currentTime, targetTime, blendWeight);
-    }
-
-    // -------------------------------------------------------------------------
-    // Clip Pairing & Catalog
-    // -------------------------------------------------------------------------
-
-    private void rebuildAvailableClips() {
-        this.availableClips = LocomotionClipCatalog.buildAvailableClips(
-                baseSlot0Animations, baseSlot1Animations, extraAnimations);
-    }
-
-    static float computeClipDuration(
-            SkeletonAnimationResource lower,
-            SkeletonAnimationResource upper
-    ) {
-        return Math.max(computeSingleDuration(lower), computeSingleDuration(upper));
-    }
-
-    private static float computeSingleDuration(SkeletonAnimationResource anim) {
-        if (anim == null || anim.keyFrameDuration() <= 0.0f) {
-            return 0.0f;
-        }
-        int maxFrames = resolveFrameCount(anim);
-        if (maxFrames <= 1) {
-            return 0.0f;
-        }
-        return (float) ((maxFrames - 1) / (30.0 * anim.keyFrameDuration()));
-    }
-
-    /**
-     * Computes the playback timestamp corresponding to the last unique keyframe ({@code frameCount - 2})
-     * so one-shot playback holds the final pose instead of interpolating back toward frame 0.
-     */
-    private static double computeOneShotHoldTime(
-            SkeletonAnimationResource lower,
-            SkeletonAnimationResource upper
-    ) {
-        return Math.max(computeSingleOneShotHoldTime(lower), computeSingleOneShotHoldTime(upper));
-    }
-
-    private static double computeSingleOneShotHoldTime(SkeletonAnimationResource anim) {
-        if (anim == null || anim.keyFrameDuration() <= 0.0f) {
-            return 0.0;
-        }
-        int maxFrames = resolveFrameCount(anim);
-        if (maxFrames <= 2) {
-            return 0.0;
-        }
-        return (maxFrames - 2) / (30.0 * anim.keyFrameDuration());
-    }
-
-    private static int resolveFrameCount(SkeletonAnimationResource anim) {
-        int maxFrames = anim.frameCount();
-        for (JointAnimation ja : anim.jointAnimations()) {
-            if (ja != null && ja.frames().size() > maxFrames) {
-                maxFrames = ja.frames().size();
-            }
-        }
-        return maxFrames;
+        this.cachedPose = computed;
+        this.poseDirty = false;
+        return computed;
     }
 }

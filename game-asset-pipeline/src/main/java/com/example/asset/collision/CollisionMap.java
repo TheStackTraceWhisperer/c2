@@ -1,9 +1,7 @@
 package com.example.asset.collision;
 
 import com.example.asset.geometry.CollisionTriangle;
-import com.example.asset.geometry.Ray;
 import com.example.asset.geometry.RayHit;
-import com.example.asset.geometry.RayTriangleCollider;
 import com.example.asset.geometry.Vector3f;
 
 import java.util.ArrayList;
@@ -24,10 +22,10 @@ public final class CollisionMap {
 
     private final int numBlocksWide;
     private final int numBlocksLong;
-    private final int blockWidth;
-    private final int blockLength;
-    private final int subBlocksX;
-    private final int subBlocksZ;
+    final int blockWidth;
+    final int blockLength;
+    final int subBlocksX;
+    final int subBlocksZ;
     private final CollisionObjectGroup[][] grid;
 
     public CollisionMap(
@@ -55,22 +53,6 @@ public final class CollisionMap {
 
     public int numBlocksLong() {
         return numBlocksLong;
-    }
-
-    public int blockWidth() {
-        return blockWidth;
-    }
-
-    public int blockLength() {
-        return blockLength;
-    }
-
-    public int subBlocksX() {
-        return subBlocksX;
-    }
-
-    public int subBlocksZ() {
-        return subBlocksZ;
     }
 
     public int totalCellsX() {
@@ -173,62 +155,14 @@ public final class CollisionMap {
                 || blockWidth <= 0 || blockLength <= 0) {
             return List.of();
         }
-        float cellW = blockWidth / (float) subBlocksX;
-        float cellL = blockLength / (float) subBlocksZ;
-        float minCell = (cellW > 0.0f && cellL > 0.0f) ? Math.min(cellW, cellL) : 4.0f;
-        float stepSize = Math.max(1.0f, minCell * 0.5f);
-
-        float dx = x1 - x0;
-        float dz = z1 - z0;
-        float len = (float) Math.hypot(dx, dz);
-        int steps = len > 1e-4f ? Math.max(1, Math.min(128, (int) Math.ceil(len / stepSize))) : 1;
-
-        Set<CollisionObject> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-        List<CollisionObject> result = new ArrayList<>();
-        for (int s = 0; s <= steps; s++) {
-            float t = (float) s / (float) steps;
-            float sx = x0 + dx * t;
-            float sz = z0 + dz * t;
-            for (CollisionObjectGroup group : getNearbyGroups(new Vector3f(sx, 0.0f, sz), 1)) {
-                for (CollisionObject obj : group.collisionObjects()) {
-                    if (obj != null && seen.add(obj)) {
-                        result.add(obj);
-                    }
-                }
-            }
-        }
-        return result;
+        return CollisionMapSpatialIndex.collectObjectsAlongSegment(this, x0, z0, x1, z1);
     }
 
     /**
      * Returns all unique collision objects placed in this zone collision map, preserving grid encounter order.
      */
     public List<CollisionObject> allObjects() {
-        if (grid == null) {
-            return List.of();
-        }
-        Set<CollisionObject> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-        List<CollisionObject> result = new ArrayList<>();
-        int maxZ = Math.min(totalCellsZ(), grid.length);
-        for (int z = 0; z < maxZ; z++) {
-            CollisionObjectGroup[] row = grid[z];
-            if (row == null) {
-                continue;
-            }
-            int maxX = Math.min(totalCellsX(), row.length);
-            for (int x = 0; x < maxX; x++) {
-                CollisionObjectGroup group = row[x];
-                if (group == null) {
-                    continue;
-                }
-                for (CollisionObject obj : group.collisionObjects()) {
-                    if (obj != null && seen.add(obj)) {
-                        result.add(obj);
-                    }
-                }
-            }
-        }
-        return Collections.unmodifiableList(result);
+        return CollisionMapSpatialIndex.collectAllObjects(this, grid);
     }
 
     public List<CollisionTriangle> allWorldSpaceTriangles() {
@@ -242,12 +176,6 @@ public final class CollisionMap {
     /**
      * Casts a downward ray (+Y) at (position.x, position.y - rayHeightOffset, position.z) to find
      * the floor height beneath the position in native FFXI coordinates (-Y = Up, +Y = Down).
-     *
-     * @param position query location
-     * @param rayHeightOffset extra height subtracted from query Y to start raycast above ground (e.g. 2.0f)
-     * @param maxDistance maximum downward ray distance ({@link Float#POSITIVE_INFINITY} for unbounded)
-     * @param ignoreWalls whether to ignore vertical/wall triangles
-     * @return nearest floor RayHit if found
      */
     public Optional<RayHit> raycastFloor(
             Vector3f position,
@@ -255,8 +183,11 @@ public final class CollisionMap {
             float maxDistance,
             boolean ignoreWalls
     ) {
-        return raycastFloorInternal(position, rayHeightOffset, maxDistance, ignoreWalls)
-                .map(FloorHitResult::hit);
+        if (grid == null) {
+            return Optional.empty();
+        }
+        return CollisionMapQueries.raycastFloor(this, position, rayHeightOffset, maxDistance, ignoreWalls)
+                .map(CollisionMapQueries.FloorHitResult::hit);
     }
 
     /**
@@ -268,65 +199,11 @@ public final class CollisionMap {
             float rayHeightOffset,
             float maxDistance
     ) {
-        return raycastFloorInternal(position, rayHeightOffset, maxDistance, true)
-                .map(FloorHitResult::transform);
-    }
-
-    private record FloorHitResult(RayHit hit, CollisionTransform transform) {
-    }
-
-    private Optional<FloorHitResult> raycastFloorInternal(
-            Vector3f position,
-            float rayHeightOffset,
-            float maxDistance,
-            boolean ignoreWalls
-    ) {
-        if (grid == null || position == null
-                || !Float.isFinite(position.x()) || !Float.isFinite(position.y()) || !Float.isFinite(position.z())
-                || !Float.isFinite(rayHeightOffset) || Float.isNaN(maxDistance) || maxDistance < 0.0f) {
+        if (grid == null) {
             return Optional.empty();
         }
-
-        Vector3f rayOrigin = new Vector3f(position.x(), position.y() - rayHeightOffset, position.z());
-        Ray ray = Ray.downwards(rayOrigin);
-        Float maxDistBoxed = Float.isFinite(maxDistance) ? maxDistance : null;
-
-        List<CollisionObjectGroup> groups = getNearbyGroups(position, 1);
-        if (groups.isEmpty()) {
-            groups = getNearbyGroups(position, 2);
-        }
-
-        Set<CollisionObject> seenObjects = Collections.newSetFromMap(new IdentityHashMap<>());
-        RayHit closestHit = null;
-        CollisionTransform closestTransform = null;
-
-        for (CollisionObjectGroup group : groups) {
-            for (CollisionObject obj : group.collisionObjects()) {
-                if (obj == null || !seenObjects.add(obj)) {
-                    continue;
-                }
-                for (CollisionTriangle tri : obj.worldSpaceTriangles()) {
-                    if (ignoreWalls && (tri.flags().isHitWall() || tri.normal().y() > -WALL_NORMAL_Y_MAX)) {
-                        continue;
-                    }
-                    Optional<RayHit> hit = RayTriangleCollider.intersect(
-                            tri,
-                            ray.origin(),
-                            ray.direction(),
-                            false,
-                            maxDistBoxed
-                    );
-                    if (hit.isPresent()) {
-                        if (closestHit == null || hit.get().distance() < closestHit.distance()) {
-                            closestHit = hit.get();
-                            closestTransform = obj.transform();
-                        }
-                    }
-                }
-            }
-        }
-
-        return closestHit != null ? Optional.of(new FloorHitResult(closestHit, closestTransform)) : Optional.empty();
+        return CollisionMapQueries.raycastFloor(this, position, rayHeightOffset, maxDistance, true)
+                .map(CollisionMapQueries.FloorHitResult::transform);
     }
 
     /**
@@ -339,11 +216,6 @@ public final class CollisionMap {
 
     /**
      * Casts a ray along a 3D line segment between start and end to detect obstacle/wall collisions.
-     *
-     * @param start start point of the segment
-     * @param end end point of the segment
-     * @param wallsOnly whether to test only wall/barrier triangles ({@link #isWallTriangle(CollisionTriangle)})
-     * @return nearest RayHit along the segment if an obstacle is encountered
      */
     public Optional<RayHit> raycastSegment(Vector3f start, Vector3f end, boolean wallsOnly) {
         return raycastSegment(start, end, 0.0f, wallsOnly ? CollisionMap::isWallTriangle : null);
@@ -352,12 +224,6 @@ public final class CollisionMap {
     /**
      * Casts a ray along a 3D line segment between {@code start} and {@code end}, returning the closest
      * intersection whose distance from {@code start} is {@code >= minDistance}.
-     *
-     * @param start start point of the segment
-     * @param end end point of the segment
-     * @param minDistance minimum distance from {@code start} to accept a hit
-     * @param triangleFilter optional predicate to restrict tested world-space triangles (null tests all triangles)
-     * @return nearest matching RayHit along the segment if an intersection occurs
      */
     public Optional<RayHit> raycastSegment(
             Vector3f start,
@@ -365,42 +231,25 @@ public final class CollisionMap {
             float minDistance,
             Predicate<CollisionTriangle> triangleFilter
     ) {
-        if (grid == null || start == null || end == null
-                || !Float.isFinite(start.x()) || !Float.isFinite(start.y()) || !Float.isFinite(start.z())
-                || !Float.isFinite(end.x()) || !Float.isFinite(end.y()) || !Float.isFinite(end.z())
-                || !Float.isFinite(minDistance)) {
+        if (grid == null) {
             return Optional.empty();
         }
+        return CollisionMapSegmentRaycaster.raycastSegment(this, start, end, minDistance, triangleFilter);
+    }
 
-        Vector3f diff = end.sub(start);
-        float len = diff.length();
-        if (len < 1e-5f) {
+    /**
+     * Casts a camera-visibility ray along {@code start} to {@code end}, skipping triangles marked
+     * {@code isCameraPassThrough} and respecting open/closed door volumes in {@code dynamicRegistry}.
+     */
+    public Optional<RayHit> raycastCameraSegment(
+            Vector3f start,
+            Vector3f end,
+            float minDistance,
+            DynamicCollisionRegistry dynamicRegistry
+    ) {
+        if (grid == null) {
             return Optional.empty();
         }
-        Vector3f dir = diff.div(len);
-
-        List<CollisionObject> objects = getObjectsAlongSegment(start.x(), start.z(), end.x(), end.z());
-        RayHit closestHit = null;
-
-        for (CollisionObject obj : objects) {
-            for (CollisionTriangle tri : obj.worldSpaceTriangles()) {
-                if (triangleFilter != null && !triangleFilter.test(tri)) {
-                    continue;
-                }
-                Optional<RayHit> hit = RayTriangleCollider.intersect(
-                        tri,
-                        start,
-                        dir,
-                        false,
-                        len
-                );
-                if (hit.isPresent() && hit.get().distance() >= minDistance) {
-                    if (closestHit == null || hit.get().distance() < closestHit.distance()) {
-                        closestHit = hit.get();
-                    }
-                }
-            }
-        }
-        return Optional.ofNullable(closestHit);
+        return CollisionMapSegmentRaycaster.raycastCameraSegment(this, start, end, minDistance, dynamicRegistry);
     }
 }

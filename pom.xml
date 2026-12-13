@@ -38,11 +38,20 @@
     <fabric8.version>6.13.4</fabric8.version>
     <lwjgl.version>3.4.2</lwjgl.version>
     <imgui.version>1.86.11</imgui.version>
+    <enforcer.version>3.7.0</enforcer.version>
+    <extra-enforcer-rules.version>1.13.0</extra-enforcer-rules.version>
+    <jspecify.version>1.0.1</jspecify.version>
+    <errorprone.version>2.53.0</errorprone.version>
+    <nullaway.version>0.14.4</nullaway.version>
+    <spotbugs-maven-plugin.version>4.10.5.0</spotbugs-maven-plugin.version>
+    <spotbugs.version>4.10.5</spotbugs.version>
+    <jacoco.version>0.8.16</jacoco.version>
+    <argLine></argLine>
     <exec.skip>true</exec.skip>
     <exclude.requires-retail-assets>requires-retail-assets</exclude.requires-retail-assets>
     <exclude.requires-docker>requires-docker</exclude.requires-docker>
     <exclude.requires-cluster>requires-cluster</exclude.requires-cluster>
-    <pmd.rulesets>${session.executionRootDirectory}/config/pmd-strict.xml</pmd.rulesets>
+    <pmd.rulesets>${maven.multiModuleProjectDirectory}/.mvn/pmd-strict.xml</pmd.rulesets>
     <pmd.includes>**/*.java</pmd.includes>
     <pmd.includeTests>false</pmd.includeTests>
     <pmd.excludeRoot>${project.build.directory}/pmd-no-exclude</pmd.excludeRoot>
@@ -138,6 +147,13 @@
         <version>1.10.9</version>
       </dependency>
 
+      <!-- Nullability Annotations -->
+      <dependency>
+        <groupId>org.jspecify</groupId>
+        <artifactId>jspecify</artifactId>
+        <version>${jspecify.version}</version>
+      </dependency>
+
       <!-- Testing & Architectural Validation -->
       <dependency>
         <groupId>com.tngtech.archunit</groupId>
@@ -160,6 +176,13 @@
     </dependencies>
   </dependencyManagement>
 
+  <dependencies>
+    <dependency>
+      <groupId>org.jspecify</groupId>
+      <artifactId>jspecify</artifactId>
+    </dependency>
+  </dependencies>
+
   <build>
     <extensions>
       <!-- Detects OS & Architecture to populate ${os.detected.classifier} for Netty QUIC & LWJGL -->
@@ -178,6 +201,7 @@
           <configuration>
             <release>${release.version}</release>
             <parameters>true</parameters>
+            <fork>true</fork>
             <annotationProcessorPaths combine.children="override">
               <path>
                 <groupId>org.projectlombok</groupId>
@@ -189,7 +213,32 @@
                 <artifactId>micronaut-inject-java</artifactId>
                 <version>${micronaut.core.version}</version>
               </path>
+              <path>
+                <groupId>com.google.errorprone</groupId>
+                <artifactId>error_prone_core</artifactId>
+                <version>${errorprone.version}</version>
+              </path>
+              <path>
+                <groupId>com.uber.nullaway</groupId>
+                <artifactId>nullaway</artifactId>
+                <version>${nullaway.version}</version>
+              </path>
             </annotationProcessorPaths>
+            <compilerArgs>
+              <arg>-XDcompilePolicy=simple</arg>
+              <arg>--should-stop=ifError=FLOW</arg>
+              <arg>-Xplugin:ErrorProne -Xep:NullAway:ERROR -XepOpt:NullAway:JSpecifyMode=true -XepOpt:NullAway:OnlyNullMarked=true</arg>
+              <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED</arg>
+              <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.file=ALL-UNNAMED</arg>
+              <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.main=ALL-UNNAMED</arg>
+              <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.model=ALL-UNNAMED</arg>
+              <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.parser=ALL-UNNAMED</arg>
+              <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.processing=ALL-UNNAMED</arg>
+              <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.tree=ALL-UNNAMED</arg>
+              <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED</arg>
+              <arg>-J--add-opens=jdk.compiler/com.sun.tools.javac.code=ALL-UNNAMED</arg>
+              <arg>-J--add-opens=jdk.compiler/com.sun.tools.javac.comp=ALL-UNNAMED</arg>
+            </compilerArgs>
           </configuration>
         </plugin>
         <plugin>
@@ -201,7 +250,7 @@
           <groupId>org.apache.maven.plugins</groupId>
           <artifactId>maven-surefire-plugin</artifactId>
           <configuration>
-            <argLine>-Dio.netty.leakDetection.level=PARANOID -Djdk.tracePinnedThreads=full</argLine>
+            <argLine>@{argLine} -Dio.netty.leakDetection.level=PARANOID -Djdk.tracePinnedThreads=full</argLine>
             <excludes>
               <exclude>**/*IT.java</exclude>
             </excludes>
@@ -212,12 +261,57 @@
           <groupId>org.apache.maven.plugins</groupId>
           <artifactId>maven-failsafe-plugin</artifactId>
           <configuration>
-            <argLine>-Dio.netty.leakDetection.level=PARANOID -Djdk.tracePinnedThreads=full</argLine>
+            <argLine>@{argLine} -Dio.netty.leakDetection.level=PARANOID -Djdk.tracePinnedThreads=full</argLine>
             <includes>
               <include>**/*IT.java</include>
             </includes>
             <excludedGroups>${exclude.requires-retail-assets},${exclude.requires-docker},${exclude.requires-cluster}</excludedGroups>
           </configuration>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-clean-plugin</artifactId>
+          <version>3.2.0</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-site-plugin</artifactId>
+          <version>3.12.1</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-enforcer-plugin</artifactId>
+          <version>${enforcer.version}</version>
+          <dependencies>
+            <dependency>
+              <groupId>org.codehaus.mojo</groupId>
+              <artifactId>extra-enforcer-rules</artifactId>
+              <version>${extra-enforcer-rules.version}</version>
+            </dependency>
+          </dependencies>
+        </plugin>
+        <plugin>
+          <groupId>com.github.spotbugs</groupId>
+          <artifactId>spotbugs-maven-plugin</artifactId>
+          <version>${spotbugs-maven-plugin.version}</version>
+          <configuration>
+            <effort>Max</effort>
+            <threshold>Medium</threshold>
+            <failOnError>true</failOnError>
+            <excludeFilterFile>${maven.multiModuleProjectDirectory}/.mvn/spotbugs-exclude.xml</excludeFilterFile>
+          </configuration>
+          <dependencies>
+            <dependency>
+              <groupId>com.github.spotbugs</groupId>
+              <artifactId>spotbugs</artifactId>
+              <version>${spotbugs.version}</version>
+            </dependency>
+          </dependencies>
+        </plugin>
+        <plugin>
+          <groupId>org.jacoco</groupId>
+          <artifactId>jacoco-maven-plugin</artifactId>
+          <version>${jacoco.version}</version>
         </plugin>
         <plugin>
           <groupId>org.apache.maven.plugins</groupId>
@@ -246,12 +340,67 @@
     <plugins>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>enforce-build-guardrails</id>
+            <phase>validate</phase>
+            <goals>
+              <goal>enforce</goal>
+            </goals>
+            <configuration>
+              <rules>
+                <requirePluginVersions/>
+                <requireUpperBoundDeps/>
+                <banDuplicateClasses>
+                  <findAllDuplicates>true</findAllDuplicates>
+                  <ignoreWhenIdentical>true</ignoreWhenIdentical>
+                </banDuplicateClasses>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-failsafe-plugin</artifactId>
         <executions>
           <execution>
             <goals>
               <goal>integration-test</goal>
               <goal>verify</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.jacoco</groupId>
+        <artifactId>jacoco-maven-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>prepare-agent</id>
+            <goals>
+              <goal>prepare-agent</goal>
+            </goals>
+          </execution>
+          <execution>
+            <id>report</id>
+            <phase>test</phase>
+            <goals>
+              <goal>report</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>com.github.spotbugs</groupId>
+        <artifactId>spotbugs-maven-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>spotbugs-check</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>check</goal>
             </goals>
           </execution>
         </executions>

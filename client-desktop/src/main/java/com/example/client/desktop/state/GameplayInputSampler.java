@@ -32,15 +32,24 @@ public final class GameplayInputSampler {
         boolean keyD = false;
         boolean keySpace = false;
         boolean rightMouseDown = false;
+        boolean walkToggle = false;
+        boolean autorunToggle = false;
         if (windowHandle != 0L) {
-            keyW = GLFW.glfwGetKey(windowHandle, GLFW.GLFW_KEY_W) == GLFW.GLFW_PRESS;
-            keyS = GLFW.glfwGetKey(windowHandle, GLFW.GLFW_KEY_S) == GLFW.GLFW_PRESS;
-            keyD = GLFW.glfwGetKey(windowHandle, GLFW.GLFW_KEY_D) == GLFW.GLFW_PRESS;
-            keyA = GLFW.glfwGetKey(windowHandle, GLFW.GLFW_KEY_A) == GLFW.GLFW_PRESS;
-            keySpace = GLFW.glfwGetKey(windowHandle, GLFW.GLFW_KEY_SPACE) == GLFW.GLFW_PRESS;
+            keyW = isKeyPressed(windowHandle, GLFW.GLFW_KEY_W);
+            keyS = isKeyPressed(windowHandle, GLFW.GLFW_KEY_S);
+            keyD = isKeyPressed(windowHandle, GLFW.GLFW_KEY_D);
+            keyA = isKeyPressed(windowHandle, GLFW.GLFW_KEY_A);
+            keySpace = isKeyPressed(windowHandle, GLFW.GLFW_KEY_SPACE);
             rightMouseDown = GLFW.glfwGetMouseButton(windowHandle, GLFW.GLFW_MOUSE_BUTTON_RIGHT) == GLFW.GLFW_PRESS;
+            walkToggle = isKeyPressed(windowHandle, GLFW.GLFW_KEY_Z)
+                    || isKeyPressed(windowHandle, GLFW.GLFW_KEY_KP_DIVIDE);
+            autorunToggle = isKeyPressed(windowHandle, GLFW.GLFW_KEY_R)
+                    || isKeyPressed(windowHandle, GLFW.GLFW_KEY_KP_7);
         }
-        return combine(keyW, keyS, keyA, keyD, keySpace, rightMouseDown, uiWantsMouse, gamepad);
+        return combine(
+                keyW, keyS, keyA, keyD, keySpace, rightMouseDown, uiWantsMouse, gamepad,
+                walkToggle, autorunToggle
+        );
     }
 
     /**
@@ -56,22 +65,29 @@ public final class GameplayInputSampler {
             boolean uiWantsMouse,
             GamepadSnapshot gamepad
     ) {
-        float forward = 0.0f;
-        float strafe = 0.0f;
-        if (keyW) {
-            forward += 1.0f;
-        }
-        if (keyS) {
-            forward -= 1.0f;
-        }
-        if (keyD) {
-            strafe += 1.0f;
-        }
-        if (keyA) {
-            strafe -= 1.0f;
-        }
+        return combine(keyW, keyS, keyA, keyD, keySpace, rightMouseDown, uiWantsMouse, gamepad, false, false);
+    }
+
+    /**
+     * Purely combines discrete keyboard/mouse flags, mode toggles, and a {@link GamepadSnapshot}.
+     */
+    public static MovementInput combine(
+            boolean keyW,
+            boolean keyS,
+            boolean keyA,
+            boolean keyD,
+            boolean keySpace,
+            boolean rightMouseDown,
+            boolean uiWantsMouse,
+            GamepadSnapshot gamepad,
+            boolean walkToggle,
+            boolean autorunToggle
+    ) {
+        float forward = (keyW ? 1.0f : 0.0f) - (keyS ? 1.0f : 0.0f);
+        float strafe = (keyD ? 1.0f : 0.0f) - (keyA ? 1.0f : 0.0f);
         boolean jump = keySpace;
         boolean strafing = !uiWantsMouse && rightMouseDown;
+        boolean autorun = autorunToggle;
 
         if (gamepad != null && gamepad.connected()) {
             forward += gamepad.moveY();
@@ -81,10 +97,15 @@ public final class GameplayInputSampler {
             }
             if (gamepad.strafeLeft()) {
                 strafe -= 1.0f;
+                autorun = true;
             }
             jump |= gamepad.jumpPressed();
             strafing |= gamepad.leftTrigger() > TRIGGER_STRAFE_THRESHOLD;
         }
-        return new MovementInput(forward, strafe, jump, strafing);
+        return new MovementInput(forward, strafe, jump, strafing, walkToggle, autorun);
+    }
+
+    private static boolean isKeyPressed(long windowHandle, int key) {
+        return GLFW.glfwGetKey(windowHandle, key) == GLFW.GLFW_PRESS;
     }
 }

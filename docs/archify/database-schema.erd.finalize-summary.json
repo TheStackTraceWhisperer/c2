@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "erd",
+  "quality": "standard",
+  "specification": {
+    "path": "/home/samuel/projects/c2/docs/archify/candidates/database-schema.json",
+    "sha256": "a7c858d805e8c8aaf5e95ca2ef515f942fa44aca68e391be4690d3978a4f3ee8",
+    "bytes": 12657
+  },
+  "artifact": {
+    "path": "/home/samuel/projects/c2/docs/archify/database-schema.erd.html",
+    "sha256": "3af4dabeb0e797ae6499f7b9bf860f48d7e4fe8a6824c575dcf8e7c01f022440",
+    "bytes": 1010655
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/home/samuel/projects/c2/docs/archify/database-schema.erd.finalize.json",
+    "summaryReceipt": "/home/samuel/projects/c2/docs/archify/database-schema.erd.finalize-summary.json",
+    "browserCheckReceipt": "/home/samuel/projects/c2/docs/archify/database-schema.erd.browser-check.json"
+  },
+  "repositoryReferences": {
+    "status": "verified",
+    "revision": "db7d87f8f5e65669822da5b5ce84e43c2da3e076",
+    "count": 10
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.3.4",
+    "availableVersion": "3.3.4",
+    "releaseNotes": null,
+    "checkedAt": "2026-12-03T13:41:39.966Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 4203,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  },
+  "visualReviewRecommendation": {
+    "action": "inspect-route-readability",
+    "signals": {
+      "routesOverSuggestedBends": 3
+    },
+    "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
+    "affectedRoutes": {
+      "crossings": [],
+      "detours": [
+        {
+          "relationship": {
+            "id": "npc_zone",
+            "from": "game_npc_list",
+            "to": "game_zones",
+            "label": "spawns in",
+            "collectionIndex": 2,
+            "artifactIndex": 3
+          },
+          "bends": 3,
+          "stretch": 1.064,
+          "directCorridorBlockers": [
+            {
+              "id": "game_zone_lines",
+              "label": "game.zone_lines",
+              "box": [
+                32,
+                316,
+                240,
+                476
+              ]
+            }
+          ]
+        },
+        {
+          "relationship": {
+            "id": "char_account",
+            "from": "player_characters",
+            "to": "player_accounts",
+            "label": "owned by",
+            "collectionIndex": 4,
+            "artifactIndex": 5
+          },
+          "bends": 3,
+          "stretch": 1.058,
+          "directCorridorBlockers": [
+            {
+              "id": "player_active_sessions",
+              "label": "player.active_sessions",
+              "box": [
+                400,
+                316,
+                240,
+                156
+              ]
+            }
+          ]
+        },
+        {
+          "relationship": {
+            "id": "inst_zone",
+            "from": "infra_zone_instances",
+            "to": "game_zones",
+            "label": "serves",
+            "collectionIndex": 10,
+            "artifactIndex": 11
+          },
+          "bends": 4,
+          "stretch": 1.278
+        }
+      ],
+      "truncated": false
+    },
+    "repair": "Advisory only: this mode places or routes these relationships itself. Report them; do not remove relationships or meaning to reduce crossings."
+  }
+}

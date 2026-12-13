@@ -83,13 +83,18 @@ public final class ZoneInteractionParser {
             String destId = (destIdRaw.isEmpty() || isAllNullChars(destIdRaw)) ? null : destIdRaw;
 
             int param = reader.nextI32();
+            int flagsPos = reader.position();
+            int flags = reader.nextI32();
+            reader.position(flagsPos);
             int terrainFlags = reader.nextU16();
             int mapId = reader.nextU16();
 
-            // Skip ev0 (2 bytes) + ev1 (2 bytes) + unk (4 bytes) + unk (4 bytes) = 12 bytes
-            reader.skip(12);
+            short floor0 = (short) reader.nextU16();
+            short floor1 = (short) reader.nextU16();
+            reader.skip(8);
 
-            list.add(new ZoneInteraction(position, orientation, size, sourceId, destId, param, mapId));
+            list.add(new ZoneInteraction(position, orientation, size, sourceId, destId, param, mapId,
+                    flags, floor0, floor1));
         }
 
         return list;

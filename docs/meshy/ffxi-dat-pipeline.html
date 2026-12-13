@@ -1,0 +1,1923 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Meshy.ai to FFXI .DAT Pipeline — Engine Compatibility Guide</title>
+  <style>
+    :root {
+      --bg-page: #0b0f17;
+      --bg-surface: #111827;
+      --bg-surface-2: #161f31;
+      --bg-code: #0d1320;
+      --bg-code-header: #141c2e;
+      --border: #222e46;
+      --border-strong: #324364;
+      --text-primary: #e5ecf6;
+      --text-secondary: #9aa9c3;
+      --text-muted: #6f819f;
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.12);
+      --accent-2: #818cf8;
+      --green: #34d399;
+      --green-soft: rgba(52, 211, 153, 0.14);
+      --amber: #fbbf24;
+      --amber-soft: rgba(251, 191, 36, 0.13);
+      --red: #f87171;
+      --red-soft: rgba(248, 113, 113, 0.13);
+      --purple: #c084fc;
+      --purple-soft: rgba(192, 132, 252, 0.14);
+      --shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+      --sidebar-w: 295px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+
+      --hl-keyword: #c792ea;
+      --hl-string: #a5e844;
+      --hl-number: #f78c6c;
+      --hl-comment: #677694;
+      --hl-attr: #7fdbca;
+      --hl-title: #82aaff;
+      --hl-builtin: #ffcb6b;
+      --hl-variable: #f07178;
+      --hl-punct: #89ddff;
+    }
+
+    html[data-theme="light"] {
+      --bg-page: #f8fafc;
+      --bg-surface: #ffffff;
+      --bg-surface-2: #f1f5f9;
+      --bg-code: #f6f8fb;
+      --bg-code-header: #eaf0f7;
+      --border: #dce4ef;
+      --border-strong: #bfd0e4;
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --accent: #0284c7;
+      --accent-soft: rgba(2, 132, 199, 0.10);
+      --accent-2: #4f46e5;
+      --green: #059669;
+      --green-soft: rgba(5, 150, 105, 0.11);
+      --amber: #b45309;
+      --amber-soft: rgba(180, 83, 9, 0.10);
+      --red: #dc2626;
+      --red-soft: rgba(220, 38, 38, 0.10);
+      --purple: #7c3aed;
+      --purple-soft: rgba(124, 58, 237, 0.10);
+      --shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+
+      --hl-keyword: #7c3aed;
+      --hl-string: #15803d;
+      --hl-number: #c2410c;
+      --hl-comment: #64748b;
+      --hl-attr: #0f766e;
+      --hl-title: #1d4ed8;
+      --hl-builtin: #b45309;
+      --hl-variable: #be123c;
+      --hl-punct: #0369a1;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; scroll-padding-top: 84px; }
+
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      background: var(--bg-page);
+      color: var(--text-primary);
+      line-height: 1.65;
+      font-size: 15.5px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code, pre { font-family: var(--font-mono); }
+
+    :not(pre) > code {
+      background: var(--bg-surface-2);
+      border: 1px solid var(--border);
+      padding: 0.14em 0.42em;
+      border-radius: 5px;
+      font-size: 0.87em;
+      color: var(--accent);
+      word-break: break-word;
+    }
+
+    .topbar {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      height: 62px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      z-index: 60;
+      backdrop-filter: blur(8px);
+    }
+
+    .topbar-left { display: flex; align-items: center; gap: 12px; }
+    .menu-btn {
+      display: none;
+      background: var(--bg-surface-2);
+      border: 1px solid var(--border);
+      color: var(--text-primary);
+      padding: 6px 10px;
+      border-radius: 7px;
+      cursor: pointer;
+      font-size: 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.01em;
+      color: var(--text-primary);
+    }
+
+    .brand-badge {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--purple-soft);
+      color: var(--purple);
+      border: 1px solid rgba(192, 132, 252, 0.28);
+    }
+
+    .topbar-right { display: flex; align-items: center; gap: 10px; }
+
+    .nav-pill-link {
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 8px;
+      background: var(--bg-surface-2);
+      border: 1px solid var(--border);
+      color: var(--text-primary);
+      transition: border-color 0.15s ease;
+    }
+    .nav-pill-link:hover { border-color: var(--accent); text-decoration: none; }
+
+    .theme-toggle {
+      background: var(--bg-surface-2);
+      border: 1px solid var(--border);
+      color: var(--text-primary);
+      padding: 6px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: border-color 0.15s ease;
+    }
+    .theme-toggle:hover { border-color: var(--accent); }
+
+    .layout { display: flex; padding-top: 62px; min-height: 100vh; }
+
+    .sidebar {
+      position: fixed;
+      top: 62px; left: 0; bottom: 0;
+      width: var(--sidebar-w);
+      background: var(--bg-surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      z-index: 50;
+      transition: transform 0.22s ease;
+    }
+
+    .sidebar-search {
+      padding: 14px 14px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .sidebar-search input {
+      width: 100%;
+      background: var(--bg-page);
+      color: var(--text-primary);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 11px;
+      font-size: 13.5px;
+      outline: none;
+    }
+    .sidebar-search input:focus { border-color: var(--accent); }
+
+    .sidebar-nav { overflow-y: auto; padding: 12px 10px 32px; flex: 1; }
+    .nav-group { margin-bottom: 16px; }
+    .nav-group-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      padding: 4px 10px;
+      margin-bottom: 4px;
+    }
+
+    .nav-link {
+      display: block;
+      padding: 6px 10px;
+      border-radius: 7px;
+      color: var(--text-secondary);
+      font-size: 13.5px;
+      font-weight: 500;
+      transition: background 0.12s, color 0.12s;
+    }
+    .nav-link:hover { background: var(--bg-surface-2); color: var(--text-primary); text-decoration: none; }
+    .nav-link.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+    .nav-link.sub { padding-left: 22px; font-size: 13px; color: var(--text-muted); }
+    .nav-link.sub.active { color: var(--accent); }
+
+    .main {
+      margin-left: var(--sidebar-w);
+      flex: 1;
+      min-width: 0;
+      padding: 36px 40px 80px;
+    }
+
+    .content-container { max-width: 980px; margin: 0 auto; }
+
+    .hero {
+      background: linear-gradient(135deg, rgba(192, 132, 252, 0.10), rgba(56, 189, 248, 0.08));
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 30px 32px;
+      margin-bottom: 36px;
+    }
+
+    .hero h1 { margin: 0 0 10px; font-size: 30px; line-height: 1.2; letter-spacing: -0.02em; }
+    .hero p { margin: 0 0 18px; color: var(--text-secondary); font-size: 16px; }
+    .hero-meta { display: flex; flex-wrap: wrap; gap: 10px; }
+
+    .meta-chip {
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+    }
+
+    section.doc-section {
+      margin-bottom: 54px;
+      padding-bottom: 26px;
+      border-bottom: 1px solid var(--border);
+    }
+    section.doc-section:last-of-type { border-bottom: none; }
+
+    h2 { font-size: 24px; letter-spacing: -0.015em; margin: 0 0 14px; }
+    h3 { font-size: 18.5px; margin: 28px 0 10px; letter-spacing: -0.01em; }
+    h4 { font-size: 15.5px; margin: 20px 0 8px; color: var(--text-primary); }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 16px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+
+    .callout {
+      border: 1px solid var(--border);
+      border-left-width: 4px;
+      border-radius: 10px;
+      padding: 14px 18px;
+      margin: 18px 0;
+      background: var(--bg-surface);
+    }
+    .callout-title {
+      font-weight: 700;
+      font-size: 13.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 6px;
+    }
+    .callout p:last-child, .callout ul:last-child { margin-bottom: 0; }
+    .callout-info { border-left-color: var(--accent); background: var(--accent-soft); }
+    .callout-info .callout-title { color: var(--accent); }
+    .callout-tip { border-left-color: var(--green); background: var(--green-soft); }
+    .callout-tip .callout-title { color: var(--green); }
+    .callout-warn { border-left-color: var(--amber); background: var(--amber-soft); }
+    .callout-warn .callout-title { color: var(--amber); }
+    .callout-danger { border-left-color: var(--red); background: var(--red-soft); }
+    .callout-danger .callout-title { color: var(--red); }
+
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin: 16px 0 22px;
+      background: var(--bg-surface);
+    }
+
+    table { width: 100%; border-collapse: collapse; font-size: 14px; text-align: left; }
+    th {
+      background: var(--bg-surface-2);
+      color: var(--text-secondary);
+      font-weight: 700;
+      font-size: 12.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    td { padding: 11px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    tr:last-child td { border-bottom: none; }
+
+    .math-box {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 20px;
+      margin: 16px 0 20px;
+      font-family: var(--font-mono);
+      font-size: 13.5px;
+      line-height: 1.7;
+      overflow-x: auto;
+    }
+
+    .diagram-box {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+      margin: 20px 0;
+      overflow-x: auto;
+    }
+
+    .code-group, .code-single {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      margin: 16px 0 22px;
+      background: var(--bg-code);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15);
+    }
+
+    .code-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--bg-code-header);
+      border-bottom: 1px solid var(--border);
+      padding: 6px 12px;
+      gap: 10px;
+    }
+
+    .code-tabs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+
+    .code-tab {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+    .code-tab:hover { color: var(--text-primary); background: rgba(255, 255, 255, 0.05); }
+    .code-tab.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: rgba(56, 189, 248, 0.3);
+    }
+
+    .code-label {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .copy-btn {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .copy-btn:hover { color: var(--text-primary); border-color: var(--accent); }
+    .copy-btn.copied { color: var(--green); border-color: var(--green); background: var(--green-soft); }
+
+    .code-panel { display: none; }
+    .code-panel.active { display: block; }
+
+    pre {
+      margin: 0;
+      padding: 16px 18px;
+      overflow-x: auto;
+      font-size: 13.5px;
+      line-height: 1.55;
+      tab-size: 2;
+      color: var(--text-primary);
+    }
+    pre code { background: none; border: none; padding: 0; color: inherit; font-size: inherit; }
+
+    .hljs { background: transparent; color: var(--text-primary); }
+    .hljs-keyword, .hljs-selector-tag, .hljs-meta .hljs-keyword { color: var(--hl-keyword); font-weight: 600; }
+    .hljs-string, .hljs-doctag, .hljs-regexp { color: var(--hl-string); }
+    .hljs-number, .hljs-literal { color: var(--hl-number); }
+    .hljs-comment, .hljs-quote { color: var(--hl-comment); font-style: italic; }
+    .hljs-attr, .hljs-attribute, .hljs-property { color: var(--hl-attr); }
+    .hljs-title, .hljs-title\.function_, .hljs-section { color: var(--hl-title); }
+    .hljs-built_in, .hljs-type, .hljs-class .hljs-title { color: var(--hl-builtin); }
+    .hljs-variable, .hljs-template-variable, .hljs-params { color: var(--hl-variable); }
+    .hljs-punctuation, .hljs-operator { color: var(--hl-punct); }
+
+    footer {
+      margin-top: 60px;
+      padding-top: 22px;
+      border-top: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: 13.5px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .sidebar-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.55);
+      z-index: 45;
+    }
+
+    @media (max-width: 980px) {
+      .menu-btn { display: inline-flex; }
+      .sidebar { transform: translateX(-100%); }
+      .sidebar.open { transform: translateX(0); box-shadow: var(--shadow); }
+      .sidebar-backdrop.open { display: block; }
+      .main { margin-left: 0; padding: 24px 18px 64px; }
+      .hero { padding: 22px 20px; }
+      .hero h1 { font-size: 24px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <button class="menu-btn" id="menuToggle" aria-label="Toggle navigation">&#9776;</button>
+      <div class="brand">
+        <span>Meshy.ai &rarr; FFXI .DAT Pipeline</span>
+        <span class="brand-badge">Engine Architecture</span>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <a class="nav-pill-link" href="index.html">&larr; Meshy API Guide</a>
+      <button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle light or dark theme">
+        <span id="themeIcon">&#9728;</span>
+        <span id="themeLabel">Light Mode</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
+  <div class="layout">
+    <aside class="sidebar" id="sidebar" aria-label="Documentation Navigation">
+      <div class="sidebar-search">
+        <input type="search" id="navFilter" placeholder="Filter sections (e.g. S2A, rotate270)..." aria-label="Filter navigation sections" />
+      </div>
+      <nav class="sidebar-nav" id="sidebarNav">
+        <div class="nav-group">
+          <div class="nav-group-title">Engine Contract</div>
+          <a class="nav-link" href="#overview">Overview &amp; Data Flow</a>
+          <a class="nav-link sub" href="#engine-contract">glTF vs. FFXI Engine Matrix</a>
+          <a class="nav-link" href="#meshy-prep">Meshy Export Requirements</a>
+          <a class="nav-link" href="#dat-container">DAT Container &amp; Sections</a>
+          <a class="nav-link" href="#coordinate-math">Coordinate System &amp; Winding</a>
+        </div>
+        <div class="nav-group">
+          <div class="nav-group-title">Binary Conversion Stages</div>
+          <a class="nav-link" href="#stage-1-textures">Stage 1: S20_Texture (0x20)</a>
+          <a class="nav-link" href="#stage-2-skeleton">Stage 2: S29_Skeleton (0x29)</a>
+          <a class="nav-link" href="#stage-3-mesh">Stage 3: S2A_SkeletonMesh (0x2A)</a>
+          <a class="nav-link" href="#stage-4-animations">Stage 4: S2B_SkeletonAnimation (0x2B)</a>
+        </div>
+        <div class="nav-group">
+          <div class="nav-group-title">Implementation &amp; Loading</div>
+          <a class="nav-link" href="#full-converter">Complete Python Converter</a>
+          <a class="nav-link" href="#engine-integration">Engine Loading &amp; Integration</a>
+          <a class="nav-link" href="#troubleshooting">Troubleshooting Symptoms</a>
+        </div>
+      </nav>
+    </aside>
+
+    <main class="main">
+      <div class="content-container">
+        <div class="hero">
+          <h1>Converting Meshy.ai Outputs into Engine-Compatible FFXI <code>.DAT</code> Assets</h1>
+          <p>
+            End-to-end binary specification and converter workflow tailored to this codebase's
+            <code>game-asset-pipeline</code> (<code>DatParser</code>, <code>TextureDecoder</code>) and
+            <code>client-desktop</code> (<code>CharacterModelLoader</code>, <code>CharacterAnimator</code>,
+            <code>CharacterMeshBuffer</code>, <code>CharacterShader</code>).
+          </p>
+          <div class="hero-meta">
+            <span class="meta-chip">Input: Meshy <code>rigged.glb</code> + Animation GLBs</span>
+            <span class="meta-chip">Output: Unencrypted Character <code>.DAT</code></span>
+            <span class="meta-chip">Max Joints: <code>128</code> (2 weights/vertex)</span>
+            <span class="meta-chip">Loader: <code>CharacterModelLoader.loadStandaloneDat</code></span>
+          </div>
+        </div>
+
+        <!-- SECTION 1: OVERVIEW -->
+        <section class="doc-section" id="overview">
+          <h2>Overview &amp; End-to-End Conversion Flow</h2>
+          <p>
+            Our client renders characters using FFXI's native skeletal binary format parsed by <code>com.ffxi.parser.DatParser</code>
+            and uploaded to OpenGL via <code>CharacterMeshBuffer</code>, <code>CharacterTextureLoader</code>, and <code>CharacterAnimator</code>.
+            Because Meshy outputs standard glTF 2.0 (<code>.glb</code>) assets while our engine expects FFXI's local-bone-space
+            <code>S29</code>/<code>S2A</code>/<code>S2B</code>/<code>S20</code> chunks, we convert Meshy's GLBs offline into a standalone
+            character <code>.DAT</code> file.
+          </p>
+
+          <div class="diagram-box" aria-label="Meshy GLB to FFXI DAT Architecture Diagram">
+            <svg viewBox="0 0 960 270" width="100%" height="auto" role="img" aria-labelledby="datPipelineTitle">
+              <title id="datPipelineTitle">Meshy.ai GLB to FFXI .DAT Conversion Pipeline</title>
+              <defs>
+                <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8" />
+                </marker>
+              </defs>
+
+              <!-- Inputs -->
+              <rect x="14" y="20" width="170" height="230" rx="12" fill="rgba(56,189,248,0.08)" stroke="#38bdf8" stroke-width="1.5" />
+              <text x="99" y="48" text-anchor="middle" fill="currentColor" font-size="13.5" font-weight="700">Meshy Outputs</text>
+              <text x="99" y="76" text-anchor="middle" fill="#9aa9c3" font-size="11.5">rigged.glb</text>
+              <text x="99" y="96" text-anchor="middle" fill="#9aa9c3" font-size="11.5">(mesh + skin + baseColor)</text>
+              <text x="99" y="130" text-anchor="middle" fill="#9aa9c3" font-size="11.5">anim_walk.glb</text>
+              <text x="99" y="150" text-anchor="middle" fill="#9aa9c3" font-size="11.5">anim_run.glb</text>
+              <text x="99" y="170" text-anchor="middle" fill="#9aa9c3" font-size="11.5">animations.glb (idle...)</text>
+              <text x="99" y="206" text-anchor="middle" fill="#38bdf8" font-size="11">Optional PBR Maps</text>
+              <text x="99" y="224" text-anchor="middle" fill="#6f819f" font-size="10.5">(baked into diffuse)</text>
+
+              <!-- Stage Boxes -->
+              <rect x="225" y="18" width="245" height="52" rx="9" fill="rgba(192,132,252,0.10)" stroke="#c084fc" stroke-width="1.4" />
+              <text x="347" y="40" text-anchor="middle" fill="currentColor" font-size="12.5" font-weight="700">1. S20_Texture (0x20)</text>
+              <text x="347" y="57" text-anchor="middle" fill="#9aa9c3" font-size="11">Diffuse + AO bake &rarr; 0x91 BGRA / 0xA1 1TXD</text>
+
+              <rect x="225" y="79" width="245" height="52" rx="9" fill="rgba(52,211,153,0.10)" stroke="#34d399" stroke-width="1.4" />
+              <text x="347" y="101" text-anchor="middle" fill="currentColor" font-size="12.5" font-weight="700">2. S29_Skeleton (0x29)</text>
+              <text x="347" y="118" text-anchor="middle" fill="#9aa9c3" font-size="11">Basis C, topo sort (&le;128), j0 rotate90, bbox</text>
+
+              <rect x="225" y="140" width="245" height="52" rx="9" fill="rgba(251,191,36,0.10)" stroke="#fbbf24" stroke-width="1.4" />
+              <text x="347" y="162" text-anchor="middle" fill="currentColor" font-size="12.5" font-weight="700">3. S2A_SkeletonMesh (0x2A)</text>
+              <text x="347" y="179" text-anchor="middle" fill="#9aa9c3" font-size="11">2-bone prune, p0/p1 bone-space, winding swap</text>
+
+              <rect x="225" y="201" width="245" height="52" rx="9" fill="rgba(129,140,248,0.10)" stroke="#818cf8" stroke-width="1.4" />
+              <text x="347" y="223" text-anchor="middle" fill="currentColor" font-size="12.5" font-weight="700">4. S2B_SkeletonAnimation (0x2B)</text>
+              <text x="347" y="240" text-anchor="middle" fill="#9aa9c3" font-size="11">30 FPS deltas (idl0/wlk0/run0), loop frame</text>
+
+              <!-- Arrows -->
+              <path d="M 184 44 L 221 44" stroke="#38bdf8" stroke-width="1.6" fill="none" marker-end="url(#arr)" />
+              <path d="M 184 105 L 221 105" stroke="#38bdf8" stroke-width="1.6" fill="none" marker-end="url(#arr)" />
+              <path d="M 184 166 L 221 166" stroke="#38bdf8" stroke-width="1.6" fill="none" marker-end="url(#arr)" />
+              <path d="M 184 227 L 221 227" stroke="#38bdf8" stroke-width="1.6" fill="none" marker-end="url(#arr)" />
+
+              <!-- Packer -->
+              <rect x="515" y="64" width="195" height="142" rx="12" fill="rgba(56,189,248,0.10)" stroke="#38bdf8" stroke-width="1.6" />
+              <text x="612" y="92" text-anchor="middle" fill="currentColor" font-size="13.5" font-weight="700">5. DAT Container</text>
+              <text x="612" y="116" text-anchor="middle" fill="#9aa9c3" font-size="11.5">S01_Directory (0x01)</text>
+              <text x="612" y="136" text-anchor="middle" fill="#9aa9c3" font-size="11.5">S45_Info (0x45)</text>
+              <text x="612" y="156" text-anchor="middle" fill="#9aa9c3" font-size="11.5">S20 + S29 + S2A + S2B*</text>
+              <text x="612" y="176" text-anchor="middle" fill="#9aa9c3" font-size="11.5">S00_End (0x00)</text>
+              <text x="612" y="196" text-anchor="middle" fill="#38bdf8" font-size="10.5">0x10-byte aligned sections</text>
+
+              <path d="M 470 44 L 511 100" stroke="#38bdf8" stroke-width="1.5" fill="none" marker-end="url(#arr)" />
+              <path d="M 470 105 L 511 120" stroke="#38bdf8" stroke-width="1.5" fill="none" marker-end="url(#arr)" />
+              <path d="M 470 166 L 511 150" stroke="#38bdf8" stroke-width="1.5" fill="none" marker-end="url(#arr)" />
+              <path d="M 470 227 L 511 172" stroke="#38bdf8" stroke-width="1.5" fill="none" marker-end="url(#arr)" />
+
+              <!-- Engine -->
+              <rect x="752" y="64" width="194" height="142" rx="12" fill="rgba(52,211,153,0.12)" stroke="#34d399" stroke-width="1.8" />
+              <text x="849" y="92" text-anchor="middle" fill="currentColor" font-size="13.5" font-weight="700">6. Our Engine</text>
+              <text x="849" y="116" text-anchor="middle" fill="#9aa9c3" font-size="11">DatParser.parseResourceGraph</text>
+              <text x="849" y="136" text-anchor="middle" fill="#9aa9c3" font-size="11">CharacterModelLoader</text>
+              <text x="849" y="156" text-anchor="middle" fill="#9aa9c3" font-size="11">CharacterAnimator</text>
+              <text x="849" y="176" text-anchor="middle" fill="#9aa9c3" font-size="11">CharacterMeshBuffer</text>
+              <text x="849" y="196" text-anchor="middle" fill="#34d399" font-size="11">AuthenticCharacterInstance</text>
+
+              <path d="M 710 135 L 748 135" stroke="#38bdf8" stroke-width="1.8" fill="none" marker-end="url(#arr)" />
+            </svg>
+          </div>
+
+          <h3 id="engine-contract">glTF 2.0 (Meshy) vs. FFXI Engine Contract</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Aspect</th>
+                  <th>Meshy glTF 2.0 Output</th>
+                  <th>FFXI Engine Requirement (Verified in Repo)</th>
+                  <th>Converter Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Axes &amp; Orientation</strong></td>
+                  <td><code>+Y</code> Up, <code>+Z</code> Forward, <code>+X</code> Left</td>
+                  <td><code>-Y</code> Up, <code>+X</code> Forward in DAT local space (<code>AuthenticCharacterInstance</code> applies <code>rotateY(yaw - 90&deg;)</code>; <code>SceneCamera</code> uses <code>-Y</code> Up, <code>+Z</code> North)</td>
+                  <td>Apply proper rotation <code>C</code>: <code>(x,y,z) &rarr; (z,-y,x)</code>, plus <code>rotate90</code> on joint <code>0</code> translation to cancel <code>CharacterAnimator.rotate270</code>.</td>
+                </tr>
+                <tr>
+                  <td><strong>Winding Order</strong></td>
+                  <td><code>GL_CCW</code> front faces</td>
+                  <td><code>CharacterMeshBuffer.expandToTriangleList</code> swaps indices <code>(i, i+2, i+1)</code>; <code>AuthenticCharacterInstance</code> culls back faces with <code>GL_CCW</code>.</td>
+                  <td>Write triangle indices/UVs in order <code>(v0, v2, v1)</code> in <code>0x0054</code> TriMesh so engine swap restores CCW.</td>
+                </tr>
+                <tr>
+                  <td><strong>Joint Limit</strong></td>
+                  <td>24 (<code>meshyrig</code>) to ~65 (<code>mixamo</code>)</td>
+                  <td><code>CharacterShader.MAX_JOINTS = 128</code>; 7-bit <code>SkeletonMeshJointRef</code> index (<code>0..127</code>); forward loop requires parent &lt; child.</td>
+                  <td>Topologically sort bones (parent &lt; child) and enforce &le; 128 joints.</td>
+                </tr>
+                <tr>
+                  <td><strong>Vertex Skinning</strong></td>
+                  <td>Up to 4 bone weights per vertex; mesh-space vertices + <code>inverseBindMatrices</code></td>
+                  <td>Max 2 joints/vertex (<code>singleJoint</code> + <code>doubleJoint</code>); vertices stored in <strong>local bone space pre-multiplied by weight</strong> (<code>CharacterShader.java:76-77</code>).</td>
+                  <td>Keep top 2 weights, normalize <code>w0 + w1 = 1</code>, transform <code>V_bind</code> into each bone's local space and scale <code>p0, p1</code> by <code>w0, w1</code>.</td>
+                </tr>
+                <tr>
+                  <td><strong>Textures</strong></td>
+                  <td>Separate PBR PNGs (<code>base_color</code>, <code>metallic</code>, <code>roughness</code>, <code>normal</code>)</td>
+                  <td><code>CharacterShader</code> samples a single <code>diffuseTexture</code> (<code>S20_Texture</code>: <code>0x91</code> BGRA or <code>0xA1</code> DXT1/3/5).</td>
+                  <td>Optionally bake subtle specular/AO cues into <code>base_color</code>, resize to power-of-two, encode as <code>0xA1</code> <code>1TXD</code> or <code>0x91</code> 32-bit BGRA.</td>
+                </tr>
+                <tr>
+                  <td><strong>Animations</strong></td>
+                  <td>Absolute local TRS keyframes per glTF node</td>
+                  <td><code>S2B_SkeletonAnimation</code> stores <strong>additive deltas</strong> on top of bind pose at <code>30 * keyFrameDuration</code> FPS, with final duplicate loop frame.</td>
+                  <td>Sample at 30 FPS, compute <code>T_anim = T_abs - T_bind</code> and <code>R_anim = R_abs * conj(R_bind)</code>, append frame <code>0</code> at end.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- SECTION 2: MESHY PREP -->
+        <section class="doc-section" id="meshy-prep">
+          <h2>Meshy.ai Export Configuration for Engine Compatibility</h2>
+          <p>
+            Configure your Meshy generation and rigging calls (from <a href="index.html">index.html</a>) with these constraints so the resulting GLBs
+            convert cleanly without hitting FFXI's 16-bit index caps or shader bone limits:
+          </p>
+          <ul>
+            <li><strong>Polycount:</strong> Use <code>model_type: "smart-topology"</code>, <code>ai_model: "meshy-t2.5"</code>, <code>target_polycount: 5000</code>–<code>15000</code> (or Remesh to &le; 20,000 triangles). Because <code>S2A_SkeletonMesh</code> uses <code>uint16</code> vertex/triangle counts and 16-bit indices, a single <code>S2A</code> section holds at most <code>65,535</code> triangles/vertices. Keeping characters around <code>8,000–15,000</code> triangles fits effortlessly in a single <code>S2A</code> section and matches fast desktop rendering.</li>
+            <li><strong>Skeleton Template:</strong> Use <code>skeleton_template: "meshyrig"</code> (24 bones, matching FFXI's ~24–60 bone count) or <code>"mixamo"</code> (~65 bones) — both stay safely under <code>CharacterShader.MAX_JOINTS = 128</code>. Note that <code>meshyrig</code> with <code>include_fingers: false</code> exports in centimeters (scale <code>0.01</code> to meters, or pass <code>--scale 1.0</code> if using meter-scale templates like <code>mixamo</code> / <code>unity_humanoid</code> / <code>include_fingers: true</code>).</li>
+            <li><strong>Clips to Fetch:</strong> Keep <code>basic_animations</code> (<code>walking_glb_url</code> &rarr; <code>wlk0</code>, <code>running_glb_url</code> &rarr; <code>run0</code>) and request an Idle clip via <code>POST /openapi/v1/animations</code> (mapped to <code>idl0</code>). Optionally add Combat (<code>cm00</code>), KO/Dead (<code>ded0</code>), and Rest (<code>rx10</code>) so <code>AuthenticLocomotionController</code> drives every gameplay state automatically.</li>
+          </ul>
+        </section>
+
+        <!-- SECTION 3: DAT CONTAINER -->
+        <section class="doc-section" id="dat-container">
+          <h2>FFXI <code>.DAT</code> Binary Container &amp; Section Headers</h2>
+          <p>
+            All multi-byte integers and IEEE-754 floats inside FFXI character <code>.DAT</code> files are <strong>little-endian</strong>.
+            Unlike zone DATs (<code>S1C_ZoneDef</code> and <code>S2E_ZoneMesh</code>, which require <code>ZoneDecryptor</code>),
+            <strong>character, skeleton, mesh, texture, and animation DATs are completely unencrypted</strong>.
+          </p>
+
+          <h3>16-Byte Section Header (<code>SectionHeader.java</code>)</h3>
+          <p>
+            Every chunk starts on a <code>0x10</code>-byte boundary with a 16-byte header followed by 16-byte-padded payload data:
+          </p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Offset</th>
+                  <th>Size</th>
+                  <th>Field</th>
+                  <th>Encoding / Notes</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td><code>0x00</code></td><td>4 bytes</td><td><code>sectionId</code></td><td>4-char ASCII tag (e.g. <code>"root"</code>, <code>"skel"</code>, <code>"mesh"</code>, <code>"idl0"</code>, <code>"wlk0"</code>, <code>"run0"</code>). <strong>Never use <code>"wep2"</code></strong>—<code>SkeletonMeshOcclusion.DEFAULT_HIDDEN_WEAPON_MASK</code> hides it by default.</td></tr>
+                <tr><td><code>0x04</code></td><td>4 bytes</td><td><code>sectionMeta</code></td><td><code>uint32 = (typeCode &amp; 0x7F) | (((alignedSectionSize / 0x10) &amp; 0xFFFFF) &lt;&lt; 7)</code>. Max section size is <code>0xFFFFF * 16 = 16,777,200</code> bytes.</td></tr>
+                <tr><td><code>0x08</code></td><td>8 bytes</td><td><code>reserved</code></td><td>Eight zero bytes (<code>0x00 * 8</code>).</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>Section Types Used for a Character <code>.DAT</code></h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Enum (<code>SectionType.java</code>)</th>
+                  <th>Code</th>
+                  <th>Role in Standalone Character <code>.DAT</code></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td><code>S01_Directory</code></td><td><code>0x01</code></td><td>Opens the root container directory (size <code>0x10</code> header-only). All model sections sit inside it.</td></tr>
+                <tr><td><code>S45_Info</code></td><td><code>0x45</code></td><td>16+ byte metadata block. Bytes <code>[10..13]</code> hold <code>size_info[0..3]</code> scale percentages (e.g. <code>100</code> = <code>1.0f</code> in <code>ModelInfoParser</code>).</td></tr>
+                <tr><td><code>S20_Texture</code></td><td><code>0x20</code></td><td>Decoded by <code>TextureDecoder</code> and uploaded by <code>CharacterTextureLoader</code>.</td></tr>
+                <tr><td><code>S29_Skeleton</code></td><td><code>0x29</code></td><td>Joint hierarchy, bind pose TRS, joint reference anchors, and bounding boxes.</td></tr>
+                <tr><td><code>S2A_SkeletonMesh</code></td><td><code>0x2A</code></td><td>Skinned triangle mesh, 1–2 bone vertex influences, UVs, render properties, draw opcodes.</td></tr>
+                <tr><td><code>S2B_SkeletonAnimation</code></td><td><code>0x2B</code></td><td>Keyframe delta tracks keyed by 4-char ID (<code>idl0</code>, <code>wlk0</code>, <code>run0</code>, <code>cm00</code>, <code>ded0</code>, <code>rx10</code>).</td></tr>
+                <tr><td><code>S00_End</code></td><td><code>0x00</code></td><td>Closes the directory (size <code>0x10</code> header-only).</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- SECTION 4: COORDINATE MATH -->
+        <section class="doc-section" id="coordinate-math">
+          <h2>Coordinate System, Handedness, Root <code>rotate270</code> &amp; Winding</h2>
+          <p>
+            Getting the basis transformation exact prevents inside-out faces, upside-down characters, or sideways walk cycles.
+            Verified directly from <code>SceneCamera.java</code>, <code>AuthenticCharacterInstance.java</code>,
+            <code>CharacterAnimator.java</code>, and <code>CharacterMeshBuffer.java</code>:
+          </p>
+          <ul>
+            <li><strong>glTF 2.0 space:</strong> Right-handed, <code>+Y</code> = Up, <code>+Z</code> = Forward (where Meshy faces characters), <code>+X</code> = Character's Left.</li>
+            <li><strong>Engine World space (<code>SceneCamera</code>):</strong> Right-handed, <code>-Y</code> = Up, <code>+Z</code> = North (yaw <code>0&deg;</code>), <code>+X</code> = East (yaw <code>90&deg;</code>).</li>
+            <li><strong>Engine Model Matrix (<code>AuthenticCharacterInstance.renderPose</code>):</strong> Applies <code>rotateY(yawDegrees - 90&deg;)</code>. At <code>yaw = 0&deg;</code> (facing North <code>+Z</code>), this rotates by <code>-90&deg;</code> around <code>+Y</code>, mapping local <code>+X</code> onto world <code>+Z</code>! Thus, <strong>FFXI DAT local character space has <code>-Y</code> = Up, <code>+X</code> = Forward, and <code>+Z</code> = Character's Left</strong> (also right-handed!).</li>
+          </ul>
+
+          <div class="math-box">
+            <strong>Change-of-Basis Matrix C (glTF &rarr; FFXI DAT local space):</strong><br/>
+            &nbsp;&nbsp;C = [ [0, 0, 1], [0, -1, 0], [1, 0, 0] ] &nbsp;&nbsp; (det(C) = +1, C = C<sup>-1</sup> = C<sup>T</sup>)<br/>
+            &nbsp;&nbsp;Position / Translation: &nbsp;(x<sub>f</sub>, y<sub>f</sub>, z<sub>f</sub>) = (z<sub>g</sub>, -y<sub>g</sub>, x<sub>g</sub>)<br/>
+            &nbsp;&nbsp;Normal vector: &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;(nx<sub>f</sub>, ny<sub>f</sub>, nz<sub>f</sub>) = (nz<sub>g</sub>, -ny<sub>g</sub>, nx<sub>g</sub>)<br/>
+            &nbsp;&nbsp;Quaternion (x, y, z, w): (qx<sub>f</sub>, qy<sub>f</sub>, qz<sub>f</sub>, qw<sub>f</sub>) = (qz<sub>g</sub>, -qy<sub>g</sub>, qx<sub>g</sub>, qw<sub>g</sub>)<br/>
+            &nbsp;&nbsp;Scale vector: &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;(sx<sub>f</sub>, sy<sub>f</sub>, sz<sub>f</sub>) = (sz<sub>g</sub>, sy<sub>g</sub>, sx<sub>g</sub>)<br/>
+            &nbsp;&nbsp;Transform Matrix M: &nbsp;&nbsp;&nbsp;&nbsp;M<sub>f</sub> = C &middot; M<sub>g</sub> &middot; C<sup>T</sup><br/>
+            &nbsp;&nbsp;UV coordinates: &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;(u<sub>f</sub>, v<sub>f</sub>) = (u<sub>g</sub>, v<sub>g</sub>) &nbsp;(no V-flip needed for top-down DXT; 0x91 BGRA writes rows bottom-up)
+          </div>
+
+          <div class="callout callout-warn">
+            <div class="callout-title">Two Mandatory Compensations for Exact Engine Parity</div>
+            <ol>
+              <li>
+                <strong>Joint 0 (Root) <code>rotate270</code> Compensation:</strong>
+                In <code>CharacterAnimator.java</code> lines 144–148, joint <code>0</code>'s combined local translation undergoes
+                <code>rotate270()</code>: <code>x' = -z, z' = x</code>. To cancel this out so root translation lands at <code>(tx, ty, tz)</code> in FFXI space,
+                the converter MUST pre-apply <code>rotate90</code> when writing joint <code>0</code>'s bind translation and animation translation deltas:
+                <code>stored_tx = +tz</code>, <code>stored_ty = ty</code>, <code>stored_tz = -tx</code>.
+              </li>
+              <li>
+                <strong>Triangle Winding Swap in <code>0x0054</code> TriMesh:</strong>
+                Because <code>det(C) = +1</code>, transforming vertices preserves glTF's counter-clockwise (CCW) winding. However,
+                <code>CharacterMeshBuffer.expandToTriangleList</code> (lines 111–115) swaps vertex 1 and 2 (`i, i+2, i+1`) when reading
+                <code>0x0054</code> TriMesh, and <code>AuthenticCharacterInstance</code> renders non-mirrored meshes with <code>GL_CCW</code> culling.
+                Therefore, write each triangle as <strong><code>(idx0, idx2, idx1)</code></strong> and UVs as <strong><code>(uv0, uv2, uv1)</code></strong>!
+              </li>
+            </ol>
+          </div>
+        </section>
+
+        <!-- SECTION 5: STAGE 1 TEXTURES -->
+        <section class="doc-section" id="stage-1-textures">
+          <h2>Stage 1: Texture Baking &amp; <code>S20_Texture</code> (<code>0x20</code>)</h2>
+          <p>
+            <code>CharacterShader.java</code> samples a single 2D RGBA texture (<code>uniform sampler2D diffuseTexture</code>) using
+            <code>GL_CLAMP_TO_EDGE</code> and discards fragments where <code>alpha &lt; discardThreshold</code> (default <code>0.20f</code>
+            in <code>AuthenticCharacterInstance</code>).
+          </p>
+          <ul>
+            <li><strong>PBR Bake (Optional):</strong> If Meshy generated PBR maps (<code>roughness</code>, <code>metallic</code>), you can multiply subtle darkened cavity/metallic contrast into <code>base_color</code> using Pillow before packing, and ensure opaque areas have alpha <code>255</code> (so nothing triggers alpha discard).</li>
+            <li><strong>Power-of-Two Dimensions:</strong> Resize Meshy's 2K/4K texture to <code>512&times;512</code> or <code>1024&times;1024</code> so it stays crisp and fits comfortably within a single <code>S20</code> section.</li>
+            <li><strong>Texture Name Linking:</strong> Set the 16-byte <code>textureName</code> in <code>S20_Texture</code> and the <code>0x8000</code> opcode in <code>S2A_SkeletonMesh</code> to the exact same ASCII name (up to 16 bytes, e.g. <code>b"hero_diffuse\x00\x00\x00\x00"</code>). <code>GlTextureAtlas.normalizeName</code> trims whitespace, strips trailing <code>_</code>, and lowercases.</li>
+          </ul>
+
+          <h3><code>S20_Texture</code> Binary Format (<code>DatParser.java:243-300</code> &amp; <code>TextureDecoder.java</code>)</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Offset (from <code>dataStart</code>)</th>
+                  <th>Size</th>
+                  <th>Field</th>
+                  <th>Value for <code>0x91</code> (BGRA32) / <code>0xA1</code> (DXT)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td><code>0x00</code></td><td>1 byte</td><td><code>type</code></td><td><code>0x91</code> (uncompressed BGRA32, lossless) or <code>0xA1</code> (DXT1/3/5).</td></tr>
+                <tr><td><code>0x01</code></td><td>16 bytes</td><td><code>textureName</code></td><td>Null-padded ASCII name (e.g. <code>"meshy_tex0\0..."</code>).</td></tr>
+                <tr><td><code>0x11</code></td><td>4 bytes</td><td><code>unk0</code></td><td><code>0x28</code> (uint32 LE).</td></tr>
+                <tr><td><code>0x15</code></td><td>4 bytes</td><td><code>width</code></td><td>Texture width in pixels (uint32 LE).</td></tr>
+                <tr><td><code>0x19</code></td><td>4 bytes</td><td><code>height</code></td><td>Texture height in pixels (uint32 LE).</td></tr>
+                <tr><td><code>0x1D</code></td><td>2 bytes</td><td><code>unk1</code></td><td><code>1</code> (uint16 LE).</td></tr>
+                <tr><td><code>0x1F</code></td><td>2 bytes</td><td><code>bitCount</code></td><td><code>32</code> for <code>0x91</code> direct BGRA; <code>16</code> or <code>0</code> for <code>0xA1</code> DXT.</td></tr>
+                <tr><td><code>0x21</code></td><td>20 bytes</td><td><code>expectZero[5]</code></td><td><strong>Must be 5 zero uint32s!</strong> Any non-zero throws <code>IllegalStateException</code> in <code>DatParser</code>.</td></tr>
+                <tr><td><code>0x35</code></td><td>4 bytes</td><td><code>unk2</code></td><td><code>0x10</code> (uint32 LE). Base header ends at byte <code>57</code> (<code>0x39</code>).</td></tr>
+                <tr><td><code>0x39+</code></td><td>Variable</td><td><code>pixelPayload</code></td><td>
+                  <strong>If <code>0x91</code> (32-bit):</strong> <code>width * height * 4</code> bytes of <strong>bottom-up</strong> BGRA (row <code>height-1</code> first down to <code>0</code>).<br/>
+                  <strong>If <code>0xA1</code>:</strong> 12-byte DXT header (<code>b"1TXD"</code> / <code>b"3TXD"</code> / <code>b"5TXD"</code> + 2 uint32 size hints) followed by <strong>top-down</strong> BC1/BC2/BC3 blocks.
+                </td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="code-single">
+            <div class="code-header">
+              <span class="code-label">Python — Encode PIL RGBA Image as S20_Texture (0x91 BGRA32 or 0xA1 1TXD)</span>
+              <button class="copy-btn" type="button">Copy</button>
+            </div>
+<pre><code class="language-python">import struct
+import numpy as np
+from PIL import Image
+
+def build_s20_texture_bgra32(tex_name: str, img: Image.Image) -&gt; bytes:
+    """Encode a PIL Image as an uncompressed 32-bit BGRA S20_Texture (type 0x91)."""
+    rgba = np.asarray(img.convert("RGBA"), dtype=np.uint8)
+    h, w, _ = rgba.shape
+    # TextureDecoder.decodeDirectBgra flips vertically (destY = height - 1 - y)
+    flipped = rgba[::-1, :, :]
+    bgra = flipped[:, :, [2, 1, 0, 3]].tobytes()
+
+    name_bytes = tex_name.encode("ascii")[:16].ljust(16, b"\x00")
+    header = struct.pack(
+        "&lt;B16sIIIHH5II",
+        0x91, name_bytes, 0x28, w, h, 1, 32,
+        0, 0, 0, 0, 0, 0x10
+    )
+    return header + bgra</code></pre>
+          </div>
+        </section>
+
+        <!-- SECTION 6: STAGE 2 SKELETON -->
+        <section class="doc-section" id="stage-2-skeleton">
+          <h2>Stage 2: Skeleton Conversion &amp; <code>S29_Skeleton</code> (<code>0x29</code>)</h2>
+          <p>
+            <code>CharacterAnimator.computePoseMatricesInternal</code> iterates joints strictly in index order <code>i = 0 .. n-1</code>
+            and reads <code>worldT[parentIdx]</code> directly. Therefore, joints in <code>S29_Skeleton</code> <strong>must be topologically
+            sorted so every parent index is strictly less than its children</strong>, and total joints must be <code>&le; 128</code>.
+          </p>
+
+          <h3><code>S29_Skeleton</code> Binary Layout (<code>DatParser.java:418-490</code>)</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Block</th>
+                  <th>Size</th>
+                  <th>Fields</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td>Header</td><td>4 bytes</td><td><code>uint16 unk(0)</code>, <code>uint8 jointCount</code>, <code>uint8 pad(0)</code></td></tr>
+                <tr><td>Joints</td><td><code>jointCount * 30</code> B</td><td>Per joint: <code>uint8 parentIdx</code> (<code>i</code> for root, i.e. <code>0</code> for joint 0), <code>uint8 pad(0)</code>, <code>float[4] rot(x,y,z,w)</code>, <code>float[3] trans(x,y,z)</code>. <strong>Joint 0 trans has <code>rotate90</code> applied!</strong></td></tr>
+                <tr><td>Ref Header</td><td>4 bytes</td><td><code>uint16 referenceCount</code>, <code>uint16 referenceHeaderValue(0)</code></td></tr>
+                <tr><td>Joint Refs</td><td><code>referenceCount * 26</code> B</td><td>Per ref: <code>uint16 jointIdx</code>, <code>float[3] unkVec(0,0,0)</code>, <code>float[3] posOffset</code>. Note <code>AuthenticCharacterInstance</code> reads index <code>2</code> (<code>JOINT_REF_ABOVE_HEAD</code>) for nameplate height.</td></tr>
+                <tr><td>Bounding Box</td><td>24 + 4 bytes</td><td><code>float[6] (yMax, yMin, xMax, xMin, zMax, zMin)</code> in FFXI bind-pose space + <code>0xCDCDCDCD</code> sentinel dword.</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="code-single">
+            <div class="code-header">
+              <span class="code-label">Python — Pack S29_Skeleton Payload</span>
+              <button class="copy-btn" type="button">Copy</button>
+            </div>
+<pre><code class="language-python">def build_s29_skeleton(joints_ffxi: list[dict], bbox_ffxi: tuple[float, ...], head_joint_idx: int) -&gt; bytes:
+    """
+    joints_ffxi: topologically sorted list of dicts:
+      { "parent": int (-1 for root), "rot": (qx,qy,qz,qw), "trans": (tx,ty,tz) }
+    bbox_ffxi: (y_max, y_min, x_max, x_min, z_max, z_min)
+    """
+    buf = bytearray()
+    n = len(joints_ffxi)
+    assert 1 &lt;= n &lt;= 128, f"Joint count {n} exceeds MAX_JOINTS=128"
+    buf += struct.pack("&lt;HBB", 0, n, 0)
+
+    for i, j in enumerate(joints_ffxi):
+        parent = i if j["parent"] &lt; 0 else j["parent"]
+        tx, ty, tz = j["trans"]
+        if i == 0:
+            # Cancel CharacterAnimator's root rotate270 (x'=-z, z'=x) via rotate90:
+            tx, ty, tz = tz, ty, -tx
+        qx, qy, qz, qw = j["rot"]
+        buf += struct.pack("&lt;BB4f3f", parent, 0, qx, qy, qz, qw, tx, ty, tz)
+
+    # Populate 3 joint references so ref[2] = JOINT_REF_ABOVE_HEAD works cleanly
+    refs = [
+        (0, (0.0, 0.0, 0.0)),
+        (0, (0.0, 0.0, 0.0)),
+        (head_joint_idx, (0.0, -0.35, 0.0)),  # -Y is Up in FFXI
+    ]
+    buf += struct.pack("&lt;HH", len(refs), 0)
+    for j_idx, (ox, oy, oz) in refs:
+        buf += struct.pack("&lt;H3f3f", j_idx, 0.0, 0.0, 0.0, ox, oy, oz)
+
+    y_max, y_min, x_max, x_min, z_max, z_min = bbox_ffxi
+    buf += struct.pack("&lt;6fI", y_max, y_min, x_max, x_min, z_max, z_min, 0xCDCDCDCD)
+    return bytes(buf)</code></pre>
+          </div>
+        </section>
+
+        <!-- SECTION 7: STAGE 3 MESH -->
+        <section class="doc-section" id="stage-3-mesh">
+          <h2>Stage 3: Skinning Weights &amp; <code>S2A_SkeletonMesh</code> (<code>0x2A</code>)</h2>
+          <p>
+            Unlike glTF—which stores vertices in bind-pose mesh space and multiplies by <code>inverseBindMatrix</code> inside the shader—
+            FFXI stores each vertex <strong>already transformed into its bound joint's local space and pre-multiplied by its bone weight</strong>.
+            Looking directly at <code>CharacterShader.java</code> lines 70–77:
+          </p>
+          <div class="code-single">
+            <div class="code-header">
+              <span class="code-label">GLSL — CharacterShader.java Vertex Skinning Equations</span>
+              <button class="copy-btn" type="button">Copy</button>
+            </div>
+<pre><code class="language-glsl">vec4 skinnedNormal = jointWeight * (joints[int(joint0)] * vec4(normal0, 0.0))
+                   + (1.0 - jointWeight) * (joints[int(joint1)] * vec4(normal1, 0.0));
+vec4 modelSpacePos = (joints[int(joint0)] * vec4(position0, jointWeight))
+                   + (joints[int(joint1)] * vec4(position1, 1.0 - jointWeight));</code></pre>
+          </div>
+
+          <h3>Local Bone-Space Conversion Rules</h3>
+          <ul>
+            <li><strong>Prune &amp; Partition:</strong> Sort each vertex's 4 glTF <code>JOINTS_0</code>/<code>WEIGHTS_0</code> influences descending, keep the top 2, and re-normalize <code>w0 + w1 = 1.0</code>. If <code>w1 &lt; 0.01</code> (or <code>j0 == j1</code>), clamp to single-joint (<code>w0 = 1.0, w1 = 0.0</code>). Reorder the vertex table so all <code>singleJointVertexCount</code> vertices come first, followed by all <code>doubleJointVertexCount</code> vertices.</li>
+            <li><strong>Single-joint vertex (24 bytes):</strong>
+              <code>p0 = M_bind[j0]^-1 * V_bind</code>, <code>n0 = normalize(R_bind[j0]^-1 * N_bind)</code>.
+            </li>
+            <li><strong>Double-joint vertex (56 bytes — component-interleaved!):</strong>
+              <code>p0 = w0 * (M_bind[j0]^-1 * V_bind)</code>, <code>p1 = w1 * (M_bind[j1]^-1 * V_bind)</code>,
+              <code>n0 = normalize(R_bind[j0]^-1 * N_bind)</code>, <code>n1 = normalize(R_bind[j1]^-1 * N_bind)</code>.
+              Notice <code>p0, p1</code> ARE scaled by weights (because homogeneous <code>w</code> in <code>vec4(position0, jointWeight)</code> scales the translation column of <code>joints[j0]</code>), while <code>n0, n1</code> are unit vectors (because the shader multiplies normals by <code>jointWeight</code> explicitly).
+            </li>
+            <li><strong>Byte layout of double-joint vertex (<code>DatParser.java:736-759</code>):</strong>
+              Stored interleaved by axis, NOT grouped by bone:
+              <code>[p0.x, p1.x, p0.y, p1.y, p0.z, p1.z, w0, w1, n0.x, n1.x, n0.y, n1.y, n0.z, n1.z]</code> (14 &times; <code>float32</code> = 56 bytes).
+            </li>
+          </ul>
+
+          <h3><code>S2A_SkeletonMesh</code> Header &amp; Draw Opcodes (<code>DatParser.java:492-601</code>)</h3>
+          <ul>
+            <li><strong><code>0x2A</code>-byte header:</strong> Uses <strong>2-byte word offsets</strong> relative to <code>dataStart</code>: <code>wordOffset = (byteOffset - dataStart) // 2</code>. Set <code>flags3 = 0x80</code> (<code>useJointArray = true</code>), <code>flags4 = 0x00</code> (<code>occludeType</code>), <code>flags5 = 0x00</code> (non-symmetric).</li>
+            <li><strong>Vertex Joint Ref Mapping:</strong> 4 bytes per vertex: <code>uint16 ref0</code>, <code>uint16 ref1</code>, where <code>ref &amp; 0x7F</code> indexes into <code>jointArray</code>.</li>
+            <li><strong>Draw Opcodes:</strong>
+              <code>0x8010</code> (40-byte render props, <code>displayType = 0</code>),
+              <code>0x8000</code> (16-byte texture name matching <code>S20_Texture</code>),
+              <code>0x0054</code> (TriMesh: <code>uint16 triCount</code>, followed by <code>triCount</code> triangles each with <code>uint16 idx0, idx2, idx1</code> and <code>float u0, v0, u2, v2, u1, v1</code>),
+              and <code>0xFFFF</code> terminator.
+            </li>
+          </ul>
+        </section>
+
+        <!-- SECTION 8: STAGE 4 ANIMATIONS -->
+        <section class="doc-section" id="stage-4-animations">
+          <h2>Stage 4: Animation Delta Baking &amp; <code>S2B_SkeletonAnimation</code> (<code>0x2B</code>)</h2>
+          <p>
+            In <code>CharacterAnimator.java</code> (lines 131–140 &amp; 240–256), animations are <strong>additive deltas</strong> applied onto
+            the skeleton's bind pose and sampled at <code>frameValue = elapsedSeconds * 30.0 * keyFrameDuration</code> over
+            <code>loopPeriod = frameCount - 1</code>.
+          </p>
+          <div class="math-box">
+            <strong>Additive Delta Equations (glTF pose at time t &rarr; FFXI S2B frame):</strong><br/>
+            1. Sample glTF animation channels at t = f / 30.0 (with <code>keyFrameDuration = 1.0f</code>).<br/>
+            2. Convert absolute TRS into FFXI space via basis C (with <code>rotate90</code> on joint 0 translation).<br/>
+            3. Compute deltas relative to bind pose:<br/>
+            &nbsp;&nbsp;&nbsp;<code>T_anim = T_abs - T_bind</code><br/>
+            &nbsp;&nbsp;&nbsp;<code>R_anim = R_abs * conj(R_bind)</code> &nbsp;&nbsp;(pre-multiply match: <code>R_anim * R_bind == R_abs</code>)<br/>
+            &nbsp;&nbsp;&nbsp;<code>S_anim = S_abs</code> &nbsp;&nbsp;(set to <code>(1, 1, 1)</code> on joint 0)<br/>
+            4. Enforce quaternion continuity across frames: if <code>dot(R_anim[f], R_anim[f-1]) &lt; 0</code>, negate <code>R_anim[f]</code>.<br/>
+            5. Append a copy of frame <code>0</code> as the final frame <code>frameCount - 1</code> for smooth looping.
+          </div>
+
+          <h3>Recommended Animation Section IDs (<code>AuthenticLocomotionController.java</code>)</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th><code>sectionId</code></th>
+                  <th>Controller State</th>
+                  <th>Source Meshy Clip</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td><code>"idl0"</code></td><td><code>State.IDLE</code></td><td>Meshy Animation API Idle clip</td></tr>
+                <tr><td><code>"wlk0"</code></td><td><code>State.WALK</code></td><td><code>rig_task.result.basic_animations.walking_glb_url</code></td></tr>
+                <tr><td><code>"run0"</code></td><td><code>State.RUN</code></td><td><code>rig_task.result.basic_animations.running_glb_url</code></td></tr>
+                <tr><td><code>"cm00"</code></td><td><code>State.COMBAT</code></td><td>Meshy Animation API Combat Stance clip</td></tr>
+                <tr><td><code>"rx10"</code></td><td><code>State.REST</code></td><td>Meshy Animation API Sit/Rest clip</td></tr>
+                <tr><td><code>"ded0"</code></td><td><code>State.DEAD</code></td><td>Meshy Animation API KO/Fall clip</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- SECTION 9: COMPLETE PYTHON CONVERTER -->
+        <section class="doc-section" id="full-converter">
+          <h2>Stage 5: Complete Runnable Python Converter (<code>meshy_to_ffxi_dat.py</code>)</h2>
+          <p>
+            Save this script as <code>meshy_to_ffxi_dat.py</code>. It converts a rigged Meshy <code>.glb</code> plus any number of
+            Meshy animation <code>.glb</code> files into a standalone, engine-ready FFXI <code>.DAT</code> file.
+          </p>
+
+          <div class="code-single">
+            <div class="code-header">
+              <span class="code-label">Bash — Install Converter Dependencies &amp; Run</span>
+              <button class="copy-btn" type="button">Copy</button>
+            </div>
+<pre><code class="language-bash">pip install pygltflib numpy pillow
+
+python3 meshy_to_ffxi_dat.py \
+  --rigged ./meshy_character/rigged.glb \
+  --anim idl0=./meshy_character/idle.glb \
+  --anim wlk0=./meshy_character/walk.glb \
+  --anim run0=./meshy_character/run.glb \
+  --tex-size 512 \
+  --output ./custom_hero.dat</code></pre>
+          </div>
+
+          <div class="code-single">
+            <div class="code-header">
+              <span class="code-label">Python — meshy_to_ffxi_dat.py (Complete Production Converter)</span>
+              <button class="copy-btn" type="button">Copy</button>
+            </div>
+<pre><code class="language-python">#!/usr/bin/env python3
+"""
+Convert Meshy.ai rigged + animated glTF 2.0 (.glb) assets into an unencrypted
+FFXI character .DAT file compatible with com.ffxi.parser.DatParser and
+com.ffxi.viewer.model.CharacterModelLoader.loadStandaloneDat().
+"""
+from __future__ import annotations
+
+import argparse
+import io
+import math
+import struct
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from PIL import Image
+from pygltflib import GLTF2
+
+# Change-of-basis matrix C: glTF (+Y up, +Z fwd, +X left) -&gt; FFXI (-Y up, +X fwd, +Z left)
+C_MAT = np.array(
+    [
+        [0.0, 0.0, 1.0],
+        [0.0, -1.0, 0.0],
+        [1.0, 0.0, 0.0],
+    ],
+    dtype=np.float64,
+)
+
+COMPONENT_DTYPES = {
+    5120: np.int8,
+    5121: np.uint8,
+    5122: np.int16,
+    5123: np.uint16,
+    5125: np.uint32,
+    5126: np.float32,
+}
+TYPE_COUNTS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
+
+
+def pad16(data: bytes) -&gt; bytes:
+    rem = len(data) % 16
+    return data if rem == 0 else data + b"\x00" * (16 - rem)
+
+
+def make_section(section_id: str, type_code: int, payload: bytes = b"") -&gt; bytes:
+    tag = section_id.encode("ascii")[:4].ljust(4, b"\x00")
+    aligned = pad16(b"\x00" * 16 + payload)
+    size_units = len(aligned) // 16
+    assert size_units &lt;= 0xFFFFF, f"Section {section_id} exceeds 16 MB limit ({len(aligned)} B)"
+    meta = (type_code &amp; 0x7F) | ((size_units &amp; 0xFFFFF) &lt;&lt; 7)
+    header = struct.pack("&lt;4sI8s", tag, meta, b"\x00" * 8)
+    return header + aligned[16:]
+
+
+def read_accessor(gltf: GLTF2, accessor_idx: int) -&gt; np.ndarray:
+    acc = gltf.accessors[accessor_idx]
+    bv = gltf.bufferViews[acc.bufferView]
+    blob = gltf.binary_blob()
+    dtype = np.dtype(COMPONENT_DTYPES[acc.componentType]).newbyteorder("&lt;")
+    comps = TYPE_COUNTS[acc.type]
+    offset = (bv.byteOffset or 0) + (acc.byteOffset or 0)
+    stride = bv.byteStride or (dtype.itemsize * comps)
+    if stride == dtype.itemsize * comps:
+        arr = np.frombuffer(blob, dtype=dtype, count=acc.count * comps, offset=offset)
+        arr = arr.reshape((acc.count, comps) if comps &gt; 1 else (acc.count,))
+    else:
+        arr = np.zeros((acc.count, comps), dtype=dtype)
+        for i in range(acc.count):
+            pos = offset + i * stride
+            arr[i] = np.frombuffer(blob, dtype=dtype, count=comps, offset=pos)
+    if acc.normalized:
+        if acc.componentType == 5121:
+            arr = arr.astype(np.float32) / 255.0
+        elif acc.componentType == 5123:
+            arr = arr.astype(np.float32) / 65535.0
+    return np.array(arr, copy=True)
+
+
+def vec_gltf_to_ffxi(v: np.ndarray) -&gt; np.ndarray:
+    return np.array([v[2], -v[1], v[0]], dtype=np.float64)
+
+
+def quat_gltf_to_ffxi(q: np.ndarray) -&gt; np.ndarray:
+    out = np.array([q[2], -q[1], q[0], q[3]], dtype=np.float64)
+    n = np.linalg.norm(out)
+    return out / n if n &gt; 1e-12 else np.array([0.0, 0.0, 0.0, 1.0])
+
+
+def quat_mul(a: np.ndarray, b: np.ndarray) -&gt; np.ndarray:
+    ax, ay, az, aw = a
+    bx, by, bz, bw = b
+    return np.array(
+        [
+            aw * bx + ax * bw + ay * bz - az * by,
+            aw * by - ax * bz + ay * bw + az * bx,
+            aw * bz + ax * by - ay * bx + az * bw,
+            aw * bw - ax * bx - ay * by - az * bz,
+        ],
+        dtype=np.float64,
+    )
+
+
+def quat_conj(q: np.ndarray) -&gt; np.ndarray:
+    return np.array([-q[0], -q[1], -q[2], q[3]], dtype=np.float64)
+
+
+def quat_to_mat3(q: np.ndarray) -&gt; np.ndarray:
+    x, y, z, w = q
+    return np.array(
+        [
+            [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+        ],
+        dtype=np.float64,
+    )
+
+
+def mat4_to_trs(m: np.ndarray) -&gt; tuple[np.ndarray, np.ndarray, np.ndarray]:
+    t = m[:3, 3].copy()
+    sx = np.linalg.norm(m[:3, 0])
+    sy = np.linalg.norm(m[:3, 1])
+    sz = np.linalg.norm(m[:3, 2])
+    r = np.column_stack(
+        [
+            m[:3, 0] / max(sx, 1e-8),
+            m[:3, 1] / max(sy, 1e-8),
+            m[:3, 2] / max(sz, 1e-8),
+        ]
+    )
+    tr = np.trace(r)
+    if tr &gt; 0:
+        s = math.sqrt(tr + 1.0) * 2.0
+        qw = 0.25 * s
+        qx = (r[2, 1] - r[1, 2]) / s
+        qy = (r[0, 2] - r[2, 0]) / s
+        qz = (r[1, 0] - r[0, 1]) / s
+    elif r[0, 0] &gt; r[1, 1] and r[0, 0] &gt; r[2, 2]:
+        s = math.sqrt(1.0 + r[0, 0] - r[1, 1] - r[2, 2]) * 2.0
+        qw = (r[2, 1] - r[1, 2]) / s
+        qx = 0.25 * s
+        qy = (r[0, 1] + r[1, 0]) / s
+        qz = (r[0, 2] + r[2, 0]) / s
+    elif r[1, 1] &gt; r[2, 2]:
+        s = math.sqrt(1.0 + r[1, 1] - r[0, 0] - r[2, 2]) * 2.0
+        qw = (r[0, 2] - r[2, 0]) / s
+        qx = (r[0, 1] + r[1, 0]) / s
+        qy = 0.25 * s
+        qz = (r[1, 2] + r[2, 1]) / s
+    else:
+        s = math.sqrt(1.0 + r[2, 2] - r[0, 0] - r[1, 1]) * 2.0
+        qw = (r[1, 0] - r[0, 1]) / s
+        qx = (r[0, 2] + r[2, 0]) / s
+        qy = (r[1, 2] + r[2, 1]) / s
+        qz = 0.25 * s
+    q = np.array([qx, qy, qz, qw], dtype=np.float64)
+    q /= max(np.linalg.norm(q), 1e-12)
+    return t, q, np.array([sx, sy, sz], dtype=np.float64)
+
+
+def node_local_trs_gltf(node: Any) -&gt; tuple[np.ndarray, np.ndarray, np.ndarray]:
+    if node.matrix:
+        m = np.array(node.matrix, dtype=np.float64).reshape((4, 4)).T
+        return mat4_to_trs(m)
+    t = np.array(node.translation or [0.0, 0.0, 0.0], dtype=np.float64)
+    q = np.array(node.rotation or [0.0, 0.0, 0.0, 1.0], dtype=np.float64)
+    s = np.array(node.scale or [1.0, 1.0, 1.0], dtype=np.float64)
+    return t, q, s
+
+
+def build_topo_skeleton(gltf: GLTF2, scale: float) -&gt; tuple[list[dict], dict[int, int], dict[str, int]]:
+    skin = gltf.skins[0]
+    joint_nodes = list(skin.joints)
+    node_to_parent: dict[int, int] = {}
+    for p_idx, node in enumerate(gltf.nodes):
+        for c_idx in (node.children or []):
+            node_to_parent[c_idx] = p_idx
+
+    joint_set = set(joint_nodes)
+    # Topologically sort skin joints (parent index strictly &lt; child index)
+    ordered_nodes: list[int] = []
+    visited: set[int] = set()
+
+    def visit(n_idx: int) -&gt; None:
+        if n_idx in visited or n_idx not in joint_set:
+            return
+        p = node_to_parent.get(n_idx, -1)
+        if p in joint_set and p not in visited:
+            visit(p)
+        visited.add(n_idx)
+        ordered_nodes.append(n_idx)
+
+    for jn in joint_nodes:
+        visit(jn)
+
+    assert len(ordered_nodes) &lt;= 128, f"Skeleton has {len(ordered_nodes)} joints (max 128)"
+    node_to_ffxi: dict[int, int] = {n: i for i, n in enumerate(ordered_nodes)}
+    name_to_ffxi: dict[str, int] = {}
+    for i, n_idx in enumerate(ordered_nodes):
+        name = (gltf.nodes[n_idx].name or f"joint_{i}").strip()
+        name_to_ffxi[name] = i
+
+    joints_ffxi: list[dict] = []
+    for i, n_idx in enumerate(ordered_nodes):
+        p_node = node_to_parent.get(n_idx, -1)
+        parent_ffxi = node_to_ffxi[p_node] if p_node in node_to_ffxi else -1
+        t_g, q_g, _ = node_local_trs_gltf(gltf.nodes[n_idx])
+        t_f = vec_gltf_to_ffxi(t_g) * scale
+        q_f = quat_gltf_to_ffxi(q_g)
+        joints_ffxi.append(
+            {
+                "node": n_idx,
+                "name": gltf.nodes[n_idx].name or f"joint_{i}",
+                "parent": parent_ffxi,
+                "rot": tuple(float(x) for x in q_f),
+                "trans": tuple(float(x) for x in t_f),
+            }
+        )
+    return joints_ffxi, node_to_ffxi, name_to_ffxi
+
+
+def compute_ffxi_world_bind(joints_ffxi: list[dict]) -&gt; list[np.ndarray]:
+    """Compute FFXI bind-pose 4x4 matrices matching CharacterAnimator.computeTPoseMatrices()."""
+    mats: list[np.ndarray] = []
+    for i, j in enumerate(joints_ffxi):
+        m_local = np.eye(4, dtype=np.float64)
+        m_local[:3, :3] = quat_to_mat3(np.array(j["rot"]))
+        m_local[:3, 3] = np.array(j["trans"])
+        if j["parent"] &lt; 0:
+            mats.append(m_local)
+        else:
+            mats.append(mats[j["parent"]] @ m_local)
+    return mats
+
+
+def encode_s20_texture(gltf: GLTF2, tex_size: int) -&gt; tuple[str, bytes]:
+    tex_name = "meshy_diff0"
+    img = Image.new("RGBA", (tex_size, tex_size), (220, 220, 220, 255))
+    if gltf.images:
+        im_obj = gltf.images[0]
+        if im_obj.bufferView is not None:
+            bv = gltf.bufferViews[im_obj.bufferView]
+            raw = gltf.binary_blob()[bv.byteOffset or 0 : (bv.byteOffset or 0) + bv.byteLength]
+            img = Image.open(io.BytesIO(raw)).convert("RGBA")
+        if img.size != (tex_size, tex_size):
+            img = img.resize((tex_size, tex_size), Image.Resampling.LANCZOS)
+
+    rgba = np.asarray(img, dtype=np.uint8)
+    h, w, _ = rgba.shape
+    flipped = rgba[::-1, :, :]
+    bgra = flipped[:, :, [2, 1, 0, 3]].tobytes()
+    name_b = tex_name.encode("ascii")[:16].ljust(16, b"\x00")
+    header = struct.pack("&lt;B16sIIIHH5II", 0x91, name_b, 0x28, w, h, 1, 32, 0, 0, 0, 0, 0, 0x10)
+    return tex_name, header + bgra
+
+
+def encode_s29_skeleton(joints_ffxi: list[dict], bbox: tuple[float, ...]) -&gt; bytes:
+    buf = bytearray(struct.pack("&lt;HBB", 0, len(joints_ffxi), 0))
+    head_idx = 0
+    for i, j in enumerate(joints_ffxi):
+        if "head" in j["name"].lower():
+            head_idx = i
+        parent = i if j["parent"] &lt; 0 else j["parent"]
+        tx, ty, tz = j["trans"]
+        if i == 0:
+            tx, ty, tz = tz, ty, -tx  # Pre-apply rotate90 to cancel CharacterAnimator.rotate270
+        buf += struct.pack("&lt;BB4f3f", parent, 0, *j["rot"], tx, ty, tz)
+
+    refs = [(0, (0.0, 0.0, 0.0)), (0, (0.0, 0.0, 0.0)), (head_idx, (0.0, -0.35, 0.0))]
+    buf += struct.pack("&lt;HH", len(refs), 0)
+    for j_idx, offset in refs:
+        buf += struct.pack("&lt;H3f3f", j_idx, 0.0, 0.0, 0.0, *offset)
+    buf += struct.pack("&lt;6fI", *bbox, 0xCDCDCDCD)
+    return bytes(buf)
+
+
+def encode_s2a_mesh(
+    gltf: GLTF2,
+    joints_ffxi: list[dict],
+    node_to_ffxi: dict[int, int],
+    tex_name: str,
+    scale: float,
+) -&gt; tuple[bytes, tuple[float, ...]]:
+    skin = gltf.skins[0]
+    skin_joint_to_ffxi = [node_to_ffxi[n] for n in skin.joints]
+    world_bind = compute_ffxi_world_bind(joints_ffxi)
+    inv_bind = [np.linalg.inv(m) for m in world_bind]
+
+    mesh_node = next(n for n in gltf.nodes if n.mesh is not None)
+    mesh = gltf.meshes[mesh_node.mesh]
+    prim = mesh.primitives[0]
+
+    pos_g = read_accessor(gltf, prim.attributes.POSITION).astype(np.float64)
+    norm_g = read_accessor(gltf, prim.attributes.NORMAL).astype(np.float64)
+    uv = read_accessor(gltf, prim.attributes.TEXCOORD_0).astype(np.float32)
+    j_arr = read_accessor(gltf, prim.attributes.JOINTS_0).astype(np.int32)
+    w_arr = read_accessor(gltf, prim.attributes.WEIGHTS_0).astype(np.float64)
+    indices = read_accessor(gltf, prim.indices).astype(np.int32).reshape(-1)
+
+    # Convert positions &amp; normals to FFXI bind space
+    pos_f = np.column_stack([pos_g[:, 2], -pos_g[:, 1], pos_g[:, 0]]) * scale
+    norm_f = np.column_stack([norm_g[:, 2], -norm_g[:, 1], norm_g[:, 0]])
+    bbox = (
+        float(pos_f[:, 1].max()), float(pos_f[:, 1].min()),
+        float(pos_f[:, 0].max()), float(pos_f[:, 0].min()),
+        float(pos_f[:, 2].max()), float(pos_f[:, 2].min()),
+    )
+
+    single_verts: list[tuple] = []
+    double_verts: list[tuple] = []
+    old_to_new: dict[int, int] = {}
+
+    # Prune to max 2 weights per vertex and partition single vs double
+    temp_records = []
+    for vi in range(len(pos_f)):
+        pairs = sorted(
+            [(skin_joint_to_ffxi[int(j_arr[vi, k])], float(w_arr[vi, k])) for k in range(4)],
+            key=lambda p: p[1],
+            reverse=True,
+        )
+        j0, w0 = pairs[0]
+        j1, w1 = pairs[1]
+        if j1 == j0 or w1 &lt; 0.01:
+            temp_records.append((False, vi, j0, 1.0, 0, 0.0))
+        else:
+            tot = max(w0 + w1, 1e-8)
+            temp_records.append((True, vi, j0, w0 / tot, j1, w1 / tot))
+
+    for rec in temp_records:
+        if not rec[0]:
+            old_to_new[rec[1]] = len(single_verts)
+            single_verts.append(rec)
+    s_count = len(single_verts)
+    for rec in temp_records:
+        if rec[0]:
+            old_to_new[rec[1]] = s_count + len(double_verts)
+            double_verts.append(rec)
+    d_count = len(double_verts)
+
+    joint_array = list(range(len(joints_ffxi)))
+    joint_array_bytes = struct.pack(f"&lt;{len(joint_array)}H", *joint_array)
+    vcounts_bytes = struct.pack("&lt;HH", s_count, d_count)
+
+    # Vertex-joint ref mapping (useJointArray=True -&gt; index into jointArray)
+    jmap_buf = bytearray()
+    for _, _, j0, _, _, _ in single_verts:
+        jmap_buf += struct.pack("&lt;HH", j0 &amp; 0x7F, 0)
+    for _, _, j0, _, j1, _ in double_verts:
+        jmap_buf += struct.pack("&lt;HH", j0 &amp; 0x7F, j1 &amp; 0x7F)
+
+    # Vertex positions &amp; normals in local bone space (pre-weighted positions!)
+    vdata_buf = bytearray()
+    for _, vi, j0, _, _, _ in single_verts:
+        p0 = (inv_bind[j0] @ np.append(pos_f[vi], 1.0))[:3]
+        n0 = inv_bind[j0][:3, :3] @ norm_f[vi]
+        n0 /= max(np.linalg.norm(n0), 1e-8)
+        vdata_buf += struct.pack("&lt;3f3f", *p0, *n0)
+
+    for _, vi, j0, w0, j1, w1 in double_verts:
+        p0 = w0 * (inv_bind[j0] @ np.append(pos_f[vi], 1.0))[:3]
+        p1 = w1 * (inv_bind[j1] @ np.append(pos_f[vi], 1.0))[:3]
+        n0 = inv_bind[j0][:3, :3] @ norm_f[vi]
+        n0 /= max(np.linalg.norm(n0), 1e-8)
+        n1 = inv_bind[j1][:3, :3] @ norm_f[vi]
+        n1 /= max(np.linalg.norm(n1), 1e-8)
+        vdata_buf += struct.pack(
+            "&lt;14f",
+            p0[0], p1[0], p0[1], p1[1], p0[2], p1[2],
+            w0, w1,
+            n0[0], n1[0], n0[1], n1[1], n0[2], n1[2],
+        )
+
+    # Instruction stream: 0x8010 render props + 0x8000 texture + 0x0054 TriMesh + 0xFFFF
+    inst_buf = bytearray()
+    inst_buf += struct.pack(
+        "&lt;H4Bff4BfIIHfHfI",
+        0x8010, 0x80, 0x80, 0x80, 0x80, 0.0, 0.0,
+        0, 0, 0, 0, 1.0, 0, 0, 0, 0.0, 0, 0.0, 0,
+    )
+    inst_buf += struct.pack("&lt;H16s", 0x8000, tex_name.encode("ascii")[:16].ljust(16, b"\x00"))
+
+    tri_count = len(indices) // 3
+    assert tri_count &lt;= 65535 and (s_count + d_count) &lt;= 65535, "Split mesh across multiple S2A sections"
+    inst_buf += struct.pack("&lt;HH", 0x0054, tri_count)
+    for t in range(tri_count):
+        i0, i1, i2 = int(indices[3 * t]), int(indices[3 * t + 1]), int(indices[3 * t + 2])
+        # Swap i1 &lt;-&gt; i2 because CharacterMeshBuffer swaps [i, i+2, i+1]
+        n0, n2, n1 = old_to_new[i0], old_to_new[i2], old_to_new[i1]
+        u0, v0 = float(uv[i0, 0]), float(uv[i0, 1])
+        u2, v2 = float(uv[i2, 0]), float(uv[i2, 1])
+        u1, v1 = float(uv[i1, 0]), float(uv[i1, 1])
+        inst_buf += struct.pack("&lt;3H6f", n0, n2, n1, u0, v0, u2, v2, u1, v1)
+    inst_buf += struct.pack("&lt;H", 0xFFFF)
+
+    def even_pad(b: bytes) -&gt; bytes:
+        return b if len(b) % 2 == 0 else b + b"\x00"
+
+    joint_array_bytes = even_pad(joint_array_bytes)
+    vcounts_bytes = even_pad(vcounts_bytes)
+    jmap_bytes = even_pad(bytes(jmap_buf))
+    vdata_bytes = even_pad(bytes(vdata_buf))
+    inst_bytes = even_pad(bytes(inst_buf))
+
+    off_joint = 0x2A
+    off_vcounts = off_joint + len(joint_array_bytes)
+    off_jmap = off_vcounts + len(vcounts_bytes)
+    off_vdata = off_jmap + len(jmap_bytes)
+    off_inst = off_vdata + len(vdata_bytes)
+    off_end = off_inst + len(inst_bytes)
+
+    header = struct.pack(
+        "&lt;6BI2BIHIHIHIHIH",
+        0, 0, 0x80, 0, 0, 0,
+        off_inst // 2, 1, 3,
+        off_joint // 2, len(joint_array),
+        off_vcounts // 2, 2,
+        off_jmap // 2, s_count + d_count,
+        off_vdata // 2, (len(vdata_bytes) // 2) &amp; 0xFFFF,
+        off_end // 2, 0,
+    )
+    return header + joint_array_bytes + vcounts_bytes + jmap_bytes + vdata_bytes + inst_bytes, bbox
+
+
+def sample_channel(times: np.ndarray, values: np.ndarray, t: float, is_quat: bool) -&gt; np.ndarray:
+    if len(times) == 1 or t &lt;= times[0]:
+        return values[0].copy()
+    if t &gt;= times[-1]:
+        return values[-1].copy()
+    idx = int(np.searchsorted(times, t, side="right")) - 1
+    alpha = float((t - times[idx]) / max(times[idx + 1] - times[idx], 1e-8))
+    a, b = values[idx], values[idx + 1]
+    if is_quat:
+        if np.dot(a, b) &lt; 0:
+            b = -b
+        q = (1.0 - alpha) * a + alpha * b
+        return q / max(np.linalg.norm(q), 1e-12)
+    return (1.0 - alpha) * a + alpha * b
+
+
+def encode_s2b_animation(
+    anim_gltf: GLTF2,
+    base_joints: list[dict],
+    base_name_map: dict[str, int],
+    scale: float,
+) -&gt; bytes:
+    anim = anim_gltf.animations[0]
+    anim_nodes = {i: (n.name or "").strip() for i, n in enumerate(anim_gltf.nodes)}
+
+    channels: dict[tuple[int, str], tuple[np.ndarray, np.ndarray]] = {}
+    max_t = 0.0
+    for ch in anim.channels:
+        if ch.target.node is None:
+            continue
+        j_name = anim_nodes.get(ch.target.node, "")
+        if j_name not in base_name_map:
+            continue
+        j_idx = base_name_map[j_name]
+        samp = anim.samplers[ch.sampler]
+        times = read_accessor(anim_gltf, samp.input).astype(np.float64)
+        vals = read_accessor(anim_gltf, samp.output).astype(np.float64)
+        if samp.interpolation == "CUBICSPLINE":
+            vals = vals[1::3]
+        max_t = max(max_t, float(times[-1]))
+        channels[(j_idx, ch.target.path)] = (times, vals)
+
+    fps = 30.0
+    unique_frames = max(2, int(round(max_t * fps)) + 1)
+    frame_count = unique_frames + 1  # Duplicate frame 0 at end for loopPeriod = count - 1
+    joint_count = len(base_joints)
+
+    # Pre-build track arrays for all joints
+    float_pool: list[float] = []
+    base_float_offset = joint_count * 21  # 84 bytes per descriptor / 4
+    desc_buf = bytearray()
+
+    for j_idx, bj in enumerate(base_joints):
+        bind_t = np.array(bj["trans"], dtype=np.float64)
+        bind_q = np.array(bj["rot"], dtype=np.float64)
+        bind_q_conj = quat_conj(bind_q)
+
+        rot_tracks = np.zeros((4, frame_count), dtype=np.float32)
+        trans_tracks = np.zeros((3, frame_count), dtype=np.float32)
+        scale_tracks = np.ones((3, frame_count), dtype=np.float32)
+
+        prev_q = None
+        for f in range(unique_frames):
+            t_sec = min(max_t, f / fps)
+            if (j_idx, "rotation") in channels:
+                ts, vs = channels[(j_idx, "rotation")]
+                q_abs = quat_gltf_to_ffxi(sample_channel(ts, vs, t_sec, True))
+                q_delta = quat_mul(q_abs, bind_q_conj)
+            else:
+                q_delta = np.array([0.0, 0.0, 0.0, 1.0])
+            if prev_q is not None and np.dot(prev_q, q_delta) &lt; 0:
+                q_delta = -q_delta
+            prev_q = q_delta
+            rot_tracks[:, f] = q_delta.astype(np.float32)
+
+            if (j_idx, "translation") in channels:
+                ts, vs = channels[(j_idx, "translation")]
+                t_abs = vec_gltf_to_ffxi(sample_channel(ts, vs, t_sec, False)) * scale
+                t_delta = t_abs - bind_t
+                if j_idx == 0:
+                    t_delta = np.array([t_delta[2], t_delta[1], -t_delta[0]])
+                trans_tracks[:, f] = t_delta.astype(np.float32)
+
+            if (j_idx, "scale") in channels and j_idx != 0:
+                ts, vs = channels[(j_idx, "scale")]
+                s_g = sample_channel(ts, vs, t_sec, False)
+                scale_tracks[:, f] = np.array([s_g[2], s_g[1], s_g[0]], dtype=np.float32)
+
+        # Seamless loop tail frame == frame 0
+        rot_tracks[:, -1] = rot_tracks[:, 0]
+        trans_tracks[:, -1] = trans_tracks[:, 0]
+        scale_tracks[:, -1] = scale_tracks[:, 0]
+
+        def emit_channels(arr: np.ndarray) -&gt; tuple[list[int], list[float]]:
+            offs, consts = [], []
+            for c in range(arr.shape[0]):
+                col = arr[c]
+                if float(np.max(np.abs(col - col[0]))) &lt; 1e-6:
+                    offs.append(0)
+                    consts.append(float(col[0]))
+                else:
+                    offs.append(base_float_offset + len(float_pool))
+                    consts.append(0.0)
+                    float_pool.extend(float(x) for x in col)
+            return offs, consts
+
+        r_off, r_con = emit_channels(rot_tracks)
+        t_off, t_con = emit_channels(trans_tracks)
+        s_off, s_con = emit_channels(scale_tracks)
+        desc_buf += struct.pack(
+            "&lt;i4i4f3i3f3i3f",
+            j_idx, *r_off, *r_con, *t_off, *t_con, *s_off, *s_con
+        )
+
+    header = struct.pack("&lt;HHHf", 0, joint_count, frame_count, 1.0)
+    pool_bytes = struct.pack(f"&lt;{len(float_pool)}f", *float_pool) if float_pool else b""
+    return header + bytes(desc_buf) + pool_bytes
+
+
+def main() -&gt; None:
+    parser = argparse.ArgumentParser(description="Convert Meshy GLB assets to FFXI .DAT")
+    parser.add_argument("--rigged", required=True, help="Path to Meshy rigged.glb")
+    parser.add_argument("--anim", action="append", default=[], help="SECTION_ID=path.glb (e.g. idl0=idle.glb)")
+    parser.add_argument("--tex-size", type=int, default=512, help="Square power-of-two texture size")
+    parser.add_argument("--scale", type=float, default=1.0, help="Uniform scale multiplier (0.01 if mesh is cm)")
+    parser.add_argument("--output", required=True, help="Output .DAT file path")
+    args = parser.parse_args()
+
+    rig_gltf = GLTF2().load(args.rigged)
+    joints_ffxi, node_to_ffxi, name_to_ffxi = build_topo_skeleton(rig_gltf, args.scale)
+    tex_name, s20_payload = encode_s20_texture(rig_gltf, args.tex_size)
+    s2a_payload, bbox = encode_s2a_mesh(rig_gltf, joints_ffxi, node_to_ffxi, tex_name, args.scale)
+    s29_payload = encode_s29_skeleton(joints_ffxi, bbox)
+
+    # S45_Info: size_info[0..3] at payload offset 10..13 set to 100 (1.0x uniform scale)
+    s45_payload = bytearray(16)
+    s45_payload[10:14] = bytes([100, 100, 100, 100])
+
+    chunks = [
+        make_section("root", 0x01),
+        make_section("info", 0x45, bytes(s45_payload)),
+        make_section("tex0", 0x20, s20_payload),
+        make_section("skel", 0x29, s29_payload),
+        make_section("mesh", 0x2A, s2a_payload),
+    ]
+
+    for spec in args.anim:
+        sec_id, glb_path = spec.split("=", 1)
+        anim_gltf = GLTF2().load(glb_path)
+        s2b_payload = encode_s2b_animation(anim_gltf, joints_ffxi, name_to_ffxi, args.scale)
+        chunks.append(make_section(sec_id, 0x2B, s2b_payload))
+
+    chunks.append(make_section("end ", 0x00))
+    Path(args.output).write_bytes(b"".join(chunks))
+    print(f"Wrote {args.output} ({sum(len(c) for c in chunks):,} bytes, {len(joints_ffxi)} joints)")
+
+
+if __name__ == "__main__":
+    main()</code></pre>
+          </div>
+        </section>
+
+        <!-- SECTION 10: ENGINE INTEGRATION -->
+        <section class="doc-section" id="engine-integration">
+          <h2>Stage 6: Engine Loading &amp; Runtime Integration</h2>
+
+          <h3>Verify Instantly with <code>CharacterModelLoader.loadStandaloneDat</code></h3>
+          <p>
+            The repository already includes a zero-configuration standalone loader at
+            <code>com.ffxi.viewer.model.CharacterModelLoader#loadStandaloneDat(Path)</code>.
+            It parses <code>S45_Info</code>, <code>S29_Skeleton</code>, <code>S2A_SkeletonMesh</code>,
+            <code>S20_Texture</code>, and <code>S2B_SkeletonAnimation</code> directly from disk without requiring <code>FTABLE.DAT</code>.
+          </p>
+
+          <div class="code-single">
+            <div class="code-header">
+              <span class="code-label">Java — Smoke-Test &amp; Spawn Converted Meshy .DAT in Client Engine</span>
+              <button class="copy-btn" type="button">Copy</button>
+            </div>
+<pre><code class="language-java">import com.ffxi.io.ByteReader;
+import com.ffxi.model.DatResourceGraph;
+import com.ffxi.parser.DatParser;
+import com.ffxi.viewer.AuthenticCharacterInstance;
+import com.ffxi.viewer.model.CharacterModelLoader;
+import com.ffxi.viewer.model.LoadedCharacter;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+// 1. Validate binary DAT structure headless (game-asset-pipeline)
+Path datPath = Path.of("custom_hero.dat");
+DatResourceGraph graph = DatParser.parseResourceGraph(
+    new ByteReader(Files.readAllBytes(datPath), datPath.getFileName().toString())
+);
+
+// 2. Load into client-desktop renderable character + animation controller
+LoadedCharacter loaded = CharacterModelLoader.loadStandaloneDat(datPath);
+AuthenticCharacterInstance actor = new AuthenticCharacterInstance(loaded);
+actor.update(dt, movementFlags, horizontalSpeed);
+actor.render(characterShader, projMatrix, viewMatrix, posX, posY, posZ, yawDegrees);</code></pre>
+          </div>
+
+          <h3>Integration Paths into Live Gameplay</h3>
+          <ol>
+            <li>
+              <strong>Viewer / Standalone Preview (Zero Code Changes):</strong>
+              Load the generated <code>.DAT</code> directly via <code>CharacterModelLoader.loadStandaloneDat(Path)</code> inside the character viewer.
+            </li>
+            <li>
+              <strong>Custom Model ID Hook (Recommended for Custom NPCs/Monsters):</strong>
+              In <code>CharacterModelLoader.loadStandardActor</code> / <code>CharacterAssetCache</code>, intercept a custom ID range
+              (e.g., <code>modelId &gt;= 10000</code>) and delegate to <code>loadStandaloneDat(Path.of("custom-models", modelId + ".dat"))</code>.
+            </li>
+            <li>
+              <strong>Retail Slot Override:</strong>
+              If replacing a retail NPC ID without changing Java code, place the converted <code>.DAT</code> at the retail path resolved by
+              <code>NpcModelTable.getNpcModelFileIndex(modelId)</code> + <code>FileTableManager</code>.
+            </li>
+          </ol>
+        </section>
+
+        <!-- SECTION 11: TROUBLESHOOTING -->
+        <section class="doc-section" id="troubleshooting">
+          <h2>Troubleshooting Visual &amp; Parser Issues</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Symptom</th>
+                  <th>Root Cause in Engine</th>
+                  <th>Fix</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Mesh is inside-out / invisible from front</strong></td>
+                  <td><code>CharacterMeshBuffer</code> swaps TriMesh vertices <code>[i, i+2, i+1]</code> and culls back faces with <code>GL_CCW</code>.</td>
+                  <td>Ensure <code>0x0054</code> TriMesh writes <code>(idx0, idx2, idx1)</code> and UVs <code>(uv0, uv2, uv1)</code>.</td>
+                </tr>
+                <tr>
+                  <td><strong>Character floats or sinks underground</strong></td>
+                  <td><code>CharacterModelLoader.computeBounds</code> derives <code>feetLocalY = max.y</code>; <code>S45_Info</code> sets scale.</td>
+                  <td>Verify Y-axis sign flip (<code>y_f = -y_g</code>), confirm <code>S45</code> bytes <code>[10..13]</code> are <code>100</code>, and check <code>--scale</code> (<code>0.01</code> vs <code>1.0</code>).</td>
+                </tr>
+                <tr>
+                  <td><strong>Root walks sideways (90&deg; off)</strong></td>
+                  <td><code>CharacterAnimator</code> applies <code>rotate270</code> (`x'=-z, z'=x`) to joint <code>0</code> translation.</td>
+                  <td>Ensure joint <code>0</code> bind &amp; animation translations apply <code>(tz, ty, -tx)</code> before packing.</td>
+                </tr>
+                <tr>
+                  <td><strong>Spaghetti / exploded vertices</strong></td>
+                  <td><code>CharacterShader</code> expects <code>p0, p1</code> in local bone space pre-multiplied by weights, or interleaved 56-byte double-joint order.</td>
+                  <td>Verify <code>p0 = w0 * invBind[j0] * V_bind</code>, <code>p1 = w1 * invBind[j1] * V_bind</code>, and 14-float interleaved packing.</td>
+                </tr>
+                <tr>
+                  <td><strong>Solid white untextured mesh</strong></td>
+                  <td><code>GlTextureAtlas.textureId</code> fell back to the 1&times;1 white pixel texture.</td>
+                  <td>Check <code>S20_Texture</code> has 5 zero uint32s at offset <code>0x21</code> and exact matching <code>textureName</code> in <code>0x8000</code>.</td>
+                </tr>
+                <tr>
+                  <td><strong>Missing weapon or submesh</strong></td>
+                  <td><code>SkeletonMeshOcclusion</code> hides <code>wep2</code> by default (<code>DEFAULT_HIDDEN_WEAPON_MASK = 1 &lt;&lt; 2</code>).</td>
+                  <td>Never name your <code>S2A</code> section <code>"wep2"</code>; use <code>"mesh"</code> with <code>displayType = 0</code>.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <footer>
+          <span>Grounded in <code>DatParser.java</code>, <code>TextureDecoder.java</code>, <code>CharacterAnimator.java</code>, <code>CharacterMeshBuffer.java</code>, and <code>CharacterShader.java</code>.</span>
+          <span><a href="index.html">&larr; Back to Meshy.ai REST API Guide</a></span>
+        </footer>
+      </div>
+    </main>
+  </div>
+
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/highlight.min.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      /* ---------- Theme Toggle ---------- */
+      const root = document.documentElement;
+      const themeToggle = document.getElementById("themeToggle");
+      const themeIcon = document.getElementById("themeIcon");
+      const themeLabel = document.getElementById("themeLabel");
+
+      function applyTheme(theme) {
+        root.setAttribute("data-theme", theme);
+        if (theme === "light") {
+          themeIcon.textContent = "\u263E";
+          themeLabel.textContent = "Dark Mode";
+        } else {
+          themeIcon.textContent = "\u2600";
+          themeLabel.textContent = "Light Mode";
+        }
+        try { localStorage.setItem("meshy_docs_theme", theme); } catch (_) {}
+      }
+
+      const savedTheme = (() => {
+        try { return localStorage.getItem("meshy_docs_theme"); } catch (_) { return null; }
+      })();
+      applyTheme(savedTheme === "light" ? "light" : "dark");
+
+      themeToggle.addEventListener("click", () => {
+        applyTheme(root.getAttribute("data-theme") === "light" ? "dark" : "light");
+      });
+
+      /* ---------- Mobile Sidebar Drawer ---------- */
+      const sidebar = document.getElementById("sidebar");
+      const backdrop = document.getElementById("sidebarBackdrop");
+      const menuToggle = document.getElementById("menuToggle");
+
+      function closeDrawer() {
+        sidebar.classList.remove("open");
+        backdrop.classList.remove("open");
+      }
+
+      menuToggle.addEventListener("click", () => {
+        sidebar.classList.toggle("open");
+        backdrop.classList.toggle("open");
+      });
+      backdrop.addEventListener("click", closeDrawer);
+
+      /* ---------- Sidebar Filter ---------- */
+      const navFilter = document.getElementById("navFilter");
+      const navLinks = Array.from(document.querySelectorAll("#sidebarNav .nav-link"));
+
+      navFilter.addEventListener("input", () => {
+        const q = navFilter.value.trim().toLowerCase();
+        navLinks.forEach((link) => {
+          const match = !q || link.textContent.toLowerCase().includes(q);
+          link.style.display = match ? "block" : "none";
+        });
+      });
+
+      navLinks.forEach((link) => {
+        link.addEventListener("click", () => {
+          if (window.innerWidth <= 980) closeDrawer();
+        });
+      });
+
+      /* ---------- Active Section Scroll-Spy ---------- */
+      const targets = navLinks
+        .map((l) => document.getElementById(l.getAttribute("href").slice(1)))
+        .filter(Boolean);
+
+      function updateActiveNav() {
+        const scrollY = window.scrollY + 120;
+        let currentId = targets[0] ? targets[0].id : "";
+        for (const el of targets) {
+          if (el.offsetTop <= scrollY) currentId = el.id;
+        }
+        navLinks.forEach((l) => {
+          l.classList.toggle("active", l.getAttribute("href") === "#" + currentId);
+        });
+      }
+      window.addEventListener("scroll", updateActiveNav, { passive: true });
+      updateActiveNav();
+
+      /* ---------- Copy Buttons ---------- */
+      document.querySelectorAll(".copy-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const box = btn.closest(".code-group, .code-single");
+          const activePanel = box.querySelector(".code-panel.active code") || box.querySelector("pre code");
+          if (!activePanel) return;
+          const text = activePanel.textContent;
+          try {
+            await navigator.clipboard.writeText(text);
+          } catch (_) {
+            const ta = document.createElement("textarea");
+            ta.value = text;
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand("copy");
+            document.body.removeChild(ta);
+          }
+          const orig = btn.textContent;
+          btn.textContent = "Copied!";
+          btn.classList.add("copied");
+          setTimeout(() => {
+            btn.textContent = orig;
+            btn.classList.remove("copied");
+          }, 1600);
+        });
+      });
+
+      /* ---------- Syntax Highlighting (Highlight.js + Offline Fallback) ---------- */
+      function escapeHtml(str) {
+        return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      }
+
+      function highlightFallback(codeEl) {
+        const raw = codeEl.textContent;
+        const cls = codeEl.className || "";
+        let lang = "bash";
+        if (cls.includes("language-python")) lang = "python";
+        else if (cls.includes("language-java")) lang = "java";
+        else if (cls.includes("language-glsl")) lang = "glsl";
+        else if (cls.includes("language-json")) lang = "json";
+
+        const patterns = {
+          python: /(#[^\n]*)|("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\b(import|from|as|def|return|if|elif|else|while|for|in|try|except|raise|with|and|or|not|True|False|None|pass|break|continue|assert)\b|\b(print|len|int|float|str|dict|list|tuple|bytes|bytearray|range|sorted|max|min|sum|next|round)\b|(\b0x[0-9a-fA-F]+\b|\b\d+(?:\.\d+)?\b)/g,
+          java: /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|("(?:\\.|[^"\\])*")|\b(import|package|public|private|static|final|new|return|if|else|for|while|class|void|int|float|double|boolean|var)\b|\b(Path|Files|DatParser|DatResourceGraph|ByteReader|CharacterModelLoader|LoadedCharacter|AuthenticCharacterInstance)\b|(\b0x[0-9a-fA-F]+\b|\b\d+(?:\.\d+)?f?\b)/g,
+          glsl: /(\/\/[^\n]*)|("(?:\\.|[^"\\])*")|\b(vec2|vec3|vec4|mat3|mat4|float|int|uint|uniform|in|out|layout)\b|\b(joints|normalize|length|dot|clamp|mix)\b|(\b\d+(?:\.\d+)?\b)/g,
+          json: /("(?:\\.|[^"\\])*")\s*(:)|("(?:\\.|[^"\\])*")|\b(true|false|null)\b|(-?\d+(?:\.\d+)?)/g,
+          bash: /(#[^\n]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\b(pip|python3|install)\b|(--[a-zA-Z0-9-]+)|(\$\{?[A-Za-z_][A-Za-z0-9_]*\}?)/g,
+        };
+
+        const rx = patterns[lang];
+        let out = "";
+        let lastIndex = 0;
+        let match;
+        while ((match = rx.exec(raw)) !== null) {
+          if (match.index > lastIndex) out += escapeHtml(raw.slice(lastIndex, match.index));
+          if (lang === "json") {
+            if (match[1] && match[2]) out += `<span class="hljs-attr">${escapeHtml(match[1])}</span>${escapeHtml(match[2])}`;
+            else if (match[3]) out += `<span class="hljs-string">${escapeHtml(match[3])}</span>`;
+            else if (match[4]) out += `<span class="hljs-keyword">${escapeHtml(match[4])}</span>`;
+            else out += `<span class="hljs-number">${escapeHtml(match[0])}</span>`;
+          } else {
+            if (match[1]) out += `<span class="hljs-comment">${escapeHtml(match[1])}</span>`;
+            else if (match[2]) out += `<span class="hljs-string">${escapeHtml(match[2])}</span>`;
+            else if (match[3]) out += `<span class="hljs-keyword">${escapeHtml(match[3])}</span>`;
+            else if (match[4]) out += `<span class="hljs-built_in">${escapeHtml(match[4])}</span>`;
+            else if (match[5]) out += `<span class="hljs-number">${escapeHtml(match[5])}</span>`;
+          }
+          lastIndex = rx.lastIndex;
+        }
+        if (lastIndex < raw.length) out += escapeHtml(raw.slice(lastIndex));
+        codeEl.innerHTML = out;
+        codeEl.classList.add("hljs");
+      }
+
+      function initHighlighting() {
+        if (window.hljs && typeof window.hljs.highlightElement === "function") {
+          document.querySelectorAll("pre code").forEach((el) => window.hljs.highlightElement(el));
+        } else {
+          document.querySelectorAll("pre code").forEach(highlightFallback);
+        }
+      }
+
+      window.addEventListener("load", initHighlighting);
+      if (document.readyState === "complete") initHighlighting();
+    })();
+  </script>
+</body>
+</html>

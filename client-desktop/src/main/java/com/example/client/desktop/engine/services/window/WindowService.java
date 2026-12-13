@@ -22,6 +22,8 @@ public final class WindowService implements IService {
 
     @Getter
     private long handle = 0L;
+    @Getter
+    private boolean vsyncEnabled;
 
     @Override
     public int executionOrder() {
@@ -52,7 +54,8 @@ public final class WindowService implements IService {
         }
 
         GL.createCapabilities();
-        GLFW.glfwSwapInterval(props.isVsync() ? 1 : 0);
+        this.vsyncEnabled = props.isVsync();
+        GLFW.glfwSwapInterval(vsyncEnabled ? 1 : 0);
         GL30.glViewport(0, 0, props.getWidth(), props.getHeight());
 
         try {
@@ -78,6 +81,13 @@ public final class WindowService implements IService {
             GLFW.glfwDestroyWindow(handle);
             log.info("Window destroyed: handle={}", handle);
             handle = 0L;
+        }
+    }
+
+    public void setVsyncEnabled(boolean enabled) {
+        this.vsyncEnabled = enabled;
+        if (handle != 0L) {
+            GLFW.glfwSwapInterval(enabled ? 1 : 0);
         }
     }
 

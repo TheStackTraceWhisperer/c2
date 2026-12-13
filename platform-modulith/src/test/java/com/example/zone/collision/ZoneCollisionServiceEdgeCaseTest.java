@@ -121,17 +121,27 @@ class ZoneCollisionServiceEdgeCaseTest {
   }
 
   @Test
-  @DisplayName("Wall segment check blocks horizontal penetration cleanly")
+  @DisplayName("Swept-sphere wall check blocks penetration at radius 0.5m and slides diagonally")
   void testWallBlockedReconciliation() {
     ZoneCollisionService.MovementValidationResult wallRes = collisionService.validateAndClamp(
       230,
-      1.5f, 0.0f, 0.0f,
+      1.2f, 0.0f, 0.0f,
       2.5f, 0.0f, 0.0f,
       MovementFlags.FORWARD
     );
     assertThat(wallRes.reconciled()).isTrue();
     assertThat(wallRes.reason()).isEqualTo("WALL_BLOCKED");
-    assertThat(wallRes.x()).isCloseTo(1.9f, offset(0.01f));
+    assertThat(wallRes.x()).isBetween(1.2f, 1.5f);
+
+    ZoneCollisionService.MovementValidationResult slideRes = collisionService.validateAndClamp(
+      230,
+      1.4f, 0.0f, 0.0f,
+      2.4f, 0.0f, 1.0f,
+      MovementFlags.FORWARD
+    );
+    assertThat(slideRes.reconciled()).isTrue();
+    assertThat(slideRes.x()).isLessThanOrEqualTo(1.55f);
+    assertThat(slideRes.z()).isGreaterThan(0.5f);
   }
 
   @Test
@@ -299,7 +309,7 @@ class ZoneCollisionServiceEdgeCaseTest {
     );
     assertThat(diagonalJump.reconciled()).isTrue();
     assertThat(diagonalJump.reason()).isEqualTo("WALL_BLOCKED");
-    assertThat(diagonalJump.x()).isCloseTo(1.9f, offset(0.01f));
+    assertThat(diagonalJump.x()).isBetween(1.2f, 1.5f);
   }
 
   @Test

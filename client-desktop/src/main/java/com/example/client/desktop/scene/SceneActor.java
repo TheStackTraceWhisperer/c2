@@ -1,7 +1,9 @@
 package com.example.client.desktop.scene;
 
+import com.example.asset.geometry.Vector3f;
 import com.example.common.protocol.MovementFlags;
 import com.ffxi.viewer.AuthenticCharacterInstance;
+import com.ffxi.viewer.StrafeDirection;
 import com.ffxi.viewer.renderer.CharacterShader;
 import com.ffxi.viewer.renderer.RetailActorShadowRenderer;
 import lombok.AccessLevel;
@@ -51,6 +53,10 @@ public class SceneActor implements RetailActorShadowRenderer.ActorShadowSource, 
     // Movement & animation
     private int movementFlags = MovementFlags.IDLE;
     private float movementSpeed = 0.0f;
+    private StrafeDirection strafeDirection = StrafeDirection.NONE;
+    private Vector3f groundNormal = Vector3f.UP;
+    private boolean grounded = true;
+    private final LocalActorVisualSmoother localVisualSmoother = new LocalActorVisualSmoother();
     @Setter(AccessLevel.NONE)
     private AuthenticCharacterInstance visualModel;
 
@@ -67,6 +73,35 @@ public class SceneActor implements RetailActorShadowRenderer.ActorShadowSource, 
         this.targetX = x;
         this.targetY = y;
         this.targetZ = z;
+        if (isLocalPlayer) {
+            localVisualSmoother.snap(x, y, z, yaw);
+        }
+    }
+
+    /**
+     * Updates simulated local-player transform without snapping {@link LocalActorVisualSmoother}.
+     */
+    public void setSimTransform(float simX, float simY, float simZ, float simYaw) {
+        this.x = simX;
+        this.y = simY;
+        this.z = simZ;
+        this.targetX = simX;
+        this.targetY = simY;
+        this.targetZ = simZ;
+        float norm = normalizeYaw(simYaw);
+        this.yaw = norm;
+        this.targetYaw = norm;
+    }
+
+    public void setGroundState(Vector3f normal, boolean grounded) {
+        this.groundNormal = normal != null ? normal : Vector3f.UP;
+        this.grounded = grounded;
+    }
+
+    public void triggerJumpAnimation() {
+        if (visualModel != null) {
+            visualModel.getLocomotion().playJump();
+        }
     }
 
     public void setYaw(float yaw) {
@@ -123,9 +158,15 @@ public class SceneActor implements RetailActorShadowRenderer.ActorShadowSource, 
             yaw = normalizeYaw(yaw + diff * turnFactor);
         }
 
+        if (isLocalPlayer) {
+            localVisualSmoother.update(dt, x, y, z, yaw, groundNormal, grounded);
+            pitch = localVisualSmoother.getTiltPitch();
+            roll = localVisualSmoother.getTiltRoll();
+        }
+
         float speed = isLocalPlayer ? movementSpeed : (float) Math.hypot(vx, vz);
         if (visualModel != null) {
-            visualModel.update(dt, movementFlags, speed);
+            visualModel.getLocomotion().update(dt, movementFlags, speed, strafeDirection);
         }
     }
 
@@ -134,6 +175,16 @@ public class SceneActor implements RetailActorShadowRenderer.ActorShadowSource, 
      */
     public void render(CharacterShader shader, Matrix4f proj, Matrix4f view) {
         if (!visible || visualModel == null) {
+            return;
+        }
+        if (isLocalPlayer && localVisualSmoother.isInitialized()) {
+            visualModel.render(
+                    shader, proj, view,
+                    localVisualSmoother.getDrawX(),
+                    localVisualSmoother.getDrawY(),
+                    localVisualSmoother.getDrawZ(),
+                    localVisualSmoother.getDrawYaw()
+            );
             return;
         }
         visualModel.render(shader, proj, view, x, y, z, yaw);

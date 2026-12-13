@@ -2,11 +2,9 @@ package com.ffxi.viewer;
 
 import com.ffxi.model.AnimationKeyFrame;
 import com.ffxi.model.JointAnimation;
-import com.ffxi.model.Quat4f;
 import com.ffxi.model.SkeletonAnimationResource;
 import com.ffxi.model.SkeletonJoint;
 import com.ffxi.model.SkeletonResource;
-import com.ffxi.model.Vec3f;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -38,6 +36,8 @@ public final class CharacterAnimator {
     private final SkeletonAnimationResource upperBodyAnimation;
     private final Map<Integer, JointAnimation> lowerBodyByJoint;
     private final Map<Integer, JointAnimation> upperBodyByJoint;
+    private final MotionLayerBlender layerBlender = new MotionLayerBlender();
+    private final AnimatorPoseWorkspace workspace = new AnimatorPoseWorkspace();
 
     public CharacterAnimator(
             SkeletonResource skeleton,
@@ -95,6 +95,38 @@ public final class CharacterAnimator {
         });
     }
 
+    /**
+     * Computes world-space joint matrices by compositing a multi-region {@link MotionRegionQueue.PoseSnapshot}
+     * through {@link MotionLayerBlender}, preserving FFXI bind-pose additive math and root {@code rotate270()}.
+     */
+    public Matrix4f[] computePoseMatrices(MotionRegionQueue.PoseSnapshot snapshot) {
+        return computePoseMatrices(snapshot, layerBlender);
+    }
+
+    /**
+     * Computes world-space joint matrices from {@code snapshot} using the supplied {@link MotionLayerBlender}.
+     */
+    public Matrix4f[] computePoseMatrices(MotionRegionQueue.PoseSnapshot snapshot, MotionLayerBlender blender) {
+        if (snapshot == null || snapshot.layers().isEmpty() || blender == null) {
+            return computeTPoseMatrices();
+        }
+        List<SkeletonJoint> joints = skeleton.joints();
+        int n = joints.size();
+        workspace.ensureCapacity(n);
+        JointAnimation[][] layerTables = blender.prepareLayerTables(snapshot);
+        Matrix4f[] result = new Matrix4f[n];
+        for (int i = 0; i < n; i++) {
+            result[i] = new Matrix4f();
+            boolean animated = blender.sampleJointInto(
+                    i, snapshot, layerTables,
+                    workspace.sampleRot, workspace.sampleTrans, workspace.sampleScale);
+            workspace.stepJoint(
+                    joints.get(i), i, animated,
+                    workspace.sampleRot, workspace.sampleTrans, workspace.sampleScale, result[i]);
+        }
+        return result;
+    }
+
     @FunctionalInterface
     private interface JointFrameSampler {
         InterpolatedFrame sample(int jointIndex);
@@ -103,108 +135,19 @@ public final class CharacterAnimator {
     private Matrix4f[] computePoseMatricesInternal(JointFrameSampler sampler) {
         List<SkeletonJoint> joints = skeleton.joints();
         int n = joints.size();
-
-        // Per-joint decomposed TRS accumulators (world-space)
-        // These mirror JointTransformBuilder in the reference.
-        Vector3f[] worldT = new Vector3f[n];
-        Vector3f[] worldS = new Vector3f[n];
-        Matrix4f[] worldR = new Matrix4f[n];   // rotation-only matrices (no translation column)
+        workspace.ensureCapacity(n);
         Matrix4f[] result = new Matrix4f[n];
-
         for (int i = 0; i < n; i++) {
-            worldT[i] = new Vector3f();
-            worldS[i] = new Vector3f(1f, 1f, 1f);
-            worldR[i] = new Matrix4f().identity();
-            result[i] = new Matrix4f().identity();
-        }
-
-        // Scratch objects (reused to avoid allocation per joint)
-        Vector3f localT = new Vector3f();
-        Vector3f localS = new Vector3f();
-        Quaternionf localR = new Quaternionf();
-        Vector3f scratch = new Vector3f();
-
-        for (int i = 0; i < n; i++) {
-            SkeletonJoint joint = joints.get(i);
-
-            // --- Build local bind-pose TRS ---
-            Vec3f bt = joint.translation();
-            localT.set(bt != null ? bt.x() : 0f,
-                       bt != null ? bt.y() : 0f,
-                       bt != null ? bt.z() : 0f);
-            localR.set(toQuaternion(joint.rotation()));
-            localS.set(1f, 1f, 1f);
-
-            // --- Apply animation delta (additive, matching reference lines 201-205) ---
+            result[i] = new Matrix4f();
             InterpolatedFrame frame = sampler.sample(i);
-            if (frame != null) {
-                // translation += animTranslation
-                localT.add(frame.translation());
-                // rotation = animRotation * bindRotation  (pre-multiply)
-                localR.premul(frame.rotation()).normalize();
-                // scale *= animScale  (root joint scale is ignored, per reference comment)
-                if (i != 0) {
-                    localS.mul(frame.scale());
-                }
-            }
-
-            // --- Root joint special-case: rotate270 on translation (reference line 209) ---
-            // rotate270: x' = -z,  z' = x
-            if (i == 0) {
-                float tx = localT.x;
-                localT.x = -localT.z;
-                localT.z = tx;
-            }
-
-            // --- Accumulate world TRS (reference lines 211-219) ---
-            int parentIdx = joint.parentIndex();
-            boolean hasParent = parentIdx >= 0 && parentIdx < n && parentIdx != 255;
-
-            Matrix4f rotMat = new Matrix4f().rotation(localR);   // pure rotation matrix from quat
-
-            if (!hasParent) {
-                // Root: worldT = R * (S * localT),  worldS = localS,  worldR = localR
-                // Reference line 212: jointTransform.t = jointTransform.r.transform(jointTransform.s * translation)
-                // jointTransform.r starts as identity for non-root, but for root it contains actor rotation.
-                // For the viewer (no actor), root R starts as identity.
-                scratch.set(localT);
-                worldR[i].transformPosition(scratch);      // R * (S * t), but S=1 initially for root
-                worldT[i].set(scratch);
-                worldS[i].set(localS);
-                worldR[i].set(rotMat);                    // worldR = localR (for root: no prior rotation)
-            } else {
-                // Child: worldT = parentT + parentR * (parentS * localT)
-                //        worldS = parentS * localS
-                //        worldR = parentR * localR
-                scratch.set(localT).mul(worldS[parentIdx]);     // parentS * localT
-                worldR[parentIdx].transformPosition(scratch);   // parentR * (parentS * localT)
-                worldT[i].set(worldT[parentIdx]).add(scratch);  // parentT + ...
-                worldS[i].set(worldS[parentIdx]).mul(localS);
-                worldR[parentIdx].mul(rotMat, worldR[i]);       // parentR * localR
-            }
-
-            // --- Build output matrix: R then translateDirect(T) then scale(S) ---
-            // Matches JointTransform.toMat4():
-            //   Matrix4f().copyFrom(r).translateDirect(t).scaleInPlace(s)
-            // "translateDirect" just sets the translation column directly (no further rotation applied).
-            // "scaleInPlace" scales the upper-left 3x3 columns.
-            result[i].set(worldR[i]);
-            // Set translation column (m30/m31/m32 in JOML = column 3 x/y/z)
-            result[i].m30(worldT[i].x);
-            result[i].m31(worldT[i].y);
-            result[i].m32(worldT[i].z);
-            // Scale upper-left 3x3 by worldS
-            result[i].m00(result[i].m00() * worldS[i].x);
-            result[i].m01(result[i].m01() * worldS[i].y);
-            result[i].m02(result[i].m02() * worldS[i].z);
-            result[i].m10(result[i].m10() * worldS[i].x);
-            result[i].m11(result[i].m11() * worldS[i].y);
-            result[i].m12(result[i].m12() * worldS[i].z);
-            result[i].m20(result[i].m20() * worldS[i].x);
-            result[i].m21(result[i].m21() * worldS[i].y);
-            result[i].m22(result[i].m22() * worldS[i].z);
+            boolean animated = frame != null;
+            workspace.stepJoint(
+                    joints.get(i), i, animated,
+                    animated ? frame.rotation() : null,
+                    animated ? frame.translation() : null,
+                    animated ? frame.scale() : null,
+                    result[i]);
         }
-
         return result;
     }
 
@@ -282,13 +225,6 @@ public final class CharacterAnimator {
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------
-
-    private static Quaternionf toQuaternion(Quat4f quat) {
-        if (quat == null) {
-            return new Quaternionf();
-        }
-        return new Quaternionf(quat.x(), quat.y(), quat.z(), quat.w()).normalize();
-    }
 
     private record InterpolatedFrame(Quaternionf rotation, Vector3f translation, Vector3f scale) {
         private static InterpolatedFrame from(AnimationKeyFrame frame) {

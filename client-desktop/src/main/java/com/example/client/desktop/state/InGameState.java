@@ -3,7 +3,9 @@ package com.example.client.desktop.state;
 import com.example.asset.config.FfxiPathConfig;
 import com.example.asset.interaction.ZoneInteraction;
 import com.example.asset.interaction.ZoneInteractionParser;
+import com.example.asset.geometry.Vector3f;
 import com.example.client.desktop.camera.Camera;
+import com.ffxi.viewer.StrafeDirection;
 import com.example.client.desktop.capture.RenderDocCapture;
 import com.example.client.desktop.capture.ScreenshotCapture;
 import com.example.client.desktop.concurrent.TaskScheduler;
@@ -21,6 +23,7 @@ import com.example.client.desktop.scene.WorldScene;
 import com.example.client.desktop.ui.DebugLogPanel;
 import com.example.client.desktop.ui.EquipmentDebugPanel;
 import com.example.client.desktop.ui.InGamePanel;
+import com.example.client.desktop.ui.RenderDebugPanel;
 import com.example.client.desktop.ui.ScreenFader;
 import com.example.client.desktop.ui.map.InGameMapPanel;
 import com.example.client.desktop.ui.radar.WorldRadarPanel;
@@ -84,6 +87,7 @@ public class InGameState implements ApplicationState {
     private final ScreenFader screenFader = new ScreenFader();
     private final WorldScene worldScene;
     private final InGameHudOverlay hudOverlay = new InGameHudOverlay();
+    private final RenderDebugPanel renderDebugPanel = new RenderDebugPanel();
 
     @Inject
     public InGameState(
@@ -127,23 +131,11 @@ public class InGameState implements ApplicationState {
                 : new WorldScene();
     }
 
-    private boolean f1Pressed = false;
-    private boolean f2Pressed = false;
-    private boolean f3Pressed = false;
-    private boolean f4Pressed = false;
-    private boolean f5Pressed = false;
-    private boolean f11Pressed = false;
-    private boolean f12Pressed = false;
-    private boolean mKeyPressed = false;
-    private boolean pendingScreenshotCapture = false;
-    private boolean pendingRenderDocCapture = false;
+    private final InGameHotkeyState hotkeys = new InGameHotkeyState();
     private List<ZoneInteraction> zoneInteractions = List.of();
     private ZoneInteraction activeZoneline = null;
-
-    private boolean showVisualZone = true;
-    private boolean showCharacterModels = true;
-    private boolean showCollisionCylinders = false;
-    private boolean wireframe = false;
+    private PlayerMovementResponse pendingMovementResponse = null;
+    private long lastReconciledServerTick = -1L;
 
     public void init(long accountId, long characterId, String characterName, int zoneId, long keepaliveIntervalMs) {
         this.accountId = accountId;
@@ -160,6 +152,8 @@ public class InGameState implements ApplicationState {
     public void onEnter() {
         active = true;
         localPreviewActive = false;
+        pendingMovementResponse = null;
+        lastReconciledServerTick = -1L;
         clientState.clearRemoteEntities();
         keepAlive.start(Long.toString(characterId), keepaliveIntervalMs);
         movementHandler.resetForZoneTransition(
@@ -219,32 +213,47 @@ public class InGameState implements ApplicationState {
         this.zoneInteractions = worldScene.getZoneInteractions();
     }
 
-    private byte[] loadZoneBytes(int zoneId) {
-        return worldScene.loadZoneBytes(zoneId);
-    }
-
     @Override
     public void onUpdate(float dt) {
         long handle = windowService.getHandle();
         long now = System.currentTimeMillis();
+        renderDebugPanel.recordFrame(dt);
 
         GamepadSnapshot gamepad = (gamepadService != null)
                 ? gamepadService.getSnapshot()
                 : GamepadSnapshot.DISCONNECTED;
-        drainGamepadHotPlugEvents();
+        InGameDebugActions.drainGamepadHotPlugEvents(gamepadService, debugLog);
 
         // Update transition fader & HUD alert fade timers BEFORE polling camera/movement input
         screenFader.update(dt);
         hudOverlay.updateAlerts(dt);
 
-        boolean windowFocused = isWindowFocused(handle);
-        boolean uiWantsKeyboard = isImGuiCapturingKeyboard(handle);
-        boolean uiWantsMouse = isImGuiCapturingMouse(handle);
+        boolean windowFocused = InGameDebugActions.isWindowFocused(handle);
+        boolean uiWantsKeyboard = InGameDebugActions.isImGuiCapturingKeyboard(handle);
+        boolean uiWantsMouse = InGameDebugActions.isImGuiCapturingMouse(handle);
         boolean inputLocked = screenFader.isInputLocked();
         boolean allowGameplayInput = !inputLocked && windowFocused && !uiWantsKeyboard;
 
-        pollHotkeys(handle, dt, windowFocused, uiWantsKeyboard, inputLocked, gamepad);
-        updateCameraInput(handle, dt, allowGameplayInput, gamepad);
+        hotkeys.poll(
+                handle, dt, windowFocused, uiWantsKeyboard, inputLocked,
+                gamepad, radarPanel, inGameMapPanel, equipmentDebugPanel, renderDebugPanel
+        );
+        if (hotkeys.pollFirstPersonToggle(handle, handle != 0L && allowGameplayInput)
+                && camera instanceof SceneCamera sceneCam) {
+            sceneCam.toggleFirstPerson();
+        }
+        if (allowGameplayInput) {
+            camera.update(handle, dt);
+            if (camera instanceof SceneCamera sceneCam) {
+                sceneCam.applyGamepadInput(gamepad, dt);
+            }
+        }
+        if (pendingMovementResponse != null) {
+            PlayerMovementResponse latest = pendingMovementResponse;
+            pendingMovementResponse = null;
+            lastReconciledServerTick = latest.serverTick();
+            InGameMovementBridge.applyMovementResponse(latest, movementHandler, clientState, worldScene, debugLog);
+        }
 
         MovementStepSummary step = stepPlayerMovement(
                 handle, dt, now, inputLocked, allowGameplayInput, uiWantsMouse, gamepad
@@ -252,9 +261,14 @@ public class InGameState implements ApplicationState {
 
         // Sync Scene Actors via RemoteActorSynchronizer + shared CharacterAssetCache
         Path ffxiRoot = FfxiPathConfig.resolveFfxiInstallDirectory();
-        RemoteActorSynchronizer.syncActors(worldScene, clientState, ffxiRoot, step.moveSpeed(), step.moveFlags(), now);
+        RemoteActorSynchronizer.syncActors(
+                worldScene, clientState, ffxiRoot,
+                step.moveSpeed(), step.moveFlags(),
+                step.strafeDirection(), step.jumpTriggered(),
+                step.groundNormal(), step.grounded(), now
+        );
 
-        detectActiveZoneline();
+        activeZoneline = InGameDebugActions.detectActiveZoneline(zoneInteractions, clientState.getX(), clientState.getZ());
 
         // Render 3D OpenGL Viewport & HUD overlays
         if (handle != 0L) {
@@ -263,25 +277,8 @@ public class InGameState implements ApplicationState {
 
         renderImGuiPanels(gamepad);
         processPanelIntents();
-        handleDisconnection();
-    }
-
-    private void drainGamepadHotPlugEvents() {
-        if (gamepadService == null) {
-            return;
-        }
-        for (String event : gamepadService.drainHotPlugEvents()) {
-            debugLog.log(event);
-        }
-    }
-
-    private void updateCameraInput(long handle, float dt, boolean allowGameplayInput, GamepadSnapshot gamepad) {
-        if (!allowGameplayInput) {
-            return;
-        }
-        camera.update(handle, dt);
-        if (camera instanceof SceneCamera sceneCam) {
-            sceneCam.applyGamepadInput(gamepad, dt);
+        if (clientState.getConnectionState() == ClientConnectionState.DISCONNECTED) {
+            stateService.changeState(unauthProvider::get);
         }
     }
 
@@ -300,7 +297,10 @@ public class InGameState implements ApplicationState {
                     clientState.getYaw(), clientState.getPitch(),
                     clientState.getLastServerTick()
             );
-            return new MovementStepSummary(0.0f, MovementFlags.IDLE);
+            return new MovementStepSummary(
+                    0.0f, MovementFlags.IDLE, StrafeDirection.NONE, false,
+                    movementHandler.getBodyState().floorNormal(), movementHandler.isGrounded()
+            );
         }
 
         if (!movementHandler.isInitialized()) {
@@ -315,14 +315,16 @@ public class InGameState implements ApplicationState {
         ZoneCollisionSystem collisionSystem = (worldScene.getLoadedZone() != null)
                 ? worldScene.getLoadedZone().collisionSystem()
                 : null;
-        float cameraYaw = (camera != null) ? camera.getYaw() : clientState.getYaw();
+        float cameraYaw = clientState.getYaw();
+        var camCtx = InGameMovementBridge.captureCameraContext(camera, cameraYaw);
 
         var moveResult = movementHandler.compute(
-                input.forward(),
-                input.strafe(),
-                input.jump(),
-                input.strafing() && camera != null,
-                cameraYaw,
+                input,
+                camCtx.firstPerson(),
+                camCtx.lockedOn(),
+                camCtx.lockTargetX(),
+                camCtx.lockTargetZ(),
+                camCtx.cameraYaw(),
                 dt,
                 now,
                 collisionSystem
@@ -333,7 +335,9 @@ public class InGameState implements ApplicationState {
                 moveResult.yaw(), moveResult.pitch(),
                 clientState.getLastServerTick()
         );
-        camera.setTarget(moveResult.x(), moveResult.y(), moveResult.z());
+        InGameMovementBridge.syncCameraAfterStep(
+                camera, handle, camCtx.firstPerson(), input.strafe(), moveResult
+        );
 
         if (moveResult.shouldSendPacket() && !localPreviewActive) {
             networkAdapter.sendMovement(
@@ -346,141 +350,38 @@ public class InGameState implements ApplicationState {
         }
 
         float moveSpeed = (float) Math.hypot(moveResult.vx(), moveResult.vz());
-        return new MovementStepSummary(moveSpeed, moveResult.moveFlags());
-    }
-
-    private void detectActiveZoneline() {
-        activeZoneline = null;
-        for (ZoneInteraction zi : zoneInteractions) {
-            if (zi.isZoneLine() && zi.containsHorizontal(clientState.getX(), clientState.getZ(), 3.0f)) {
-                activeZoneline = zi;
-                break;
-            }
-        }
+        return new MovementStepSummary(
+                moveSpeed, moveResult.moveFlags(),
+                moveResult.strafeDirection(), moveResult.jumpTriggered(),
+                movementHandler.getBodyState().floorNormal(), movementHandler.isGrounded()
+        );
     }
 
     private void renderImGuiPanels(GamepadSnapshot gamepad) {
         panel.updateKeepAlive(keepAlive.getStatus(), keepAlive.getLastRttMs());
         panel.updateGamepadStatus(gamepad, gamepadService != null ? gamepadService.getLastConnectionEvent() : "");
         panel.setEquipmentDebugOpen(equipmentDebugPanel != null && equipmentDebugPanel.isVisible());
+        panel.setRenderDebugOpen(renderDebugPanel.isVisible());
         panel.render();
         radarPanel.render();
         debugLog.render();
+        renderDebugPanel.render(
+                worldScene.getLastDrawnZoneChunkCount(),
+                worldScene.getLastCulledZoneChunkCount(),
+                worldScene.getActors().size(),
+                windowService.isVsyncEnabled(),
+                windowService::setVsyncEnabled
+        );
     }
 
-    private void handleDisconnection() {
-        if (clientState.getConnectionState() == ClientConnectionState.DISCONNECTED) {
-            stateService.changeState(unauthProvider::get);
-        }
-    }
-
-    private record MovementStepSummary(float moveSpeed, int moveFlags) {
-    }
-
-    private void pollHotkeys(
-            long handle,
-            float dt,
-            boolean windowFocused,
-            boolean uiWantsKeyboard,
-            boolean inputLocked,
-            GamepadSnapshot gamepad
+    private record MovementStepSummary(
+            float moveSpeed,
+            int moveFlags,
+            StrafeDirection strafeDirection,
+            boolean jumpTriggered,
+            Vector3f groundNormal,
+            boolean grounded
     ) {
-        boolean allowKeys = handle != 0L && windowFocused && !uiWantsKeyboard;
-
-        boolean f1Down = allowKeys && GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_F1) == GLFW.GLFW_PRESS;
-        if (f1Down && !f1Pressed) {
-            wireframe = !wireframe;
-        }
-        f1Pressed = f1Down;
-
-        boolean f2Down = allowKeys && GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_F2) == GLFW.GLFW_PRESS;
-        if (f2Down && !f2Pressed) {
-            showVisualZone = !showVisualZone;
-        }
-        f2Pressed = f2Down;
-
-        boolean f3Down = allowKeys && GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_F3) == GLFW.GLFW_PRESS;
-        if (f3Down && !f3Pressed) {
-            showCharacterModels = !showCharacterModels;
-        }
-        f3Pressed = f3Down;
-
-        boolean f4Down = allowKeys && GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_F4) == GLFW.GLFW_PRESS;
-        if (f4Down && !f4Pressed) {
-            showCollisionCylinders = !showCollisionCylinders;
-        }
-        f4Pressed = f4Down;
-
-        boolean f5Down = allowKeys && GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_F5) == GLFW.GLFW_PRESS;
-        if (f5Down && !f5Pressed && equipmentDebugPanel != null) {
-            equipmentDebugPanel.toggle();
-        }
-        f5Pressed = f5Down;
-
-        boolean f11Down = allowKeys && GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_F11) == GLFW.GLFW_PRESS;
-        if (f11Down && !f11Pressed) {
-            pendingScreenshotCapture = true;
-        }
-        f11Pressed = f11Down;
-
-        boolean f12Down = allowKeys && GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_F12) == GLFW.GLFW_PRESS;
-        if (f12Down && !f12Pressed) {
-            pendingRenderDocCapture = true;
-        }
-        f12Pressed = f12Down;
-
-        float zoomRate = 50.0f;
-        if (allowKeys && GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_PAGE_UP) == GLFW.GLFW_PRESS) {
-            radarPanel.getConfig().zoomSmooth(-zoomRate * dt);
-        }
-        if (allowKeys && GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_PAGE_DOWN) == GLFW.GLFW_PRESS) {
-            radarPanel.getConfig().zoomSmooth(zoomRate * dt);
-        }
-
-        boolean mDown = allowKeys && GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_M) == GLFW.GLFW_PRESS;
-        if (mDown && !mKeyPressed && inGameMapPanel != null) {
-            inGameMapPanel.toggle();
-        }
-        mKeyPressed = mDown;
-
-        if (!inputLocked && windowFocused && !uiWantsKeyboard && gamepad != null && gamepad.connected()) {
-            if (gamepad.toggleMapJustPressed() && inGameMapPanel != null) {
-                inGameMapPanel.toggle();
-            }
-            if (gamepad.toggleEquipDebugJustPressed() && equipmentDebugPanel != null) {
-                equipmentDebugPanel.toggle();
-            }
-        }
-    }
-
-    private static boolean isWindowFocused(long handle) {
-        return handle != 0L && GLFW.glfwGetWindowAttrib(handle, GLFW.GLFW_FOCUSED) == GLFW.GLFW_TRUE;
-    }
-
-    private static boolean isImGuiCapturingKeyboard(long handle) {
-        if (handle == 0L) {
-            return false;
-        }
-        try {
-            var imguiCtx = ImGui.getCurrentContext();
-            if (imguiCtx != null && imguiCtx.isValidPtr()) {
-                return ImGui.getIO().getWantCaptureKeyboard();
-            }
-        } catch (Throwable ignored) {}
-        return false;
-    }
-
-    private static boolean isImGuiCapturingMouse(long handle) {
-        if (handle == 0L) {
-            return false;
-        }
-        try {
-            var imguiCtx = ImGui.getCurrentContext();
-            if (imguiCtx != null && imguiCtx.isValidPtr()) {
-                return ImGui.getIO().getWantCaptureMouse();
-            }
-        } catch (Throwable ignored) {}
-        return false;
     }
 
     private void render3dViewportAndOverlays(long handle, float dt, long now, Path ffxiRoot) {
@@ -492,19 +393,26 @@ public class InGameState implements ApplicationState {
 
         VanadielTime vTime = prepareSceneForRender();
 
-        if (pendingRenderDocCapture) {
-            pendingRenderDocCapture = false;
-            triggerRenderDocCapture();
+        if (hotkeys.isPendingRenderDocCapture()) {
+            hotkeys.setPendingRenderDocCapture(false);
+            InGameDebugActions.triggerRenderDocCapture(debugLog);
         }
 
+        long updateStartNs = System.nanoTime();
         worldScene.update(dt, vTime);
+        long renderStartNs = System.nanoTime();
         worldScene.render(fbWidth, fbHeight);
+        long renderEndNs = System.nanoTime();
+        renderDebugPanel.recordRenderStages(
+                (renderStartNs - updateStartNs) * 1.0e-6f,
+                (renderEndNs - renderStartNs) * 1.0e-6f
+        );
 
         renderHudNameplatesToViewport(fbWidth, fbHeight, now);
 
-        if (pendingScreenshotCapture) {
-            pendingScreenshotCapture = false;
-            captureViewportScreenshot();
+        if (hotkeys.isPendingScreenshotCapture()) {
+            hotkeys.setPendingScreenshotCapture(false);
+            InGameDebugActions.captureViewportScreenshot(currentZoneId, debugLog);
         }
 
         screenFader.render(handle, fbWidth, fbHeight);
@@ -541,10 +449,10 @@ public class InGameState implements ApplicationState {
         worldScene.setWeatherPreset(WeatherPreset.getById(hudOverlay.getCurrentWeather().getDatCode()));
         worldScene.setManualTimeOverride(hudOverlay.isManualTimeOverride());
         worldScene.setManualTimeHour(hudOverlay.getManualTimeHour());
-        worldScene.setShowVisualZone(showVisualZone);
-        worldScene.setShowCharacterModels(showCharacterModels);
-        worldScene.setShowCollisionMesh(wireframe);
-        worldScene.setShowCollisionMarkers(showCollisionCylinders);
+        worldScene.setShowVisualZone(hotkeys.isShowVisualZone());
+        worldScene.setShowCharacterModels(hotkeys.isShowCharacterModels());
+        worldScene.setShowCollisionMesh(hotkeys.isWireframe());
+        worldScene.setShowCollisionMarkers(hotkeys.isShowCollisionCylinders());
         worldScene.setRenderZoneLines(panel.isShowZoneLines());
 
         if (worldScene.getCamera() != camera) {
@@ -587,6 +495,9 @@ public class InGameState implements ApplicationState {
         if (panel.isEquipmentDebugToggleRequested() && equipmentDebugPanel != null) {
             equipmentDebugPanel.toggle();
         }
+        if (panel.isRenderDebugToggleRequested()) {
+            renderDebugPanel.toggle();
+        }
         if (panel.isLogoutRequested()) {
             doLogout();
         }
@@ -603,49 +514,26 @@ public class InGameState implements ApplicationState {
             startLocalPreviewWarp(previewZoneId);
         }
         if (debugLog.isScreenshotRequested()) {
-            pendingScreenshotCapture = true;
+            hotkeys.setPendingScreenshotCapture(true);
         }
         if (debugLog.isRenderDocCaptureRequested()) {
-            pendingRenderDocCapture = true;
+            hotkeys.setPendingRenderDocCapture(true);
         }
         panel.clearIntents();
         debugLog.clearIntents();
-
-        if (windowService.getHandle() == 0L) {
-            if (pendingRenderDocCapture) {
-                pendingRenderDocCapture = false;
-                triggerRenderDocCapture();
-            }
-            if (pendingScreenshotCapture) {
-                pendingScreenshotCapture = false;
-                debugLog.log("Screenshot skipped (headless / no OpenGL viewport)");
-            }
-        }
+        hotkeys.flushHeadlessCaptures(windowService.getHandle(), debugLog);
     }
 
     private void startLocalPreviewWarp(int previewZoneId) {
         debugLog.log("Local Preview (Debug) warp -> " + ZoneNameRegistry.getZoneName(previewZoneId) + " (#" + previewZoneId + ")");
-        float spawnX = 0f;
-        float spawnY = 0f;
-        float spawnZ = 0f;
-        byte[] targetBytes = loadZoneBytes(previewZoneId);
-        if (targetBytes != null && targetBytes.length > 0) {
-            List<ZoneInteraction> targetInteractions = ZoneInteractionParser.parseInteractions(targetBytes);
-            for (ZoneInteraction zi : targetInteractions) {
-                if (zi.isZoneEntrance()) {
-                    spawnX = zi.getPosition().x();
-                    spawnY = zi.getPosition().y();
-                    spawnZ = zi.getPosition().z();
-                    break;
-                }
-            }
-        }
-
-        final float fx = spawnX;
-        final float fy = spawnY;
-        final float fz = spawnZ;
+        float[] spawn = InGameDebugActions.resolvePreviewSpawn(worldScene.loadZoneBytes(previewZoneId));
+        final float fx = spawn[0];
+        final float fy = spawn[1];
+        final float fz = spawn[2];
         Runnable localSwap = () -> {
             this.localPreviewActive = true;
+            this.pendingMovementResponse = null;
+            this.lastReconciledServerTick = -1L;
             this.currentZoneId = previewZoneId;
             loadZone(previewZoneId);
             movementHandler.resetForZoneTransition(fx, fy, fz, 0.0f, 0.0f);
@@ -666,32 +554,14 @@ public class InGameState implements ApplicationState {
         }
     }
 
-    private void captureViewportScreenshot() {
-        try {
-            Path saved = ScreenshotCapture.captureActiveFramebuffer(
-                    "ingame_zone" + currentZoneId + "_" + System.currentTimeMillis()
-            );
-            debugLog.log("Screenshot saved -> " + saved.toAbsolutePath());
-        } catch (Exception e) {
-            log.warn("Failed to capture viewport screenshot: {}", e.getMessage(), e);
-            debugLog.log("Screenshot capture failed: " + e.getMessage());
-        }
-    }
-
-    private void triggerRenderDocCapture() {
-        if (RenderDocCapture.triggerCapture()) {
-            debugLog.log("RenderDoc frame capture triggered -> " + RenderDocCapture.getRenderDocDirectory().toAbsolutePath());
-        } else {
-            debugLog.log("RenderDoc not attached (launch under RenderDoc to capture .rdc)");
-        }
-    }
-
     @Override
     public void onExit() {
         active = false;
         localPreviewActive = false;
-        pendingScreenshotCapture = false;
-        pendingRenderDocCapture = false;
+        pendingMovementResponse = null;
+        lastReconciledServerTick = -1L;
+        hotkeys.reset();
+        renderDebugPanel.reset();
         networkAdapter.setAlertListener(null);
         networkAdapter.cancelZoneTransition();
         keepAlive.stop();
@@ -710,7 +580,8 @@ public class InGameState implements ApplicationState {
     @Override
     public void onHandlePacket(Object packet) {
         if (packet instanceof PongMessage pong) {
-            handlePongPacket(pong);
+            keepAlive.handlePong(pong);
+            debugLog.log(String.format("PONG received (RTT: %dms)", keepAlive.getLastRttMs()));
         } else if (packet instanceof PlayerMovementResponse moveResp) {
             handleMovementResponse(moveResp);
         } else if (packet instanceof ZoneTransferNotification transfer) {
@@ -726,6 +597,8 @@ public class InGameState implements ApplicationState {
         long handle = windowService.getHandle();
         Runnable swapAction = () -> {
             this.localPreviewActive = false;
+            this.pendingMovementResponse = null;
+            this.lastReconciledServerTick = -1L;
             this.currentZoneId = transfer.targetZoneId();
             try {
                 loadZone(transfer.targetZoneId());
@@ -772,30 +645,13 @@ public class InGameState implements ApplicationState {
         }
     }
 
-    private void handlePongPacket(PongMessage pong) {
-        keepAlive.handlePong(pong);
-        debugLog.log(String.format("PONG received (RTT: %dms)", keepAlive.getLastRttMs()));
-    }
-
     private void handleMovementResponse(PlayerMovementResponse moveResp) {
-        if (localPreviewActive) {
+        if (localPreviewActive || moveResp.serverTick() < lastReconciledServerTick) {
             return;
         }
-        float preSimX = movementHandler.getSimX();
-        float preSimY = movementHandler.getSimY();
-        float preSimZ = movementHandler.getSimZ();
-        float dx = preSimX - moveResp.x();
-        float dz = preSimZ - moveResp.z();
-        float dist = (float) Math.hypot(dx, dz);
-
-        movementHandler.reconcile(moveResp.x(), moveResp.y(), moveResp.z(), moveResp.reconciled());
-        clientState.setLastServerTick(moveResp.serverTick());
-
-        if (moveResp.reconciled() || dist > 2.0f) {
-            log.warn("Authoritative position reconciliation (dist={}): server=({}, {}, {}), sim=({}, {}, {})",
-                    dist, moveResp.x(), moveResp.y(), moveResp.z(),
-                    preSimX, preSimY, preSimZ);
-            debugLog.log(String.format("Position reconciled with server (delta=%.2fm)", dist));
+        if (pendingMovementResponse == null
+                || moveResp.serverTick() >= pendingMovementResponse.serverTick()) {
+            pendingMovementResponse = moveResp;
         }
     }
 

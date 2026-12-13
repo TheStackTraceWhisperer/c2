@@ -285,4 +285,39 @@ class CollisionMapTest {
         assertThat(hit).isPresent();
         assertThat(hit.get().point().y()).isCloseTo(12.5f, offset(0.001f));
     }
+
+    @Test
+    void raycastCameraSegmentSkipsCamPassAndRespectsOpenDoors() {
+        List<CollisionTriangle> camPassWall = List.of(
+                new CollisionTriangle(
+                        new Vector3f(2f, -5f, -5f),
+                        new Vector3f(2f, 5f, -5f),
+                        new Vector3f(2f, 5f, 5f),
+                        new Vector3f(-1f, 0f, 0f),
+                        new TriFlags(0x40),
+                        TerrainType.STONE
+                )
+        );
+        BoundingBox bbox = new BoundingBox(new Vector3f(2f, -5f, -5f), new Vector3f(2f, 5f, 5f));
+        CollisionMesh mesh = new CollisionMesh(1, camPassWall, bbox);
+        CollisionTransform xf = new CollisionTransform(1, new Matrix4f(), new Matrix4f(), 0, 0x1, null, 0, "");
+        CollisionObject obj = new CollisionObject(1, mesh, xf);
+        CollisionObjectGroup[][] grid = {{new CollisionObjectGroup(1, List.of(obj))}};
+        CollisionMap map = new CollisionMap(1, 1, 64, 64, 1, 1, grid);
+
+        DynamicCollisionRegistry registry = new DynamicCollisionRegistry();
+        registry.registerDoor("_d01", new Vector3f(4f, 0f, 0f), new Vector3f(0.4f, 4f, 4f), 0f, true);
+
+        // cam_pass wall at x=2 is skipped; closed door at x=4 is hit (x=3.8)
+        Optional<RayHit> closedHit = map.raycastCameraSegment(
+                new Vector3f(0f, 0f, 0f), new Vector3f(10f, 0f, 0f), 0.0f, registry);
+        assertThat(closedHit).isPresent();
+        assertThat(closedHit.get().distance()).isCloseTo(3.8f, offset(0.05f));
+
+        // Open door at x=4 is skipped -> clear ray
+        registry.setDoorOpen("_d01", true);
+        Optional<RayHit> openHit = map.raycastCameraSegment(
+                new Vector3f(0f, 0f, 0f), new Vector3f(10f, 0f, 0f), 0.0f, registry);
+        assertThat(openHit).isEmpty();
+    }
 }

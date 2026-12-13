@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "cf2ad005-4535-4847-98fa-ff0d8db583ab",
+  "status": "current",
+  "command": "deliver",
+  "type": "workflow",
+  "input": "/home/samuel/projects/c2/docs/archify/candidates/zone-movement.json",
+  "output": "/home/samuel/projects/c2/docs/archify/zone-movement.workflow.html",
+  "specification": {
+    "sha256": "270b9a91184509e510a76acbedaccada7a4711d764ef441e770280b98c69c1cc",
+    "bytes": 6936
+  },
+  "artifact": {
+    "sha256": "9e9e5d53b21bb50e8e83d2c460c745ba38a68e706ea1d37f2709dd32f1924c06",
+    "bytes": 949666
+  }
+}

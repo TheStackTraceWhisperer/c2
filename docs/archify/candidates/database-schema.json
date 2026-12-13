@@ -1,0 +1,280 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "PostgreSQL Multi-Schema Data Model",
+    "locale": "en",
+    "output": "docs/archify/database-schema.erd.html",
+    "quality_profile": "standard",
+    "repository": {
+      "url": "git@github.com:TheStackTraceWhisperer/c2.git",
+      "provider": "github",
+      "link_mode": "local-only",
+      "revision": "db7d87f8f5e65669822da5b5ce84e43c2da3e076"
+    }
+  },
+  "layout": {
+    "mode": "grid",
+    "gapX": 80,
+    "gapY": 40
+  },
+  "entities": [
+    {
+      "id": "game_zones",
+      "label": "game.zones",
+      "tag": "game",
+      "row": 0,
+      "col": 0,
+      "sources": [
+        { "path": "platform-modulith/src/main/resources/db/migration/V1__init_schema.sql", "line": 13, "end_line": 24, "label": "Zone bounds & DAT path" }
+      ],
+      "attributes": [
+        { "name": "id", "type": "INT", "key": "pk" },
+        { "name": "name", "type": "VARCHAR(64)", "key": "uk" },
+        { "name": "dat_path", "type": "VARCHAR(255)" },
+        { "name": "is_seamless", "type": "BOOLEAN" },
+        { "name": "min_x", "type": "REAL" },
+        { "name": "min_y", "type": "REAL" },
+        { "name": "min_z", "type": "REAL" },
+        { "name": "max_x", "type": "REAL" },
+        { "name": "max_y", "type": "REAL" },
+        { "name": "max_z", "type": "REAL" }
+      ]
+    },
+    {
+      "id": "game_zone_lines",
+      "label": "game.zone_lines",
+      "tag": "game",
+      "row": 1,
+      "col": 0,
+      "sources": [
+        { "path": "platform-modulith/src/main/resources/db/migration/V1__init_schema.sql", "line": 47, "end_line": 77, "label": "OBB trigger volumes" }
+      ],
+      "attributes": [
+        { "name": "id", "type": "INT", "key": "pk" },
+        { "name": "source_zone_id", "type": "INT", "key": "fk", "references": "game_zones.id" },
+        { "name": "target_zone_id", "type": "INT", "key": "fk", "references": "game_zones.id" },
+        { "name": "name", "type": "VARCHAR(64)" },
+        { "name": "transition_mode", "type": "VARCHAR(32)" },
+        { "name": "center_x", "type": "REAL" },
+        { "name": "center_y", "type": "REAL" },
+        { "name": "center_z", "type": "REAL" },
+        { "name": "extent_x", "type": "REAL" },
+        { "name": "extent_y", "type": "REAL" },
+        { "name": "extent_z", "type": "REAL" },
+        { "name": "rotation_yaw", "type": "REAL" },
+        { "name": "dest_x", "type": "REAL" },
+        { "name": "dest_y", "type": "REAL" },
+        { "name": "dest_z", "type": "REAL" },
+        { "name": "dest_yaw", "type": "REAL" },
+        { "name": "dest_pitch", "type": "REAL" },
+        { "name": "offset_dx", "type": "REAL" },
+        { "name": "offset_dy", "type": "REAL" },
+        { "name": "offset_dz", "type": "REAL" },
+        { "name": "fade_duration_ms", "type": "INT" },
+        { "name": "buffer_margin_m", "type": "REAL" }
+      ]
+    },
+    {
+      "id": "game_npc_list",
+      "label": "game.npc_list",
+      "tag": "game",
+      "row": 2,
+      "col": 0,
+      "sources": [
+        { "path": "platform-modulith/src/main/resources/db/migration/V2__npc_list.sql", "line": 18, "end_line": 44, "label": "NPC spawn & appearance" }
+      ],
+      "attributes": [
+        { "name": "id", "type": "BIGINT", "key": "pk" },
+        { "name": "name", "type": "VARCHAR(64)" },
+        { "name": "pos_x", "type": "REAL" },
+        { "name": "pos_y", "type": "REAL" },
+        { "name": "pos_z", "type": "REAL" },
+        { "name": "pos_rot", "type": "SMALLINT" },
+        { "name": "zone_id", "type": "INT", "key": "fk", "references": "game_zones.id" },
+        { "name": "status", "type": "VARCHAR(32)" },
+        { "name": "entity_flags", "type": "INT" },
+        { "name": "animation_sub", "type": "SMALLINT" },
+        { "name": "name_prefix", "type": "SMALLINT" },
+        { "name": "moving", "type": "INT" },
+        { "name": "look_type", "type": "VARCHAR(32)" },
+        { "name": "race_id", "type": "SMALLINT" },
+        { "name": "face_id", "type": "SMALLINT" },
+        { "name": "head", "type": "INT" },
+        { "name": "body", "type": "INT" },
+        { "name": "hands", "type": "INT" },
+        { "name": "legs", "type": "INT" },
+        { "name": "feet", "type": "INT" },
+        { "name": "main_weapon", "type": "INT" },
+        { "name": "sub_shield", "type": "INT" },
+        { "name": "ranged", "type": "INT" },
+        { "name": "model_id", "type": "INT" },
+        { "name": "widescan", "type": "BOOLEAN" }
+      ]
+    },
+    {
+      "id": "player_accounts",
+      "label": "player.accounts",
+      "tag": "player",
+      "row": 0,
+      "col": 1,
+      "sources": [
+        { "path": "platform-modulith/src/main/resources/db/migration/V1__init_schema.sql", "line": 118, "end_line": 126, "label": "Player login accounts" }
+      ],
+      "attributes": [
+        { "name": "id", "type": "BIGSERIAL", "key": "pk" },
+        { "name": "username", "type": "VARCHAR(64)", "key": "uk" },
+        { "name": "email", "type": "VARCHAR(255)", "key": "uk" },
+        { "name": "password_hash", "type": "VARCHAR(255)" },
+        { "name": "status", "type": "VARCHAR(32)" },
+        { "name": "created_at", "type": "TIMESTAMPTZ" },
+        { "name": "updated_at", "type": "TIMESTAMPTZ" }
+      ]
+    },
+    {
+      "id": "player_active_sessions",
+      "label": "player.active_sessions",
+      "tag": "player",
+      "row": 1,
+      "col": 1,
+      "sources": [
+        { "path": "platform-modulith/src/main/resources/db/migration/V1__init_schema.sql", "line": 132, "end_line": 139, "label": "Session concurrency lock" }
+      ],
+      "attributes": [
+        { "name": "account_id", "type": "BIGINT", "key": ["pk", "fk"], "references": "player_accounts.id" },
+        { "name": "session_id", "type": "BIGINT" },
+        { "name": "gateway_node", "type": "INT" },
+        { "name": "character_id", "type": "BIGINT" },
+        { "name": "login_time", "type": "TIMESTAMPTZ" },
+        { "name": "last_ping", "type": "TIMESTAMPTZ" }
+      ]
+    },
+    {
+      "id": "player_characters",
+      "label": "player.characters",
+      "tag": "player",
+      "row": 2,
+      "col": 1,
+      "sources": [
+        { "path": "platform-modulith/src/main/resources/db/migration/V1__init_schema.sql", "line": 144, "end_line": 179, "label": "Character state & homepoint" },
+        { "path": "platform-modulith/src/main/resources/db/migration/V3__schema_constraints_and_indexes.sql", "line": 10, "end_line": 17, "label": "World FK constraint" }
+      ],
+      "attributes": [
+        { "name": "id", "type": "BIGSERIAL", "key": "pk" },
+        { "name": "account_id", "type": "BIGINT", "key": "fk", "references": "player_accounts.id" },
+        { "name": "world_id", "type": "INT", "key": "fk", "references": "infra_worlds.id" },
+        { "name": "name", "type": "VARCHAR(32)", "key": "uk" },
+        { "name": "race_id", "type": "INT2" },
+        { "name": "gender", "type": "INT2" },
+        { "name": "face_id", "type": "INT2" },
+        { "name": "hair_id", "type": "INT2" },
+        { "name": "size_id", "type": "INT2" },
+        { "name": "nation_id", "type": "INT2" },
+        { "name": "main_job_id", "type": "INT2" },
+        { "name": "main_job_level", "type": "INT2" },
+        { "name": "sub_job_id", "type": "INT2" },
+        { "name": "sub_job_level", "type": "INT2" },
+        { "name": "zone_id", "type": "INT", "key": "fk", "references": "game_zones.id" },
+        { "name": "pos_x", "type": "REAL" },
+        { "name": "pos_y", "type": "REAL" },
+        { "name": "pos_z", "type": "REAL" },
+        { "name": "rot_yaw", "type": "REAL" },
+        { "name": "rot_pitch", "type": "REAL" },
+        { "name": "hp_zone_id", "type": "INT", "key": "fk", "references": "game_zones.id" },
+        { "name": "hp_pos_x", "type": "REAL" },
+        { "name": "hp_pos_y", "type": "REAL" },
+        { "name": "hp_pos_z", "type": "REAL" },
+        { "name": "last_saved_at", "type": "TIMESTAMPTZ" }
+      ]
+    },
+    {
+      "id": "player_character_jobs",
+      "label": "player.character_jobs",
+      "tag": "player",
+      "row": 3,
+      "col": 1,
+      "sources": [
+        { "path": "platform-modulith/src/main/resources/db/migration/V1__init_schema.sql", "line": 185, "end_line": 192, "label": "Job levels & unlocks" }
+      ],
+      "attributes": [
+        { "name": "character_id", "type": "BIGINT", "key": ["pk", "fk"], "references": "player_characters.id" },
+        { "name": "job_id", "type": "INT2", "key": "pk" },
+        { "name": "level", "type": "INT2" },
+        { "name": "exp", "type": "INT" },
+        { "name": "is_unlocked", "type": "BOOLEAN" }
+      ]
+    },
+    {
+      "id": "infra_worlds",
+      "label": "infra.worlds",
+      "tag": "infra",
+      "row": 0,
+      "col": 2,
+      "sources": [
+        { "path": "platform-modulith/src/main/resources/db/migration/V1__init_schema.sql", "line": 203, "end_line": 211, "label": "World coordinator topology" }
+      ],
+      "attributes": [
+        { "name": "id", "type": "INT", "key": "pk" },
+        { "name": "name", "type": "VARCHAR(64)", "key": "uk" },
+        { "name": "host", "type": "VARCHAR(128)" },
+        { "name": "port", "type": "INT" },
+        { "name": "status", "type": "VARCHAR(32)" },
+        { "name": "max_capacity", "type": "INT" },
+        { "name": "last_updated", "type": "TIMESTAMPTZ" }
+      ]
+    },
+    {
+      "id": "infra_zone_instances",
+      "label": "infra.zone_instances",
+      "tag": "infra",
+      "row": 1,
+      "col": 2,
+      "sources": [
+        { "path": "platform-modulith/src/main/resources/db/migration/V1__init_schema.sql", "line": 219, "end_line": 229, "label": "Zone shard pod registry" }
+      ],
+      "attributes": [
+        { "name": "id", "type": "SERIAL", "key": "pk" },
+        { "name": "world_id", "type": "INT", "key": "fk", "references": "infra_worlds.id" },
+        { "name": "zone_id", "type": "INT", "key": "fk", "references": "game_zones.id" },
+        { "name": "instance_tag", "type": "VARCHAR(64)" },
+        { "name": "host", "type": "VARCHAR(128)" },
+        { "name": "port", "type": "INT" },
+        { "name": "status", "type": "VARCHAR(32)" },
+        { "name": "is_static", "type": "BOOLEAN" },
+        { "name": "last_heartbeat", "type": "TIMESTAMPTZ" }
+      ]
+    }
+  ],
+  "relationships": [
+    { "id": "zone_lines_src", "from": "game_zone_lines", "to": "game_zones", "label": "source_zone", "fromCardinality": "many", "toCardinality": "one" },
+    { "id": "zone_lines_dst", "from": "game_zone_lines", "to": "game_zones", "label": "target_zone", "fromCardinality": "many", "toCardinality": "one" },
+    { "id": "npc_zone", "from": "game_npc_list", "to": "game_zones", "label": "spawns in", "fromCardinality": "many", "toCardinality": "one" },
+    { "id": "session_account", "from": "player_active_sessions", "to": "player_accounts", "label": "locks", "fromCardinality": "one", "fromOptional": true, "toCardinality": "one" },
+    { "id": "char_account", "from": "player_characters", "to": "player_accounts", "label": "owned by", "fromCardinality": "many", "toCardinality": "one" },
+    { "id": "char_world", "from": "player_characters", "to": "infra_worlds", "label": "bound to", "fromCardinality": "many", "toCardinality": "one" },
+    { "id": "char_zone", "from": "player_characters", "to": "game_zones", "label": "active zone", "fromCardinality": "many", "toCardinality": "one" },
+    { "id": "char_hp_zone", "from": "player_characters", "to": "game_zones", "label": "homepoint", "fromCardinality": "many", "toCardinality": "one" },
+    { "id": "jobs_char", "from": "player_character_jobs", "to": "player_characters", "label": "job levels", "fromCardinality": "many", "toCardinality": "one" },
+    { "id": "inst_world", "from": "infra_zone_instances", "to": "infra_worlds", "label": "hosted on", "fromCardinality": "many", "toCardinality": "one" },
+    { "id": "inst_zone", "from": "infra_zone_instances", "to": "game_zones", "label": "serves", "fromCardinality": "many", "toCardinality": "one" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Schema Isolation",
+      "items": [
+        "game holds static retail zone bounds, OBB zone lines, and LandSandBoat NPCs",
+        "player holds accounts, active session locks, characters, and job progression",
+        "infra tracks World coordinators and static/dynamic Zone pod endpoints"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Referential Integrity",
+      "items": [
+        "V3 migration adds fk_characters_world_id from player.characters to infra.worlds",
+        "Partial unique index uq_static_world_zone guarantees one static pod per (world_id, zone_id)"
+      ]
+    }
+  ]
+}

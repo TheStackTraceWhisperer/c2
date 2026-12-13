@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 class DirectoryResourceTest {
 
     @Test
+    @SuppressWarnings("SelfAssertion")
     void cyclicParentAndChildrenDoNotOverflowEqualsHashCodeOrToString() {
         DirectoryResource root = new DirectoryResource("ROOT", "S01_Directory", 0, 0x40, null);
         DirectoryResource child = new DirectoryResource("CHLD", "S01_Directory", 0x10, 0x20, root);

@@ -10,6 +10,16 @@ public enum CameraMode {
     THIRD_PERSON,
 
     /**
+     * First-person gameplay camera positioned at the local player's head attach height.
+     */
+    FIRST_PERSON,
+
+    /**
+     * Combat/interaction lock-on camera framing the midpoint between player and target.
+     */
+    LOCK_ON,
+
+    /**
      * Directed in-game cutscene camera with explicitly scripted eye, target, roll, and FOV.
      */
     CUTSCENE,

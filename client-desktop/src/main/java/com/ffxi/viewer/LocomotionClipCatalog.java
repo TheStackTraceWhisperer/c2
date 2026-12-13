@@ -1,23 +1,31 @@
 package com.ffxi.viewer;
 
+import com.ffxi.model.JointAnimation;
 import com.ffxi.model.SkeletonAnimationResource;
 import com.ffxi.viewer.AuthenticLocomotionController.AnimationClipEntry;
 import com.ffxi.viewer.AuthenticLocomotionController.ClipCategory;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * Package-private catalog of known retail FFXI animation clip metadata and
- * {@code *0}/{@code *1} lower/upper-body clip pairing logic.
+ * multi-region ({@code *0}..{@code *6}) clip pairing logic.
  */
 final class LocomotionClipCatalog {
 
+    static final int MAX_REGIONS = 7;
+
     record ClipMeta(String displayName, ClipCategory category) {
+    }
+
+    private record ParsedClipKey(String baseId, int region) {
     }
 
     private static final Map<String, ClipMeta> KNOWN_CLIP_META = buildKnownClipMeta();
@@ -60,63 +68,116 @@ final class LocomotionClipCatalog {
             List<SkeletonAnimationResource> baseSlot1,
             List<SkeletonAnimationResource> extraAnimations
     ) {
-        Map<String, ClipAccumulator> byBase = new LinkedHashMap<>();
-        ingestClips(baseSlot0, byBase);
-        ingestClips(baseSlot1, byBase);
-        ingestClips(extraAnimations, byBase);
-
+        Map<String, Map<Integer, SkeletonAnimationResource>> byBase = indexByBase(baseSlot0, baseSlot1, extraAnimations);
         List<AnimationClipEntry> entries = new ArrayList<>(byBase.size());
-        for (Map.Entry<String, ClipAccumulator> e : byBase.entrySet()) {
+        for (Map.Entry<String, Map<Integer, SkeletonAnimationResource>> e : byBase.entrySet()) {
             String clipId = e.getKey();
-            ClipAccumulator acc = e.getValue();
-            ClipMeta meta = KNOWN_CLIP_META.get(clipId);
-            String displayName = meta != null ? meta.displayName() : clipId.toUpperCase(Locale.ROOT);
-            ClipCategory category = meta != null ? meta.category() : inferCategory(clipId);
-            float duration = AuthenticLocomotionController.computeClipDuration(acc.lower, acc.upper);
-            entries.add(new AnimationClipEntry(clipId, displayName, category, acc.lower, acc.upper, duration));
+            Map<Integer, SkeletonAnimationResource> regions = e.getValue();
+            String displayName = resolveDisplayName(clipId);
+            ClipCategory category = resolveCategory(clipId);
+            SkeletonAnimationResource lower = regions.get(0);
+            SkeletonAnimationResource upper = regions.get(1);
+            float duration = computeMaxDuration(regions.values());
+            entries.add(new AnimationClipEntry(clipId, displayName, category, lower, upper, duration, regions));
         }
         return Collections.unmodifiableList(entries);
     }
 
+    static Map<String, Map<Integer, SkeletonAnimationResource>> indexByBase(
+            List<SkeletonAnimationResource> baseSlot0,
+            List<SkeletonAnimationResource> baseSlot1,
+            List<SkeletonAnimationResource> extraAnimations
+    ) {
+        Map<String, Map<Integer, SkeletonAnimationResource>> byBase = new LinkedHashMap<>();
+        ingestClips(baseSlot0, byBase);
+        ingestClips(baseSlot1, byBase);
+        ingestClips(extraAnimations, byBase);
+        Map<String, Map<Integer, SkeletonAnimationResource>> frozen = new LinkedHashMap<>(byBase.size());
+        for (Map.Entry<String, Map<Integer, SkeletonAnimationResource>> e : byBase.entrySet()) {
+            frozen.put(e.getKey(), Collections.unmodifiableMap(new TreeMap<>(e.getValue())));
+        }
+        return Collections.unmodifiableMap(frozen);
+    }
+
     private static void ingestClips(
             List<SkeletonAnimationResource> anims,
-            Map<String, ClipAccumulator> byBase
+            Map<String, Map<Integer, SkeletonAnimationResource>> byBase
     ) {
         if (anims == null) {
             return;
         }
         for (SkeletonAnimationResource anim : anims) {
-            if (anim == null || anim.sectionId() == null) {
-                continue;
-            }
-            String id = anim.sectionId().trim().toLowerCase(Locale.ROOT);
-            if (id.isEmpty()) {
-                continue;
-            }
-            if (id.length() >= 2 && (id.endsWith("0") || id.endsWith("1"))) {
-                String base = id.substring(0, id.length() - 1);
-                ClipAccumulator acc = byBase.computeIfAbsent(base, ignored -> new ClipAccumulator());
-                if (id.endsWith("0")) {
-                    if (acc.lower == null) {
-                        acc.lower = anim;
-                    }
-                } else {
-                    if (acc.upper == null) {
-                        acc.upper = anim;
-                    }
-                }
-            } else {
-                ClipAccumulator acc = byBase.computeIfAbsent(id, ignored -> new ClipAccumulator());
-                if (acc.lower == null) {
-                    acc.lower = anim;
-                }
+            ingestSingleClip(anim, byBase);
+        }
+    }
+
+    private static void ingestSingleClip(
+            SkeletonAnimationResource anim,
+            Map<String, Map<Integer, SkeletonAnimationResource>> byBase
+    ) {
+        if (anim == null || anim.sectionId() == null) {
+            return;
+        }
+        String id = anim.sectionId().trim().toLowerCase(Locale.ROOT);
+        if (id.isEmpty()) {
+            return;
+        }
+        ParsedClipKey key = parseClipKey(id);
+        Map<Integer, SkeletonAnimationResource> regions = byBase.computeIfAbsent(key.baseId(), ignored -> new TreeMap<>());
+        regions.putIfAbsent(key.region(), anim);
+    }
+
+    private static ParsedClipKey parseClipKey(String id) {
+        if (id.length() >= 2) {
+            char last = id.charAt(id.length() - 1);
+            if (last >= '0' && last <= '6' && (id.length() >= 4 || !KNOWN_CLIP_META.containsKey(id))) {
+                return new ParsedClipKey(id.substring(0, id.length() - 1), last - '0');
             }
         }
+        return new ParsedClipKey(id, 0);
+    }
+
+    static float computeMaxDuration(Collection<SkeletonAnimationResource> animations) {
+        float maxDuration = 0.0f;
+        if (animations == null) {
+            return maxDuration;
+        }
+        for (SkeletonAnimationResource anim : animations) {
+            maxDuration = Math.max(maxDuration, computeSingleDuration(anim));
+        }
+        return maxDuration;
+    }
+
+    static float computeSingleDuration(SkeletonAnimationResource anim) {
+        if (anim == null || anim.keyFrameDuration() <= 0.0f) {
+            return 0.0f;
+        }
+        int maxFrames = resolveFrameCount(anim);
+        if (maxFrames <= 1) {
+            return 0.0f;
+        }
+        return (float) ((maxFrames - 1) / (30.0 * anim.keyFrameDuration()));
+    }
+
+    static int resolveFrameCount(SkeletonAnimationResource anim) {
+        int maxFrames = anim.frameCount();
+        for (JointAnimation ja : anim.jointAnimations()) {
+            if (ja != null && ja.frames().size() > maxFrames) {
+                maxFrames = ja.frames().size();
+            }
+        }
+        return maxFrames;
     }
 
     private static Map<String, ClipMeta> buildKnownClipMeta() {
         Map<String, ClipMeta> m = new LinkedHashMap<>();
-        // Locomotion
+        addLocomotionMeta(m);
+        addSitRestMeta(m);
+        addEmoteMeta(m);
+        return Collections.unmodifiableMap(m);
+    }
+
+    private static void addLocomotionMeta(Map<String, ClipMeta> m) {
         m.put("idl", new ClipMeta("Idle", ClipCategory.LOCOMOTION));
         m.put("wlk", new ClipMeta("Walk", ClipCategory.LOCOMOTION));
         m.put("run", new ClipMeta("Run", ClipCategory.LOCOMOTION));
@@ -141,9 +202,13 @@ final class LocomotionClipCatalog {
         m.put("at0", new ClipMeta("Attack 1", ClipCategory.LOCOMOTION));
         m.put("at1", new ClipMeta("Attack 2", ClipCategory.LOCOMOTION));
         m.put("at2", new ClipMeta("Attack 3", ClipCategory.LOCOMOTION));
+        m.put("dfi", new ClipMeta("Hit Flinch (Front)", ClipCategory.LOCOMOTION));
+        m.put("dbi", new ClipMeta("Hit Flinch (Back)", ClipCategory.LOCOMOTION));
         m.put("cm0", new ClipMeta("Job Ability 1", ClipCategory.EMOTE));
         m.put("cm1", new ClipMeta("Job Ability 2", ClipCategory.EMOTE));
-        // Sit & Rest
+    }
+
+    private static void addSitRestMeta(Map<String, ClipMeta> m) {
         m.put("si0", new ClipMeta("Sit Down", ClipCategory.SIT_REST));
         m.put("si1", new ClipMeta("Sitting", ClipCategory.SIT_REST));
         m.put("si2", new ClipMeta("Stand Up (Sit)", ClipCategory.SIT_REST));
@@ -157,7 +222,9 @@ final class LocomotionClipCatalog {
         m.put("ce4", new ClipMeta("Sit Chair 5", ClipCategory.SIT_REST));
         m.put("ce5", new ClipMeta("Sit Chair 6", ClipCategory.SIT_REST));
         m.put("ce6", new ClipMeta("Sit Chair 7", ClipCategory.SIT_REST));
-        // Retail Emotes
+    }
+
+    private static void addEmoteMeta(Map<String, ClipMeta> m) {
         m.put("bow", new ClipMeta("Bow", ClipCategory.EMOTE));
         m.put("wav", new ClipMeta("Wave", ClipCategory.EMOTE));
         m.put("che", new ClipMeta("Cheer", ClipCategory.EMOTE));
@@ -197,11 +264,5 @@ final class LocomotionClipCatalog {
         m.put("bel", new ClipMeta("Bell", ClipCategory.EMOTE));
         m.put("rs0", new ClipMeta("Rally / Raise", ClipCategory.EMOTE));
         m.put("rh0", new ClipMeta("Rally / Raise", ClipCategory.EMOTE));
-        return Collections.unmodifiableMap(m);
-    }
-
-    private static final class ClipAccumulator {
-        SkeletonAnimationResource lower;
-        SkeletonAnimationResource upper;
     }
 }

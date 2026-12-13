@@ -138,13 +138,32 @@ public final class ZoneDefParser {
                     + " offset=0x" + Integer.toHexString(matrixMeshPairsOffset));
         }
 
-        // Parse mesh transform pairs
-        reader.position(matrixMeshPairsOffset);
-
-        Map<Integer, CollisionTransform> transformsByOffset = new HashMap<>();
-        Map<Integer, CollisionMesh> meshesByOffset = new HashMap<>();
         List<CollisionObjectGroup> collisionGroups = new ArrayList<>(matrixMeshPairCount);
         Map<Integer, Integer> collisionGroupsByIndex = new HashMap<>();
+        parseCollisionGroups(reader, dataStartPosition, effectiveSectionEnd, matrixMeshPairCount,
+                matrixMeshPairsOffset, collisionGroups, collisionGroupsByIndex);
+
+        int rawSubBlocksX = blockWidth / 4;
+        int rawSubBlocksZ = blockLength / 4;
+        CollisionObjectGroup[][] map = parseCollisionGrid(reader, dataStartPosition, effectiveSectionEnd,
+                collisionMapOffset, zoneBlocksX, zoneBlocksZ, rawSubBlocksX, rawSubBlocksZ,
+                matrixMeshPairCount, collisionGroups, collisionGroupsByIndex);
+
+        return new CollisionMap(zoneBlocksX, zoneBlocksZ, blockWidth, blockLength, rawSubBlocksX, rawSubBlocksZ, map);
+    }
+
+    private static void parseCollisionGroups(
+            DatByteReader reader,
+            int dataStartPosition,
+            int effectiveSectionEnd,
+            int matrixMeshPairCount,
+            int matrixMeshPairsOffset,
+            List<CollisionObjectGroup> collisionGroups,
+            Map<Integer, Integer> collisionGroupsByIndex
+    ) {
+        reader.position(matrixMeshPairsOffset);
+        Map<Integer, CollisionTransform> transformsByOffset = new HashMap<>();
+        Map<Integer, CollisionMesh> meshesByOffset = new HashMap<>();
 
         for (int i = 0; i < matrixMeshPairCount; i++) {
             if ((long) reader.position() + 4L > effectiveSectionEnd) {
@@ -153,50 +172,66 @@ public final class ZoneDefParser {
             int groupPos = reader.position();
             collisionGroupsByIndex.put(groupPos, i);
 
-            int countFlags = reader.nextI32();
-            int groupSize = countFlags & 0x7FF;
+            int groupSize = reader.nextI32() & 0x7FF;
             if ((long) reader.position() + (long) groupSize * 8L + 4L > effectiveSectionEnd) {
                 throw new IllegalStateException("Collision group objects out of range: size=" + groupSize);
             }
 
-            List<CollisionObject> groupObjects = new ArrayList<>(groupSize);
-
-            for (int j = 0; j < groupSize; j++) {
-                int objPos = reader.position();
-
-                int matrixOffset = reader.nextI32() + dataStartPosition;
-                int meshOffset = reader.nextI32() + dataStartPosition;
-
-                int resumePos = reader.position();
-
-                CollisionTransform transform = transformsByOffset.computeIfAbsent(matrixOffset, off -> {
-                    if (off < 0 || (long) off + 0xC0L > reader.capacity()) {
-                        throw new IllegalStateException("Collision transform out of range at 0x" + Integer.toHexString(off));
-                    }
-                    reader.position(off);
-                    return parseTransform(reader, off);
-                });
-
-                CollisionMesh mesh = meshesByOffset.computeIfAbsent(meshOffset, off -> {
-                    if (off < 0 || (long) off + 16L > reader.capacity()) {
-                        throw new IllegalStateException("Collision mesh out of range at 0x" + Integer.toHexString(off));
-                    }
-                    reader.position(off);
-                    return parseCollisionMesh(reader, off, dataStartPosition);
-                });
-
-                reader.position(resumePos);
-
-                groupObjects.add(new CollisionObject(objPos, mesh, transform));
-            }
-
+            List<CollisionObject> groupObjects = parseGroupObjects(
+                    reader, dataStartPosition, groupSize, transformsByOffset, meshesByOffset);
             reader.nextI32(); // padding zero
             collisionGroups.add(new CollisionObjectGroup(groupPos, groupObjects));
         }
+    }
 
-        // Parse 2D collision map grid
-        int rawSubBlocksX = blockWidth / 4;
-        int rawSubBlocksZ = blockLength / 4;
+    private static List<CollisionObject> parseGroupObjects(
+            DatByteReader reader,
+            int dataStartPosition,
+            int groupSize,
+            Map<Integer, CollisionTransform> transformsByOffset,
+            Map<Integer, CollisionMesh> meshesByOffset
+    ) {
+        List<CollisionObject> groupObjects = new ArrayList<>(groupSize);
+        for (int j = 0; j < groupSize; j++) {
+            int objPos = reader.position();
+            int matrixOffset = reader.nextI32() + dataStartPosition;
+            int meshOffset = reader.nextI32() + dataStartPosition;
+            int resumePos = reader.position();
+
+            CollisionTransform transform = transformsByOffset.computeIfAbsent(matrixOffset, off -> {
+                if (off < 0 || (long) off + 0xC0L > reader.capacity()) {
+                    throw new IllegalStateException("Collision transform out of range at 0x" + Integer.toHexString(off));
+                }
+                reader.position(off);
+                return parseTransform(reader, off);
+            });
+            CollisionMesh mesh = meshesByOffset.computeIfAbsent(meshOffset, off -> {
+                if (off < 0 || (long) off + 16L > reader.capacity()) {
+                    throw new IllegalStateException("Collision mesh out of range at 0x" + Integer.toHexString(off));
+                }
+                reader.position(off);
+                return parseCollisionMesh(reader, off, dataStartPosition);
+            });
+
+            reader.position(resumePos);
+            groupObjects.add(new CollisionObject(objPos, mesh, transform));
+        }
+        return groupObjects;
+    }
+
+    private static CollisionObjectGroup[][] parseCollisionGrid(
+            DatByteReader reader,
+            int dataStartPosition,
+            int effectiveSectionEnd,
+            int collisionMapOffset,
+            int zoneBlocksX,
+            int zoneBlocksZ,
+            int rawSubBlocksX,
+            int rawSubBlocksZ,
+            int matrixMeshPairCount,
+            List<CollisionObjectGroup> collisionGroups,
+            Map<Integer, Integer> collisionGroupsByIndex
+    ) {
         int totalRows = Math.max(0, zoneBlocksZ) * Math.max(0, rawSubBlocksZ);
         int totalCols = Math.max(0, zoneBlocksX) * Math.max(0, rawSubBlocksX);
         if ((long) totalRows * totalCols > MAX_COLLISION_GRID_CELLS) {
@@ -204,42 +239,51 @@ public final class ZoneDefParser {
         }
 
         CollisionObjectGroup[][] map = new CollisionObjectGroup[totalRows][totalCols];
-        if (totalRows > 0 && totalCols > 0 && matrixMeshPairCount > 0) {
-            if (collisionMapOffset < dataStartPosition || collisionMapOffset > effectiveSectionEnd) {
-                throw new IllegalStateException("Collision map grid out of range at 0x" + Integer.toHexString(collisionMapOffset));
+        if (totalRows <= 0 || totalCols <= 0 || matrixMeshPairCount <= 0) {
+            return map;
+        }
+        if (collisionMapOffset < dataStartPosition || collisionMapOffset > effectiveSectionEnd) {
+            throw new IllegalStateException("Collision map grid out of range at 0x" + Integer.toHexString(collisionMapOffset));
+        }
+        reader.position(collisionMapOffset);
+        int found = 0;
+        for (int z = 0; z < totalRows && found < matrixMeshPairCount; z++) {
+            int rowFound = readGridRow(reader, dataStartPosition, effectiveSectionEnd, map[z], totalCols,
+                    matrixMeshPairCount - found, collisionGroups, collisionGroupsByIndex);
+            if (rowFound < 0) {
+                return map;
             }
-            reader.position(collisionMapOffset);
-            int found = 0;
+            found += rowFound;
+        }
+        return map;
+    }
 
-            for (int z = 0; z < totalRows; z++) {
-                for (int x = 0; x < totalCols; x++) {
-                    if ((long) reader.position() + 4L > effectiveSectionEnd) {
-                        found = matrixMeshPairCount;
-                        break;
-                    }
-                    int offset = reader.nextI32();
-                    if (offset == 0) {
-                        continue;
-                    }
-
-                    found++;
-                    int fileOffset = offset + dataStartPosition;
-                    Integer groupIdx = collisionGroupsByIndex.get(fileOffset);
-                    if (groupIdx != null) {
-                        map[z][x] = collisionGroups.get(groupIdx);
-                    }
-
-                    if (found == matrixMeshPairCount) {
-                        break;
-                    }
-                }
-                if (found == matrixMeshPairCount) {
-                    break;
-                }
+    private static int readGridRow(
+            DatByteReader reader,
+            int dataStartPosition,
+            int effectiveSectionEnd,
+            CollisionObjectGroup[] row,
+            int totalCols,
+            int remaining,
+            List<CollisionObjectGroup> collisionGroups,
+            Map<Integer, Integer> collisionGroupsByIndex
+    ) {
+        int found = 0;
+        for (int x = 0; x < totalCols && found < remaining; x++) {
+            if ((long) reader.position() + 4L > effectiveSectionEnd) {
+                return -1;
+            }
+            int offset = reader.nextI32();
+            if (offset == 0) {
+                continue;
+            }
+            found++;
+            Integer groupIdx = collisionGroupsByIndex.get(offset + dataStartPosition);
+            if (groupIdx != null) {
+                row[x] = collisionGroups.get(groupIdx);
             }
         }
-
-        return new CollisionMap(zoneBlocksX, zoneBlocksZ, blockWidth, blockLength, rawSubBlocksX, rawSubBlocksZ, map);
+        return found;
     }
 
     private static CollisionTransform parseTransform(DatByteReader reader, int offset) {
@@ -263,8 +307,8 @@ public final class ZoneDefParser {
 
         int envId = reader.nextI32();
         String environmentId = decodeFourCc(envId);
-        float unkFloat0 = reader.nextFloat();
-        float unkFloat1 = reader.nextFloat();
+        float yMin = reader.nextFloat();
+        float yMax = reader.nextFloat();
 
         int rawSubAreaLinkId = reader.nextI32();
         Integer subAreaLinkId = (rawSubAreaLinkId != 0) ? rawSubAreaLinkId : null;
@@ -272,7 +316,7 @@ public final class ZoneDefParser {
         int mapId = 0x8 * ((miscFlags >>> 26) & 0x3) + ((miscFlags >>> 3) & 0x7);
 
         return new CollisionTransform(offset, toWorldSpace, toCollisionSpace, mapId, miscFlags, subAreaLinkId,
-                lightIndicesPacked, environmentId);
+                lightIndicesPacked, environmentId, yMin, yMax);
     }
 
     private static String decodeFourCc(int raw) {
@@ -308,58 +352,53 @@ public final class ZoneDefParser {
 
         reader.position(indexOffset);
         for (int i = 0; i < numTris; i++) {
-            int rawP0 = reader.nextU16();
-            int pOff0 = positionOffset + (rawP0 & 0x7FFF) * 12;
-
-            int rawP1 = reader.nextU16();
-            int pOff1 = positionOffset + (rawP1 & 0x3FFF) * 12;
-
-            int rawP2 = reader.nextU16();
-            int pOff2 = positionOffset + (rawP2 & 0x3FFF) * 12;
-
-            int rawD = reader.nextU16();
-            int dOff = directionOffset + (rawD & 0x7FFF) * 12;
-
-            requireVec3Readable(reader, pOff0, "p0");
-            requireVec3Readable(reader, pOff1, "p1");
-            requireVec3Readable(reader, pOff2, "p2");
-            requireVec3Readable(reader, dOff, "normal");
-
-            int nextIndexPos = reader.position();
-
-            reader.position(pOff0);
-            Vector3f p0 = reader.nextVector3f();
-
-            reader.position(pOff1);
-            Vector3f p1 = reader.nextVector3f();
-
-            reader.position(pOff2);
-            Vector3f p2 = reader.nextVector3f();
-
-            reader.position(dOff);
-            Vector3f normal = reader.nextVector3f();
-
-            int f0 = rawP0 >>> 12;
-            int f1 = rawP1 >>> 12;
-            int f2 = rawP2 >>> 12;
-            int f3 = rawD >>> 12;
-
-            int material = (f0 << 12) | (f1 << 8) | (f2 << 4) | f3;
-            TerrainType terrainType = TerrainType.fromFlags(f0, f1, f2, f3);
-
-            bboxBuilder.include(p0);
-            bboxBuilder.include(p1);
-            bboxBuilder.include(p2);
-
-            triangles.add(new CollisionTriangle(p0, p1, p2, normal, new TriFlags(material), terrainType));
-
-            reader.position(nextIndexPos);
+            CollisionTriangle tri = parseMeshTriangle(reader, positionOffset, directionOffset);
+            bboxBuilder.include(tri.v0());
+            bboxBuilder.include(tri.v1());
+            bboxBuilder.include(tri.v2());
+            triangles.add(tri);
         }
 
         // Sort triangles by descending abs(normal.y) to ease collision resolution with stairs (matching xim)
         triangles.sort((a, b) -> Float.compare(Math.abs(b.normal().y()), Math.abs(a.normal().y())));
 
         return new CollisionMesh(offset, triangles, bboxBuilder.build());
+    }
+
+    private static CollisionTriangle parseMeshTriangle(DatByteReader reader, int positionOffset, int directionOffset) {
+        int rawP0 = reader.nextU16();
+        int pOff0 = positionOffset + (rawP0 & 0x7FFF) * 12;
+        int rawP1 = reader.nextU16();
+        int pOff1 = positionOffset + (rawP1 & 0x3FFF) * 12;
+        int rawP2 = reader.nextU16();
+        int pOff2 = positionOffset + (rawP2 & 0x3FFF) * 12;
+        int rawD = reader.nextU16();
+        int dOff = directionOffset + (rawD & 0x7FFF) * 12;
+
+        requireVec3Readable(reader, pOff0, "p0");
+        requireVec3Readable(reader, pOff1, "p1");
+        requireVec3Readable(reader, pOff2, "p2");
+        requireVec3Readable(reader, dOff, "normal");
+
+        int nextIndexPos = reader.position();
+        reader.position(pOff0);
+        Vector3f p0 = reader.nextVector3f();
+        reader.position(pOff1);
+        Vector3f p1 = reader.nextVector3f();
+        reader.position(pOff2);
+        Vector3f p2 = reader.nextVector3f();
+        reader.position(dOff);
+        Vector3f normal = reader.nextVector3f();
+        reader.position(nextIndexPos);
+
+        int f0 = rawP0 >>> 12;
+        int f1 = rawP1 >>> 12;
+        int f2 = rawP2 >>> 12;
+        int f3 = rawD >>> 12;
+        int material = (f0 << 12) | (f1 << 8) | (f2 << 4) | f3;
+        TerrainType terrainType = TerrainType.fromFlags(f0, f1, f2, f3);
+
+        return new CollisionTriangle(p0, p1, p2, normal, new TriFlags(material), terrainType);
     }
 
     private static void requireVec3Readable(DatByteReader reader, int offset, String label) {

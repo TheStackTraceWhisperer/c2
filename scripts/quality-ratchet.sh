@@ -4,7 +4,7 @@ set -euo pipefail
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
 
-RULESET="$REPO_ROOT/config/pmd-strict.xml"
+RULESET="$REPO_ROOT/.mvn/pmd-strict.xml"
 MODULES=(
   common-protocol
   game-asset-pipeline

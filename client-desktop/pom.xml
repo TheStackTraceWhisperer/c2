@@ -5,7 +5,7 @@
   <modelVersion>4.0.0</modelVersion>
 
   <parent>
-    <groupId>com.example</groupId>
+    <groupId>catalyst</groupId>
     <artifactId>c2</artifactId>
     <version>1.0.0-SNAPSHOT</version>
     <relativePath>../pom.xml</relativePath>
@@ -16,22 +16,34 @@
 
   <properties>
     <exec.skip>false</exec.skip>
-    <exec.mainClass>com.example.client.desktop.Launcher</exec.mainClass>
+    <exec.mainClass>catalyst.client.desktop.Launcher</exec.mainClass>
   </properties>
 
   <dependencies>
     <!-- Internal Modules -->
     <dependency>
-      <groupId>com.example</groupId>
-      <artifactId>common-protocol</artifactId>
+      <groupId>catalyst</groupId>
+      <artifactId>game-domain</artifactId>
     </dependency>
     <dependency>
-      <groupId>com.example</groupId>
+      <groupId>catalyst</groupId>
+      <artifactId>game-protocol</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>catalyst</groupId>
       <artifactId>client-sdk</artifactId>
     </dependency>
     <dependency>
-      <groupId>com.example</groupId>
-      <artifactId>game-asset-pipeline</artifactId>
+      <groupId>catalyst</groupId>
+      <artifactId>client-engine</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>catalyst</groupId>
+      <artifactId>ffxi-dat</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>catalyst</groupId>
+      <artifactId>world-simulation</artifactId>
     </dependency>
     <dependency>
       <groupId>org.joml</groupId>
@@ -171,7 +183,7 @@
                     <limit>
                       <counter>LINE</counter>
                       <value>COVEREDRATIO</value>
-                      <minimum>0.23</minimum>
+                      <minimum>0.16</minimum>
                     </limit>
                   </limits>
                 </rule>

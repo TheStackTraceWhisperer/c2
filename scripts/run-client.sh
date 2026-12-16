@@ -4,14 +4,14 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-MAIN_CLASS="com.example.client.desktop.Launcher"
+MAIN_CLASS="catalyst.client.desktop.Launcher"
 # Launches the shipped desktop game client (client-desktop).
 MODULE="client-desktop"
 EXTRA_ARGS=()
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    com.*)
+    catalyst.*)
       MAIN_CLASS="$1"
       shift
       ;;

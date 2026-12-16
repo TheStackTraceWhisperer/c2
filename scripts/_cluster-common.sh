@@ -7,9 +7,9 @@ DB_PORT="${DB_PORT:-5432}"
 DASHBOARD_PORT="${DASHBOARD_PORT:-8443}"
 CERTS_DIR="${CERTS_DIR:-${ROOT_DIR}/target/certs}"
 
-build_modulith_image() {
-  echo "[build] Packaging platform-modulith with Micronaut docker plugin..."
-  ./mvnw clean package -pl platform-modulith -am -DskipTests -Dpackaging=docker
+build_platform_images() {
+  echo "[build] Packaging server-modulith and mmo-operator with Micronaut docker plugin..."
+  ./mvnw clean package -pl server-modulith,mmo-operator -am -DskipTests -Dpackaging=docker
 }
 
 ensure_docker() {
@@ -107,8 +107,8 @@ ensure_jwt_secret() {
     --dry-run=client -o yaml | kubectl apply -f -
 }
 
-import_modulith_image() {
-  echo "[k3d] Importing platform-modulith:latest into cluster '${CLUSTER_NAME}'..."
+import_platform_images() {
+  echo "[k3d] Importing server-modulith:latest and mmo-operator:latest into cluster '${CLUSTER_NAME}'..."
   local nodes
   nodes=$(docker ps --filter "label=k3d.cluster=${CLUSTER_NAME}" --format '{{.Names}}' | grep -E -- '-(server|agent)-[0-9]+$' || true)
   if [ -z "${nodes}" ]; then
@@ -117,18 +117,21 @@ import_modulith_image() {
   fi
 
   local node
+  local image
   local imported_images
   for node in ${nodes}; do
-    echo "[k3d] Loading platform-modulith:latest into node '${node}'..."
-    docker save platform-modulith:latest | docker exec -i "${node}" ctr -n k8s.io images import -
-    imported_images="$(docker exec "${node}" ctr -n k8s.io images ls -q)"
-    if ! grep -q "platform-modulith:latest" <<< "${imported_images}"; then
-      echo "[k3d] ERROR: Image platform-modulith:latest not found in node '${node}' after import." >&2
-      return 1
-    fi
+    for image in server-modulith:latest mmo-operator:latest; do
+      echo "[k3d] Loading ${image} into node '${node}'..."
+      docker save "${image}" | docker exec -i "${node}" ctr -n k8s.io images import -
+      imported_images="$(docker exec "${node}" ctr -n k8s.io images ls -q)"
+      if ! grep -q "${image}" <<< "${imported_images}"; then
+        echo "[k3d] ERROR: Image ${image} not found in node '${node}' after import." >&2
+        return 1
+      fi
+    done
   done
 
-  echo "[k3d] Image imported and verified on all cluster nodes."
+  echo "[k3d] Images imported and verified on all cluster nodes."
 }
 
 deploy_platform_manifests() {

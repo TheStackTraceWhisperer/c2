@@ -13,6 +13,6 @@ data:
   APP_LOGIN_PORT: "9998"
   APP_LOBBY_HOST: "lobby-service"
   APP_LOBBY_PORT: "9999"
-  APP_OPERATOR_IMAGE: "platform-modulith:latest"
+  APP_OPERATOR_IMAGE: "server-modulith:latest"
   APP_AUTH_PRIVATE_KEY_PATH: "/certs/jwt/tls.key"
   APP_AUTH_PUBLIC_KEY_PATH: "/certs/jwt/tls.crt"

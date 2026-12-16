@@ -12,12 +12,12 @@ echo "=== Kubernetes k3d E2E Cluster Harness ==="
 
 ensure_docker
 ensure_k8s_tools
-build_modulith_image
+build_platform_images
 ensure_k3d_cluster
 deploy_kubernetes_dashboard
 print_dashboard_banner
 ensure_jwt_secret "true"
-import_modulith_image
+import_platform_images
 
 POD_LOG_FILE="${ROOT_DIR}/e2e-pods.log"
 
@@ -75,7 +75,7 @@ wait_for_tcp_port 127.0.0.1 "${DB_PORT}"
 
 # Run Integration Test Suite against live k3d endpoints
 echo "[test] Executing Integration Test Suite (IT) against live k3d cluster..."
-./mvnw test-compile failsafe:integration-test failsafe:verify -pl platform-modulith -am \
+./mvnw test-compile failsafe:integration-test failsafe:verify -pl server-modulith -am \
   -Prequires-cluster \
   -Dapp.gateway.host=127.0.0.1 \
   -Dapp.gateway.port=${GATEWAY_PORT} \

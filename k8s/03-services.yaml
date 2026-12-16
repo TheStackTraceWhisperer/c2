@@ -44,7 +44,7 @@ spec:
       serviceAccountName: mmo-operator-sa
       containers:
         - name: operator
-          image: platform-modulith:latest
+          image: mmo-operator:latest
           imagePullPolicy: Never
           envFrom:
             - configMapRef:
@@ -52,8 +52,6 @@ spec:
           env:
             - name: MICRONAUT_ENVIRONMENTS
               value: "operator"
-            - name: FLYWAY_DATASOURCES_DEFAULT_ENABLED
-              value: "true"
           readinessProbe:
             httpGet:
               path: /health
@@ -92,7 +90,7 @@ spec:
     spec:
       containers:
         - name: login-service
-          image: platform-modulith:latest
+          image: server-modulith:latest
           imagePullPolicy: Never
           envFrom:
             - configMapRef:
@@ -101,7 +99,7 @@ spec:
             - name: MICRONAUT_ENVIRONMENTS
               value: "login"
             - name: FLYWAY_DATASOURCES_DEFAULT_ENABLED
-              value: "false"
+              value: "true"
             - name: APP_LOGIN_HOST
               value: "0.0.0.0"
             - name: APP_LOGIN_PORT
@@ -156,7 +154,7 @@ spec:
     spec:
       containers:
         - name: lobby-service
-          image: platform-modulith:latest
+          image: server-modulith:latest
           imagePullPolicy: Never
           envFrom:
             - configMapRef:

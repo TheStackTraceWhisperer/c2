@@ -10,16 +10,21 @@
     <version>5.1.0</version>
   </parent>
 
-  <groupId>com.example</groupId>
+  <groupId>catalyst</groupId>
   <artifactId>c2</artifactId>
   <version>1.0.0-SNAPSHOT</version>
   <packaging>pom</packaging>
 
   <modules>
-    <module>common-protocol</module>
-    <module>game-asset-pipeline</module>
+    <module>game-domain</module>
+    <module>game-protocol</module>
+    <module>ffxi-dat</module>
+    <module>world-simulation</module>
+    <module>mmo-data</module>
     <module>client-sdk</module>
-    <module>platform-modulith</module>
+    <module>server-modulith</module>
+    <module>mmo-operator</module>
+    <module>client-engine</module>
     <module>client-desktop</module>
   </modules>
 
@@ -55,33 +60,59 @@
     <pmd.includes>**/*.java</pmd.includes>
     <pmd.includeTests>false</pmd.includeTests>
     <pmd.excludeRoot>${project.build.directory}/pmd-no-exclude</pmd.excludeRoot>
+    <pmd.minimumTokens>60</pmd.minimumTokens>
   </properties>
 
   <dependencyManagement>
     <dependencies>
       <!-- Internal Modules -->
       <dependency>
-        <groupId>com.example</groupId>
-        <artifactId>common-protocol</artifactId>
+        <groupId>catalyst</groupId>
+        <artifactId>game-domain</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
-        <groupId>com.example</groupId>
-        <artifactId>game-asset-pipeline</artifactId>
+        <groupId>catalyst</groupId>
+        <artifactId>game-protocol</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
-        <groupId>com.example</groupId>
+        <groupId>catalyst</groupId>
+        <artifactId>ffxi-dat</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>catalyst</groupId>
+        <artifactId>world-simulation</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>catalyst</groupId>
+        <artifactId>mmo-data</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>catalyst</groupId>
         <artifactId>client-sdk</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
-        <groupId>com.example</groupId>
-        <artifactId>platform-modulith</artifactId>
+        <groupId>catalyst</groupId>
+        <artifactId>server-modulith</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
-        <groupId>com.example</groupId>
+        <groupId>catalyst</groupId>
+        <artifactId>mmo-operator</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>catalyst</groupId>
+        <artifactId>client-engine</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>catalyst</groupId>
         <artifactId>client-desktop</artifactId>
         <version>${project.version}</version>
       </dependency>
@@ -402,6 +433,29 @@
             <goals>
               <goal>check</goal>
             </goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-pmd-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>pmd-check</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>check</goal>
+            </goals>
+          </execution>
+          <execution>
+            <id>cpd-check</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>cpd-check</goal>
+            </goals>
+            <configuration>
+              <minimumTokens>${pmd.minimumTokens}</minimumTokens>
+            </configuration>
           </execution>
         </executions>
       </plugin>

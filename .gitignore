@@ -21,3 +21,4 @@ references/
 **/dats/
 cache/
 e2e-pods.log
+.archify/

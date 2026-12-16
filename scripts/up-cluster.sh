@@ -12,11 +12,11 @@ echo "=== Starting MMO Cluster (k3d) ==="
 
 ensure_docker
 ensure_k8s_tools
-build_modulith_image
+build_platform_images
 ensure_k3d_cluster
 deploy_kubernetes_dashboard
 ensure_jwt_secret "false"
-import_modulith_image
+import_platform_images
 deploy_platform_manifests
 
 echo "[k8s] Waiting for dynamic world and zone pods..."

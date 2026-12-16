@@ -6,10 +6,15 @@ cd "$REPO_ROOT"
 
 RULESET="$REPO_ROOT/.mvn/pmd-strict.xml"
 MODULES=(
-  common-protocol
-  game-asset-pipeline
+  game-domain
+  game-protocol
+  ffxi-dat
+  world-simulation
+  mmo-data
   client-sdk
-  platform-modulith
+  server-modulith
+  mmo-operator
+  client-engine
   client-desktop
 )
 

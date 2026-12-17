@@ -43,6 +43,10 @@
     </dependency>
     <dependency>
       <groupId>catalyst</groupId>
+      <artifactId>ffxi-patch</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>catalyst</groupId>
       <artifactId>world-simulation</artifactId>
     </dependency>
     <dependency>

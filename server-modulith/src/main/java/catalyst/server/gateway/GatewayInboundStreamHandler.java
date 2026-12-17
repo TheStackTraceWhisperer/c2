@@ -5,7 +5,7 @@ import catalyst.protocol.ClientEnvelope;
 import catalyst.protocol.ServiceType;
 import catalyst.server.gateway.backend.BackendStreamFactory;
 import catalyst.server.gateway.backend.GatewayBackendRelayHandler;
-import catalyst.server.gateway.session.ClientSession;
+import catalyst.server.gateway.session.GatewayClientSession;
 import catalyst.server.gateway.session.EndpointKey;
 import catalyst.server.protocol.BackendEnvelope;
 import catalyst.server.protocol.EndpointTarget;
@@ -41,7 +41,7 @@ public class GatewayInboundStreamHandler extends SimpleChannelInboundHandler<Cli
   @Override
   protected void channelRead0(ChannelHandlerContext ctx, ClientEnvelope msg) {
     Channel clientStream = ctx.channel();
-    ClientSession session = resolveSession(clientStream);
+    GatewayClientSession session = resolveSession(clientStream);
     if (session != null) {
       session.setClientStreamChannel(clientStream);
     }
@@ -67,7 +67,7 @@ public class GatewayInboundStreamHandler extends SimpleChannelInboundHandler<Cli
     forwardOrEnqueue(ctx, clientStream, session, endpointKey, backendEnvelope);
   }
 
-  private void forwardOrEnqueue(ChannelHandlerContext ctx, Channel clientStream, ClientSession session,
+  private void forwardOrEnqueue(ChannelHandlerContext ctx, Channel clientStream, GatewayClientSession session,
                                 EndpointKey endpointKey, BackendEnvelope backendEnvelope) {
     Channel backendStream = (session != null) ? session.getBackendStreams().get(endpointKey) : null;
     if (backendStream == null || !backendStream.isActive()) {
@@ -86,7 +86,7 @@ public class GatewayInboundStreamHandler extends SimpleChannelInboundHandler<Cli
     }
   }
 
-  private void enqueueAndConnect(ChannelHandlerContext ctx, ClientSession session,
+  private void enqueueAndConnect(ChannelHandlerContext ctx, GatewayClientSession session,
                                  EndpointKey endpointKey, BackendEnvelope envelope) {
     Queue<BackendEnvelope> queue = pendingQueues.computeIfAbsent(endpointKey, k -> new ConcurrentLinkedQueue<>());
     if (queue.size() >= MAX_PENDING_ENVELOPES) {
@@ -110,7 +110,7 @@ public class GatewayInboundStreamHandler extends SimpleChannelInboundHandler<Cli
       .addListener((Future<QuicChannel> connFuture) -> onConnectComplete(ctx, session, endpointKey, connFuture));
   }
 
-  private void onConnectComplete(ChannelHandlerContext ctx, ClientSession session,
+  private void onConnectComplete(ChannelHandlerContext ctx, GatewayClientSession session,
                                  EndpointKey endpointKey, Future<QuicChannel> connFuture) {
     if (!connFuture.isSuccess()) {
       BackendStreamFactory.runOnEventLoop(
@@ -123,7 +123,7 @@ public class GatewayInboundStreamHandler extends SimpleChannelInboundHandler<Cli
       .addListener((Future<QuicStreamChannel> streamFuture) -> onStreamOpenComplete(ctx, session, endpointKey, streamFuture));
   }
 
-  private void onStreamOpenComplete(ChannelHandlerContext ctx, ClientSession session,
+  private void onStreamOpenComplete(ChannelHandlerContext ctx, GatewayClientSession session,
                                     EndpointKey endpointKey, Future<QuicStreamChannel> streamFuture) {
     if (streamFuture.isSuccess()) {
       QuicStreamChannel ch = streamFuture.getNow();
@@ -143,7 +143,7 @@ public class GatewayInboundStreamHandler extends SimpleChannelInboundHandler<Cli
     GatewayInboundFrameSupport.sendServiceUnavailable(ctx, endpointKey, rejectedMsgId, "Backend service unavailable");
   }
 
-  private void handleStreamSuccess(ChannelHandlerContext ctx, ClientSession session,
+  private void handleStreamSuccess(ChannelHandlerContext ctx, GatewayClientSession session,
                                    EndpointKey endpointKey, Channel ch) {
     if (!ctx.channel().isActive() || isStaleZoneStream(session, endpointKey)) {
       connectingFlags.remove(endpointKey);
@@ -165,7 +165,7 @@ public class GatewayInboundStreamHandler extends SimpleChannelInboundHandler<Cli
     }
   }
 
-  private static void onBackendStreamClosed(ChannelHandlerContext ctx, ClientSession session,
+  private static void onBackendStreamClosed(ChannelHandlerContext ctx, GatewayClientSession session,
                                             EndpointKey endpointKey, Channel ch) {
     session.getBackendStreams().remove(endpointKey, ch);
     if (ctx.channel().isActive() && GatewayBackendRelayHandler.allBackendStreamsWritable(session)) {
@@ -177,7 +177,7 @@ public class GatewayInboundStreamHandler extends SimpleChannelInboundHandler<Cli
     }
   }
 
-  private static boolean isStaleZoneStream(ClientSession session, EndpointKey endpointKey) {
+  private static boolean isStaleZoneStream(GatewayClientSession session, EndpointKey endpointKey) {
     if (session == null || endpointKey.serviceId() != ServiceType.ZONE) {
       return false;
     }
@@ -220,7 +220,7 @@ public class GatewayInboundStreamHandler extends SimpleChannelInboundHandler<Cli
   @Override
   public void channelWritabilityChanged(ChannelHandlerContext ctx) throws Exception {
     Channel clientStream = ctx.channel();
-    ClientSession session = resolveSession(clientStream);
+    GatewayClientSession session = resolveSession(clientStream);
     if (session != null) {
       boolean writable = clientStream.isWritable();
       boolean allBackendsWritable = syncBackendAutoRead(session, writable);
@@ -231,7 +231,7 @@ public class GatewayInboundStreamHandler extends SimpleChannelInboundHandler<Cli
     super.channelWritabilityChanged(ctx);
   }
 
-  private static boolean syncBackendAutoRead(ClientSession session, boolean writable) {
+  private static boolean syncBackendAutoRead(GatewayClientSession session, boolean writable) {
     boolean allBackendsWritable = true;
     for (Channel stream : session.getBackendStreams().values()) {
       if (!stream.isActive()) {
@@ -293,8 +293,8 @@ public class GatewayInboundStreamHandler extends SimpleChannelInboundHandler<Cli
     ctx.close();
   }
 
-  private static ClientSession resolveSession(Channel ch) {
-    ClientSession session = (ch.parent() != null) ? ch.parent().attr(ClientSession.KEY).get() : null;
-    return (session != null) ? session : ch.attr(ClientSession.KEY).get();
+  private static GatewayClientSession resolveSession(Channel ch) {
+    GatewayClientSession session = (ch.parent() != null) ? ch.parent().attr(GatewayClientSession.KEY).get() : null;
+    return (session != null) ? session : ch.attr(GatewayClientSession.KEY).get();
   }
 }

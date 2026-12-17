@@ -4,7 +4,7 @@ import catalyst.protocol.system.GatewayErrorResponse;
 import catalyst.protocol.ClientEnvelope;
 import catalyst.protocol.MessageType;
 import catalyst.protocol.ServiceType;
-import catalyst.server.gateway.session.ClientSession;
+import catalyst.server.gateway.session.GatewayClientSession;
 
 import java.util.Objects;
 import java.util.Optional;
@@ -31,7 +31,7 @@ public final class GatewayIngressValidator {
   /**
    * Validates rate limits, reserved/spoofed message bounds, authentication, and character-selection state.
    */
-  public static Optional<IngressRejection> validate(ClientEnvelope msg, ClientSession session) {
+  public static Optional<IngressRejection> validate(ClientEnvelope msg, GatewayClientSession session) {
     Objects.requireNonNull(msg, "msg must not be null");
 
     if (session != null && !session.getRateLimiter().tryConsume()) {

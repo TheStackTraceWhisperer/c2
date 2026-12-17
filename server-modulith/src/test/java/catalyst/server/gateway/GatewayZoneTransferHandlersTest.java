@@ -9,7 +9,7 @@ import catalyst.server.config.LobbyServerProperties;
 import catalyst.server.config.LoginServerProperties;
 import catalyst.server.gateway.backend.BackendConnectionManager;
 import catalyst.server.gateway.handler.SetSessionZoneHandler;
-import catalyst.server.gateway.session.ClientSession;
+import catalyst.server.gateway.session.GatewayClientSession;
 import catalyst.server.gateway.session.EndpointKey;
 import catalyst.server.core.ServerEnvelopePayloadDecoder;
 import catalyst.server.protocol.BackendEnvelopeCodec;
@@ -86,7 +86,7 @@ class GatewayZoneTransferHandlersTest {
   @Test
   @DisplayName("SetSessionZoneHandler sends zoneTransfer=true disconnect without leaking payload")
   void testSetSessionZoneHandlerZeroLeak() {
-    ClientSession session = new ClientSession(400L, null, 100, 100);
+    GatewayClientSession session = new GatewayClientSession(400L, null, 100, 100);
     session.setCharacterId(1001L);
     session.setCurrentZoneId(230);
     session.setZoneEndpoint(new EndpointTarget("127.0.0.1", 9995));
@@ -95,7 +95,7 @@ class GatewayZoneTransferHandlersTest {
     session.getBackendStreams().put(new EndpointKey(ServiceType.ZONE, "127.0.0.1", 9995), oldZoneEmbedded);
 
     EmbeddedChannel ctxCh = new EmbeddedChannel();
-    ctxCh.attr(ClientSession.KEY).set(session);
+    ctxCh.attr(GatewayClientSession.KEY).set(session);
     ctxCh.pipeline().addLast(new ChannelInboundHandlerAdapter());
     ChannelHandlerContext ctx = ctxCh.pipeline().firstContext();
 
@@ -118,7 +118,7 @@ class GatewayZoneTransferHandlersTest {
   @Test
   @DisplayName("SetSessionZoneHandler pre-connect failure keeps old zone active and emits Failed(World), Aborted(OldZone), Rejected(Client)")
   void testSetSessionZoneHandlerPreConnectFailureRollsBackCleanly() {
-    ClientSession session = seededSession(401L, 230, "127.0.0.1", 9995);
+    GatewayClientSession session = seededSession(401L, 230, "127.0.0.1", 9995);
     EmbeddedChannel clientChannel = new EmbeddedChannel(new ClientEnvelopeCodec());
     session.setClientStreamChannel(clientChannel);
 
@@ -127,7 +127,7 @@ class GatewayZoneTransferHandlersTest {
     session.getBackendStreams().put(oldKey, oldZoneChannel);
 
     EmbeddedChannel worldChannel = new EmbeddedChannel(new BackendEnvelopeCodec(), new ChannelInboundHandlerAdapter());
-    worldChannel.attr(ClientSession.KEY).set(session);
+    worldChannel.attr(GatewayClientSession.KEY).set(session);
     ChannelHandlerContext worldCtx = worldChannel.pipeline().lastContext();
 
     try {
@@ -162,7 +162,7 @@ class GatewayZoneTransferHandlersTest {
   @DisplayName("SetSessionZoneHandler pre-connect success swaps routing, disconnects old zone, and sends ZoneTransferNotification directly to client")
   void testSetSessionZoneHandlerPreConnectSuccessAndSameEndpointGuard() {
     AtomicReference<Promise<QuicChannel>> connectPromise = new AtomicReference<>();
-    ClientSession session = seededSession(402L, 230, "127.0.0.1", 9995);
+    GatewayClientSession session = seededSession(402L, 230, "127.0.0.1", 9995);
     EmbeddedChannel clientChannel = new EmbeddedChannel(new ClientEnvelopeCodec());
     session.setClientStreamChannel(clientChannel);
 
@@ -171,7 +171,7 @@ class GatewayZoneTransferHandlersTest {
     session.getBackendStreams().put(oldKey, oldZoneChannel);
 
     EmbeddedChannel worldChannel = new EmbeddedChannel(new BackendEnvelopeCodec(), new ChannelInboundHandlerAdapter());
-    worldChannel.attr(ClientSession.KEY).set(session);
+    worldChannel.attr(GatewayClientSession.KEY).set(session);
     ChannelHandlerContext worldCtx = worldChannel.pipeline().lastContext();
 
     try {
@@ -187,7 +187,7 @@ class GatewayZoneTransferHandlersTest {
   }
 
   private static void verifySameEndpointGuard(
-      SetSessionZoneHandler handler, ChannelHandlerContext worldCtx, ClientSession session,
+      SetSessionZoneHandler handler, ChannelHandlerContext worldCtx, GatewayClientSession session,
       EndpointKey oldKey, EmbeddedChannel oldZoneChannel, EmbeddedChannel clientChannel) {
     handler.handle(worldCtx, new SetSessionZoneControlMessage(230, 230, "127.0.0.1", 9995, 5f, -2f, 6f, 45f, 0f, 800, true));
     assertThat(oldZoneChannel.isActive()).isTrue();
@@ -199,7 +199,7 @@ class GatewayZoneTransferHandlersTest {
 
   private static void verifyCrossPodSwap(
       SetSessionZoneHandler handler, ChannelHandlerContext worldCtx, EmbeddedChannel worldChannel,
-      ClientSession session, EndpointKey oldKey, EmbeddedChannel oldZoneChannel, EmbeddedChannel clientChannel,
+      GatewayClientSession session, EndpointKey oldKey, EmbeddedChannel oldZoneChannel, EmbeddedChannel clientChannel,
       AtomicReference<Promise<QuicChannel>> connectPromise) {
     handler.handle(worldCtx, new SetSessionZoneControlMessage(230, 231, "10.0.0.231", 9231, 0.13f, 0.0f, -28.64f, 1.8f, 0.0f, 1000, true));
     assertThat(session.getCurrentZoneId()).isEqualTo(230);
@@ -226,7 +226,7 @@ class GatewayZoneTransferHandlersTest {
 
   private static void verifyConcurrentSwapDoesNotClobberNewStream(
       SetSessionZoneHandler handler, ChannelHandlerContext worldCtx, EmbeddedChannel worldChannel,
-      ClientSession session, EmbeddedChannel clientChannel, AtomicReference<Promise<QuicChannel>> connectPromise) {
+      GatewayClientSession session, EmbeddedChannel clientChannel, AtomicReference<Promise<QuicChannel>> connectPromise) {
     EmbeddedChannel newZoneChannel = new EmbeddedChannel(new BackendEnvelopeCodec());
     EndpointKey newKey = new EndpointKey(ServiceType.ZONE, "10.0.0.235", 9235);
     try {
@@ -250,7 +250,7 @@ class GatewayZoneTransferHandlersTest {
   @Test
   @DisplayName("SetSessionZoneHandler.handleTransferRequest forwards to active WORLD stream and aborts cleanly if WORLD stream is missing")
   void testTransferRequestForwardingAndMissingWorldAbort() {
-    ClientSession session = new ClientSession(403L, null, 100, 100);
+    GatewayClientSession session = new GatewayClientSession(403L, null, 100, 100);
     session.setCharacterId(1001L);
     session.setWorldEndpoint(new EndpointTarget("127.0.0.1", 9996));
 
@@ -258,7 +258,7 @@ class GatewayZoneTransferHandlersTest {
     session.setClientStreamChannel(clientChannel);
 
     EmbeddedChannel oldZoneChannel = new EmbeddedChannel(new BackendEnvelopeCodec(), new ChannelInboundHandlerAdapter());
-    oldZoneChannel.attr(ClientSession.KEY).set(session);
+    oldZoneChannel.attr(GatewayClientSession.KEY).set(session);
     ChannelHandlerContext oldZoneCtx = oldZoneChannel.pipeline().lastContext();
     EmbeddedChannel worldChannel = new EmbeddedChannel(new BackendEnvelopeCodec());
 
@@ -288,7 +288,7 @@ class GatewayZoneTransferHandlersTest {
   @Test
   @DisplayName("SetSessionZoneHandler.handleTransferRequest lazily re-opens WORLD stream when missing or inactive")
   void testTransferRequestLazyWorldReconnect() {
-    ClientSession session = new ClientSession(404L, null, 100, 100);
+    GatewayClientSession session = new GatewayClientSession(404L, null, 100, 100);
     session.setCharacterId(1002L);
     session.setWorldEndpoint(new EndpointTarget("127.0.0.1", 9996));
 
@@ -296,7 +296,7 @@ class GatewayZoneTransferHandlersTest {
     session.setClientStreamChannel(clientChannel);
 
     EmbeddedChannel oldZoneChannel = new EmbeddedChannel(new BackendEnvelopeCodec(), new ChannelInboundHandlerAdapter());
-    oldZoneChannel.attr(ClientSession.KEY).set(session);
+    oldZoneChannel.attr(GatewayClientSession.KEY).set(session);
     ChannelHandlerContext oldZoneCtx = oldZoneChannel.pipeline().lastContext();
 
     EmbeddedChannel staleWorldChannel = new EmbeddedChannel(new BackendEnvelopeCodec());
@@ -329,8 +329,8 @@ class GatewayZoneTransferHandlersTest {
     }
   }
 
-  private static ClientSession seededSession(long sessionId, int zoneId, String host, int port) {
-    ClientSession session = new ClientSession(sessionId, null, 100, 100);
+  private static GatewayClientSession seededSession(long sessionId, int zoneId, String host, int port) {
+    GatewayClientSession session = new GatewayClientSession(sessionId, null, 100, 100);
     session.setCharacterId(1001L);
     session.setCurrentZoneId(zoneId);
     session.setZoneEndpoint(new EndpointTarget(host, port));

@@ -3,7 +3,7 @@ package catalyst.server.gateway;
 import catalyst.protocol.handler.IndexedPacketRouter;
 import catalyst.server.gateway.backend.BackendStreamFactory;
 import catalyst.server.gateway.backend.GatewayBackendRelayHandler;
-import catalyst.server.gateway.session.ClientSession;
+import catalyst.server.gateway.session.GatewayClientSession;
 import catalyst.server.protocol.BackendEnvelopeCodec;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelInitializer;
@@ -44,7 +44,7 @@ class GatewayBackendStreamFactoryTest {
   void testConfigurePipelineInstallsExpectedHandlersAndWatermark() {
     EmbeddedChannel clientChannel = new EmbeddedChannel();
     EmbeddedChannel backendChannel = new EmbeddedChannel();
-    ClientSession session = new ClientSession(10L, null, 100, 100);
+    GatewayClientSession session = new GatewayClientSession(10L, null, 100, 100);
     IndexedPacketRouter router = new IndexedPacketRouter();
 
     try {
@@ -72,7 +72,7 @@ class GatewayBackendStreamFactoryTest {
   void testOpenBidirectionalStreamPassesTypeAndInitializer() {
     EmbeddedChannel clientChannel = new EmbeddedChannel();
     EmbeddedChannel streamBacking = new EmbeddedChannel();
-    ClientSession session = new ClientSession(11L, null, 100, 100);
+    GatewayClientSession session = new GatewayClientSession(11L, null, 100, 100);
     IndexedPacketRouter router = new IndexedPacketRouter();
 
     AtomicReference<QuicStreamType> capturedType = new AtomicReference<>();

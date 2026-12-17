@@ -58,6 +58,7 @@ class MmoPodSpecFactoryTest {
     assertThat(env)
         .containsEntry("MICRONAUT_ENVIRONMENTS", "world")
         .containsEntry("FLYWAY_DATASOURCES_DEFAULT_ENABLED", "false")
+        .containsEntry("APP_SESSION_EVICT_ACTIVE_SESSION_ON_DISCONNECT", "false")
         .containsEntry("APP_WORLD_HOST", "0.0.0.0")
         .containsEntry("APP_WORLD_PORT", "9001")
         .containsEntry("APP_WORLD_REALM_ID", "3");
@@ -102,6 +103,7 @@ class MmoPodSpecFactoryTest {
     assertThat(env)
         .containsEntry("MICRONAUT_ENVIRONMENTS", "zone")
         .containsEntry("FLYWAY_DATASOURCES_DEFAULT_ENABLED", "false")
+        .containsEntry("APP_SESSION_EVICT_ACTIVE_SESSION_ON_DISCONNECT", "false")
         .containsEntry("APP_ZONE_HOST", "0.0.0.0")
         .containsEntry("APP_ZONE_PORT", "9230")
         .containsEntry("APP_ZONE_ZONE_ID", "230");

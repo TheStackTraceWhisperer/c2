@@ -27,4 +27,13 @@ public class GatewayProperties {
 
   @Min(1)
   private long rateRefill;
+
+  private String podName;
+
+  private String tlsCertPath;
+
+  private String tlsKeyPath;
+
+  @Min(1)
+  private int eventLoopThreads = 2;
 }

@@ -134,7 +134,7 @@ public class PlayerJourneyIT extends BaseIntegrationTest {
     assertThat(moveResp).isNotNull();
     assertThat(moveResp.characterId()).isEqualTo(1001L);
     assertThat(moveResp.reconciled()).isFalse();
-    assertThat(moveResp.x()).isCloseTo(seeded.posX() + 0.25f, org.assertj.core.data.Offset.offset(0.01f));
+    assertThat(moveResp.x()).isCloseTo(seeded.posX() + 0.2f, org.assertj.core.data.Offset.offset(0.01f));
     assertThat(moveResp.y()).isEqualTo(seeded.posY());
     assertThat(moveResp.z()).isEqualTo(seeded.posZ());
     assertThat(moveResp.serverTick()).isGreaterThan(0L);

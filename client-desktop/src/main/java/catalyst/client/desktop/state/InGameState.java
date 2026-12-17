@@ -31,6 +31,7 @@ import catalyst.client.sdk.state.ClientState;
 import catalyst.protocol.system.PongMessage;
 import catalyst.domain.character.MovementFlags;
 import catalyst.domain.time.VanadielTime;
+import catalyst.protocol.world.JoinWorldResponse;
 import catalyst.protocol.world.ZoneTransferNotification;
 import catalyst.protocol.zone.PlayerMovementResponse;
 import catalyst.client.engine.character.CharacterInstance;
@@ -219,7 +220,8 @@ public class InGameState implements ApplicationState {
         boolean windowFocused = InGameDebugActions.isWindowFocused(handle);
         boolean uiWantsKeyboard = InGameDebugActions.isImGuiCapturingKeyboard(handle);
         boolean uiWantsMouse = InGameDebugActions.isImGuiCapturingMouse(handle);
-        boolean inputLocked = screenFader.isInputLocked();
+        boolean inputLocked = screenFader.isInputLocked()
+                || InGameReconnectOverlay.isConnectionPaused(clientState.getConnectionState());
         boolean allowGameplayInput = !inputLocked && windowFocused && !uiWantsKeyboard;
 
         hotkeys.poll(
@@ -262,6 +264,7 @@ public class InGameState implements ApplicationState {
         }
 
         renderImGuiPanels(gamepad);
+        InGameReconnectOverlay.renderIfReconnecting(clientState, this::doLogout);
         processPanelIntents();
         if (clientState.getConnectionState() == ClientConnectionState.DISCONNECTED) {
             stateTransitions.toUnauthenticated();
@@ -572,6 +575,13 @@ public class InGameState implements ApplicationState {
             handleMovementResponse(moveResp);
         } else if (packet instanceof ZoneTransferNotification transfer) {
             handleZoneTransfer(transfer);
+        } else if (packet instanceof JoinWorldResponse joinResp && joinResp.success()) {
+            this.pendingMovementResponse = null;
+            this.lastReconciledServerTick = -1L;
+            InGameReconnectOverlay.handleRejoinedWorld(
+                    joinResp, currentZoneId, windowService.getHandle(),
+                    this::loadZone, movementHandler, clientState, networkAdapter, debugLog
+            );
         }
     }
 

@@ -5,9 +5,10 @@ import catalyst.server.core.SessionContext;
 import catalyst.server.concurrent.VirtualThreadTaskDispatcher;
 import catalyst.server.protocol.SessionDisconnectedEvent;
 import catalyst.server.repository.ActiveSessionJdbcRepository;
+import io.micronaut.context.annotation.Value;
 import io.netty.channel.ChannelHandlerContext;
+import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.List;
@@ -16,12 +17,28 @@ import java.util.function.Consumer;
 
 @Slf4j
 @Singleton
-@RequiredArgsConstructor
 public class SessionDisconnectedHandler implements PacketHandler<SessionDisconnectedEvent> {
 
   private final ActiveSessionJdbcRepository activeSessionRepository;
   private final VirtualThreadTaskDispatcher dispatcher;
+  private final boolean evictActiveSession;
   private final List<Consumer<SessionDisconnectedEvent>> disconnectListeners = new CopyOnWriteArrayList<>();
+
+  public SessionDisconnectedHandler(
+      ActiveSessionJdbcRepository activeSessionRepository,
+      VirtualThreadTaskDispatcher dispatcher) {
+    this(activeSessionRepository, dispatcher, true);
+  }
+
+  @Inject
+  public SessionDisconnectedHandler(
+      ActiveSessionJdbcRepository activeSessionRepository,
+      VirtualThreadTaskDispatcher dispatcher,
+      @Value("${app.session.evict-active-session-on-disconnect:true}") boolean evictActiveSession) {
+    this.activeSessionRepository = activeSessionRepository;
+    this.dispatcher = dispatcher;
+    this.evictActiveSession = evictActiveSession;
+  }
 
   public void onDisconnect(Consumer<SessionDisconnectedEvent> listener) {
     disconnectListeners.add(listener);
@@ -34,7 +51,7 @@ public class SessionDisconnectedHandler implements PacketHandler<SessionDisconne
       : null;
     long targetSessionId = (sessionId != null && sessionId > 0L) ? sessionId : packet.sessionId();
 
-    if (!packet.zoneTransfer()) {
+    if (evictActiveSession && !packet.zoneTransfer()) {
       log.info("[BACKEND-CLEANUP] Evicting active session lock for Session #{} (ts: {})",
         targetSessionId, packet.timestamp());
 
@@ -45,7 +62,7 @@ public class SessionDisconnectedHandler implements PacketHandler<SessionDisconne
           log.warn("[BACKEND-CLEANUP] Active session eviction failed: {}", e.getMessage());
         }
       });
-    } else {
+    } else if (packet.zoneTransfer()) {
       log.info("[BACKEND-CLEANUP] Zone-transfer disconnect for Session #{} (ts: {}); keeping active session row",
         targetSessionId, packet.timestamp());
     }

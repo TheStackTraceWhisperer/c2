@@ -16,7 +16,7 @@ import catalyst.server.gateway.handler.SetSessionAuthStateHandler;
 import catalyst.server.gateway.handler.SetSessionCharacterHandler;
 import catalyst.server.gateway.handler.SetSessionWorldHandler;
 import catalyst.server.gateway.handler.SetSessionZoneHandler;
-import catalyst.server.gateway.session.ClientSession;
+import catalyst.server.gateway.session.GatewayClientSession;
 import catalyst.server.gateway.session.EndpointKey;
 import catalyst.server.codec.BackendForySerializationProvider;
 import catalyst.server.protocol.BackendEnvelope;
@@ -121,10 +121,10 @@ class GatewayStreamHandlersTest {
     for (short[] pair : spoofedPairs) {
       QuicGateway gw = createGateway(createStubConnManager(null, false));
       EmbeddedChannel clientChannel = new EmbeddedChannel(new ClientEnvelopeCodec(), new GatewayInboundStreamHandler(gw));
-      ClientSession session = new ClientSession(100L, null, 100, 100);
+      GatewayClientSession session = new GatewayClientSession(100L, null, 100, 100);
       session.setAuthenticated(true);
       session.setCharacterId(55L);
-      clientChannel.attr(ClientSession.KEY).set(session);
+      clientChannel.attr(GatewayClientSession.KEY).set(session);
 
       ByteBuf payload = clientChannel.alloc().buffer(4).writeInt(42);
       ClientEnvelope spoofed = new ClientEnvelope(pair[0], pair[1], payload);
@@ -148,8 +148,8 @@ class GatewayStreamHandlersTest {
     AtomicReference<Promise<QuicChannel>> pendingPromise = new AtomicReference<>();
     QuicGateway gw = createGateway(createStubConnManager(pendingPromise, false));
     EmbeddedChannel clientChannel = new EmbeddedChannel(new ClientEnvelopeCodec(), new GatewayInboundStreamHandler(gw));
-    ClientSession session = new ClientSession(101L, null, 500, 500);
-    clientChannel.attr(ClientSession.KEY).set(session);
+    GatewayClientSession session = new GatewayClientSession(101L, null, 500, 500);
+    clientChannel.attr(GatewayClientSession.KEY).set(session);
 
     final int maxPendingEnvelopes = 128;
     List<ByteBuf> payloads = new ArrayList<>();
@@ -182,8 +182,8 @@ class GatewayStreamHandlersTest {
   void testConnectFailureEmitsServiceUnavailableAndReleases() {
     QuicGateway gw = createGateway(createStubConnManager(null, true));
     EmbeddedChannel clientChannel = new EmbeddedChannel(new ClientEnvelopeCodec(), new GatewayInboundStreamHandler(gw));
-    ClientSession session = new ClientSession(102L, null, 100, 100);
-    clientChannel.attr(ClientSession.KEY).set(session);
+    GatewayClientSession session = new GatewayClientSession(102L, null, 100, 100);
+    clientChannel.attr(GatewayClientSession.KEY).set(session);
 
     ByteBuf payload = clientChannel.alloc().buffer(4).writeInt(7);
     try {
@@ -203,7 +203,7 @@ class GatewayStreamHandlersTest {
   @Test
   @DisplayName("GatewayBackendRelayHandler relays without leaks across success, inactive client, write failure, and control routing")
   void testGatewayBackendRelayHandlerZeroLeak() {
-    ClientSession session = new ClientSession(200L, null, 100, 100);
+    GatewayClientSession session = new GatewayClientSession(200L, null, 100, 100);
     IndexedPacketRouter controlRouter = new IndexedPacketRouter();
     AtomicBoolean controlHandled = new AtomicBoolean(false);
     controlRouter.register(MessageType.CTRL_SET_AUTH_STATE, (ctx, msg) -> controlHandled.set(true));
@@ -255,7 +255,7 @@ class GatewayStreamHandlersTest {
     }
   }
 
-  private static void verifyDownstreamWriteFailureNoLeak(ClientSession session, IndexedPacketRouter controlRouter) {
+  private static void verifyDownstreamWriteFailureNoLeak(GatewayClientSession session, IndexedPacketRouter controlRouter) {
     EmbeddedChannel failingClient = new EmbeddedChannel(new ChannelOutboundHandlerAdapter() {
       @Override
       public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) {
@@ -286,10 +286,10 @@ class GatewayStreamHandlersTest {
   @DisplayName("channelWritabilityChanged recovers clientStream autoRead only when all active backend streams are writable")
   void testChannelWritabilityRecoveryNoDeadlock() {
     QuicGateway gw = createGateway(createStubConnManager(null, false));
-    ClientSession session = new ClientSession(300L, null, 100, 100);
+    GatewayClientSession session = new GatewayClientSession(300L, null, 100, 100);
 
     EmbeddedChannel clientChannel = new EmbeddedChannel(new ClientEnvelopeCodec(), new GatewayInboundStreamHandler(gw));
-    clientChannel.attr(ClientSession.KEY).set(session);
+    clientChannel.attr(GatewayClientSession.KEY).set(session);
 
     EmbeddedChannel backendEmb1 = new EmbeddedChannel(new GatewayBackendRelayHandler(clientChannel, session, gw.getControlRouter()));
     EmbeddedChannel backendEmb2 = new EmbeddedChannel(new GatewayBackendRelayHandler(clientChannel, session, gw.getControlRouter()));

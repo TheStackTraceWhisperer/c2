@@ -3,7 +3,7 @@ package catalyst.server.gateway.backend;
 import catalyst.protocol.handler.IndexedPacketRouter;
 import catalyst.protocol.EventLoopTasks;
 import catalyst.protocol.NettyFraming;
-import catalyst.server.gateway.session.ClientSession;
+import catalyst.server.gateway.session.GatewayClientSession;
 import catalyst.server.protocol.BackendEnvelopeCodec;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelInitializer;
@@ -31,7 +31,7 @@ public final class BackendStreamFactory {
    */
   public static ChannelInitializer<QuicStreamChannel> createStreamInitializer(
       Channel clientStreamChannel,
-      ClientSession session,
+      GatewayClientSession session,
       IndexedPacketRouter controlRouter) {
     return new ChannelInitializer<>() {
       @Override
@@ -47,7 +47,7 @@ public final class BackendStreamFactory {
   public static void configurePipeline(
       Channel ch,
       Channel clientStreamChannel,
-      ClientSession session,
+      GatewayClientSession session,
       IndexedPacketRouter controlRouter) {
     Objects.requireNonNull(ch, "ch must not be null");
     ch.config().setWriteBufferWaterMark(DEFAULT_WRITE_BUFFER_WATER_MARK);
@@ -65,7 +65,7 @@ public final class BackendStreamFactory {
   public static Future<QuicStreamChannel> openBidirectionalStream(
       QuicChannel backendQuicChannel,
       Channel clientStreamChannel,
-      ClientSession session,
+      GatewayClientSession session,
       IndexedPacketRouter controlRouter) {
     Objects.requireNonNull(backendQuicChannel, "backendQuicChannel must not be null");
     return backendQuicChannel.createStream(

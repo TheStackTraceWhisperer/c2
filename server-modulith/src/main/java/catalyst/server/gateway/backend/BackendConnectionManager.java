@@ -4,7 +4,7 @@ import catalyst.protocol.ProtocolConstants;
 import catalyst.protocol.ServiceType;
 import catalyst.server.config.LobbyServerProperties;
 import catalyst.server.config.LoginServerProperties;
-import catalyst.server.gateway.session.ClientSession;
+import catalyst.server.gateway.session.GatewayClientSession;
 import catalyst.server.gateway.session.EndpointKey;
 import catalyst.server.protocol.EndpointTarget;
 import io.netty.bootstrap.Bootstrap;
@@ -24,19 +24,19 @@ import io.netty.incubator.codec.quic.QuicSslContextBuilder;
 import io.netty.util.concurrent.Future;
 import io.netty.util.concurrent.Promise;
 import jakarta.annotation.PreDestroy;
+import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 import java.net.InetSocketAddress;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 @Slf4j
 @Singleton
-@RequiredArgsConstructor
 public class BackendConnectionManager {
 
   public static final long CONNECT_TIMEOUT_MS = 3_000L;
@@ -44,8 +44,25 @@ public class BackendConnectionManager {
 
   private final LoginServerProperties loginProperties;
   private final LobbyServerProperties lobbyProperties;
+  private final BackendEndpointPool endpointPool;
   private final Map<EndpointKey, Future<QuicChannel>> connectionFutures = new ConcurrentHashMap<>();
   private Channel outboundDatagramChannel;
+
+  @Inject
+  public BackendConnectionManager(
+      LoginServerProperties loginProperties,
+      LobbyServerProperties lobbyProperties) {
+    this(loginProperties, lobbyProperties, new BackendEndpointPool());
+  }
+
+  BackendConnectionManager(
+      LoginServerProperties loginProperties,
+      LobbyServerProperties lobbyProperties,
+      BackendEndpointPool endpointPool) {
+    this.loginProperties = Objects.requireNonNull(loginProperties, "loginProperties must not be null");
+    this.lobbyProperties = Objects.requireNonNull(lobbyProperties, "lobbyProperties must not be null");
+    this.endpointPool = Objects.requireNonNull(endpointPool, "endpointPool must not be null");
+  }
 
   public void init(EventLoopGroup group) throws Exception {
     QuicSslContext clientSslContext = QuicSslContextBuilder.forClient()
@@ -72,14 +89,31 @@ public class BackendConnectionManager {
     log.info("[BACKEND-CONN-MGR] Outbound QUIC datagram channel initialized.");
   }
 
-  public EndpointTarget resolveEndpoint(short serviceId, ClientSession session) {
+  public EndpointTarget resolveEndpoint(short serviceId, GatewayClientSession session) {
     return switch (serviceId) {
-      case ServiceType.AUTH -> new EndpointTarget(loginProperties.getHost(), loginProperties.getPort());
-      case ServiceType.LOBBY -> new EndpointTarget(lobbyProperties.getHost(), lobbyProperties.getPort());
+      case ServiceType.AUTH -> resolvePooledEndpoint(
+          ServiceType.AUTH, loginProperties.getHost(), loginProperties.getPort(), session);
+      case ServiceType.LOBBY -> resolvePooledEndpoint(
+          ServiceType.LOBBY, lobbyProperties.getHost(), lobbyProperties.getPort(), session);
       case ServiceType.WORLD -> (session != null) ? session.getWorldEndpoint() : null;
       case ServiceType.ZONE -> (session != null) ? session.getZoneEndpoint() : null;
       default -> null;
     };
+  }
+
+  private EndpointTarget resolvePooledEndpoint(
+      short serviceId, String configuredHost, int port, GatewayClientSession session) {
+    if (session != null) {
+      for (Map.Entry<EndpointKey, Channel> entry : session.getBackendStreams().entrySet()) {
+        EndpointKey key = entry.getKey();
+        Channel ch = entry.getValue();
+        if (key.serviceId() == serviceId && ch != null && ch.isActive()) {
+          return new EndpointTarget(key.host(), key.port());
+        }
+      }
+    }
+    String selectedHost = endpointPool.selectHost(configuredHost);
+    return new EndpointTarget(selectedHost, port);
   }
 
   public Future<QuicChannel> getConnection(short serviceId, String host, int port, EventLoop eventLoop) {

@@ -179,6 +179,10 @@ public class ZoneSimulationEngine {
 
     entities.compute(characterId, (id, existing) -> {
       if (existing != null) {
+        if (existing.getSessionId() != sessionId) {
+          sessionToCharacter.remove(existing.getSessionId(), characterId);
+          existing.setSessionId(sessionId);
+        }
         existing.setChannelContext(ctx);
         existing.setZoneId(zoneId);
         return existing;
@@ -577,6 +581,10 @@ public class ZoneSimulationEngine {
     commandQueue.offer(() -> {
       Long characterId = sessionToCharacter.remove(sessionId);
       if (characterId != null) {
+        ZoneEntityState current = entities.get(characterId);
+        if (current != null && current.getSessionId() != sessionId) {
+          return;
+        }
         deferredMovements.remove(characterId);
         transferTracker.clearCharacter(characterId);
         triggerTracker.removeEntity(characterId);

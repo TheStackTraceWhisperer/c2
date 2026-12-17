@@ -1,6 +1,8 @@
 package catalyst.client.desktop.ui.map;
 
 import catalyst.dat.config.FfxiPathConfig;
+import catalyst.dat.config.FfxiPathConfig;
+import catalyst.dat.config.MissingAssetLogger;
 import catalyst.dat.crypto.DllLookupExtractor;
 import catalyst.dat.crypto.DllLookupOffsets;
 import catalyst.dat.codec.TextureDecoder;
@@ -102,7 +104,12 @@ final class ZoneMapAssetStore implements AutoCloseable {
     private void uploadZoneMapDat(long key, int zoneId, int subZoneId, ZoneMap zm) {
         try {
             Path datPath = fileTableManager.getFileNioPath(zm.fileId());
-            if (datPath == null || !Files.isRegularFile(datPath)) {
+            if (datPath == null) {
+                return;
+            }
+            if (!Files.isRegularFile(datPath)) {
+                MissingAssetLogger.logMissingPath(
+                        fileTableManager.getBasePathNio(), datPath, "zoneMap " + zoneId + ":" + subZoneId);
                 return;
             }
             byte[] datBytes = Files.readAllBytes(datPath);

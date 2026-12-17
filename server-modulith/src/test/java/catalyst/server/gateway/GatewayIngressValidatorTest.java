@@ -15,7 +15,7 @@ import catalyst.server.gateway.handler.SetSessionAuthStateHandler;
 import catalyst.server.gateway.handler.SetSessionCharacterHandler;
 import catalyst.server.gateway.handler.SetSessionWorldHandler;
 import catalyst.server.gateway.handler.SetSessionZoneHandler;
-import catalyst.server.gateway.session.ClientSession;
+import catalyst.server.gateway.session.GatewayClientSession;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
@@ -35,8 +35,8 @@ class GatewayIngressValidatorTest {
     ResourceLeakDetector.setLevel(ResourceLeakDetector.Level.PARANOID);
   }
 
-  private static ClientSession session(boolean authenticated, long characterId, long maxBurst) {
-    ClientSession session = new ClientSession(100L, null, maxBurst, maxBurst);
+  private static GatewayClientSession session(boolean authenticated, long characterId, long maxBurst) {
+    GatewayClientSession session = new GatewayClientSession(100L, null, maxBurst, maxBurst);
     session.setAuthenticated(authenticated);
     session.setCharacterId(characterId);
     return session;
@@ -45,7 +45,7 @@ class GatewayIngressValidatorTest {
   @Test
   @DisplayName("validate rejects rate-limited session before any other check")
   void testRateLimitRejectionAndPrecedence() {
-    ClientSession session = session(false, 0L, 1);
+    GatewayClientSession session = session(false, 0L, 1);
     ClientEnvelope validPing = new ClientEnvelope(ServiceType.AUTH, MessageType.PING, Unpooled.EMPTY_BUFFER);
     assertThat(GatewayIngressValidator.validate(validPing, session)).isEmpty();
 
@@ -65,7 +65,7 @@ class GatewayIngressValidatorTest {
   @Test
   @DisplayName("validate rejects GATEWAY service, reserved message IDs (< 50), and SESSION_DISCONNECTED")
   void testSpoofedAndReservedPacketsRejected() {
-    ClientSession session = session(true, 42L, 100);
+    GatewayClientSession session = session(true, 42L, 100);
     short[][] spoofed = {
       {ServiceType.GATEWAY, MessageType.LOGIN_REQUEST},
       {ServiceType.AUTH, (short) 0},
@@ -92,7 +92,7 @@ class GatewayIngressValidatorTest {
   @Test
   @DisplayName("validate rejects unauthenticated access to LOBBY, WORLD, and ZONE")
   void testAuthenticationRequiredForLobbyWorldZone() {
-    ClientSession unauth = session(false, 0L, 100);
+    GatewayClientSession unauth = session(false, 0L, 100);
     short[][] protectedCalls = {
       {ServiceType.LOBBY, MessageType.CHARACTER_LIST_REQUEST},
       {ServiceType.WORLD, MessageType.JOIN_WORLD_REQUEST},
@@ -100,7 +100,7 @@ class GatewayIngressValidatorTest {
     };
 
     for (short[] pair : protectedCalls) {
-      for (ClientSession s : new ClientSession[]{null, unauth}) {
+      for (GatewayClientSession s : new GatewayClientSession[]{null, unauth}) {
         Optional<IngressRejection> rejection = GatewayIngressValidator.validate(
           new ClientEnvelope(pair[0], pair[1], Unpooled.EMPTY_BUFFER),
           s
@@ -115,7 +115,7 @@ class GatewayIngressValidatorTest {
   @Test
   @DisplayName("validate rejects WORLD and ZONE packets when character is not selected")
   void testCharacterSelectionRequiredForWorldAndZone() {
-    ClientSession authNoChar = session(true, 0L, 100);
+    GatewayClientSession authNoChar = session(true, 0L, 100);
     short[][] charRequiredCalls = {
       {ServiceType.WORLD, MessageType.JOIN_WORLD_REQUEST},
       {ServiceType.ZONE, MessageType.PLAYER_MOVEMENT_REQUEST}
@@ -140,13 +140,13 @@ class GatewayIngressValidatorTest {
       null
     )).isEmpty();
 
-    ClientSession authNoChar = session(true, 0L, 100);
+    GatewayClientSession authNoChar = session(true, 0L, 100);
     assertThat(GatewayIngressValidator.validate(
       new ClientEnvelope(ServiceType.LOBBY, MessageType.CHARACTER_LIST_REQUEST, Unpooled.EMPTY_BUFFER),
       authNoChar
     )).isEmpty();
 
-    ClientSession inGame = session(true, 999L, 100);
+    GatewayClientSession inGame = session(true, 999L, 100);
     assertThat(GatewayIngressValidator.validate(
       new ClientEnvelope(ServiceType.WORLD, MessageType.JOIN_WORLD_REQUEST, Unpooled.EMPTY_BUFFER),
       inGame
@@ -175,7 +175,7 @@ class GatewayIngressValidatorTest {
     assertRejectionAndSever(gw, session(true, 0L, 100), ServiceType.ZONE, MessageType.PLAYER_MOVEMENT_REQUEST,
       GatewayErrorResponse.ERROR_INVALID_SESSION_STATE);
 
-    ClientSession exhausted = session(true, 55L, 1);
+    GatewayClientSession exhausted = session(true, 55L, 1);
     exhausted.getRateLimiter().tryConsume();
     assertRejectionAndSever(gw, exhausted, ServiceType.AUTH, MessageType.PING,
       GatewayErrorResponse.ERROR_RATE_LIMITED);
@@ -183,12 +183,12 @@ class GatewayIngressValidatorTest {
 
   private static void assertRejectionAndSever(
       QuicGateway gw,
-      ClientSession session,
+      GatewayClientSession session,
       short serviceId,
       short messageId,
       short expectedErrorCode) {
     EmbeddedChannel clientChannel = new EmbeddedChannel(new ClientEnvelopeCodec(), new GatewayInboundStreamHandler(gw));
-    clientChannel.attr(ClientSession.KEY).set(session);
+    clientChannel.attr(GatewayClientSession.KEY).set(session);
     ByteBuf payload = clientChannel.alloc().buffer(8).writeLong(12345L);
     try {
       assertThat(clientChannel.writeInbound(new ClientEnvelope(serviceId, messageId, payload))).isFalse();

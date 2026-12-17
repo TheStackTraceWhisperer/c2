@@ -50,7 +50,12 @@ public abstract class AbstractBackendServer {
   }
 
   public void start() throws Exception {
-    group = new NioEventLoopGroup(1);
+    int eventLoopThreads = resolveIntSetting(
+        "app.server.event-loop-threads", "APP_SERVER_EVENT_LOOP_THREADS", 1, 1);
+    int maxStreamsBidirectional = resolveIntSetting(
+        "app.server.max-streams-bidirectional", "APP_SERVER_MAX_STREAMS_BIDIRECTIONAL", 4096, 64);
+
+    group = new NioEventLoopGroup(eventLoopThreads);
     group.next().submit(this::warmupCodecs).sync();
 
     SelfSignedCertificate cert = new SelfSignedCertificate();
@@ -64,7 +69,7 @@ public abstract class AbstractBackendServer {
       .initialMaxData(10000000)
       .initialMaxStreamDataBidirectionalLocal(1000000)
       .initialMaxStreamDataBidirectionalRemote(1000000)
-      .initialMaxStreamsBidirectional(4096)
+      .initialMaxStreamsBidirectional(maxStreamsBidirectional)
       .tokenHandler(InsecureQuicTokenHandler.INSTANCE)
       .streamHandler(new ChannelInitializer<QuicStreamChannel>() {
         @Override
@@ -106,5 +111,21 @@ public abstract class AbstractBackendServer {
     log.info("shutting down {} server...", serviceName);
     if (channel != null) channel.close();
     if (group != null) group.shutdownGracefully();
+  }
+
+  private static int resolveIntSetting(String sysProp, String envVar, int defaultValue, int minValue) {
+    String raw = System.getProperty(sysProp);
+    if (raw == null || raw.isBlank()) {
+      raw = System.getenv(envVar);
+    }
+    if (raw == null || raw.isBlank()) {
+      return defaultValue;
+    }
+    try {
+      return Math.max(minValue, Integer.parseInt(raw.trim()));
+    } catch (NumberFormatException e) {
+      log.warn("Invalid integer '{}' for {}/{}; using default {}", raw, sysProp, envVar, defaultValue);
+      return defaultValue;
+    }
   }
 }

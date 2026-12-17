@@ -52,7 +52,7 @@ public class ZoneSimulationIT extends BaseIntegrationTest {
 
     NationStartingLocation sandoria = NationStartingLocation.SANDORIA;
     float targetX = sandoria.posX + 0.5f;
-    float expectedX = targetX + 1.0f * 0.05f;
+    float expectedX = targetX;
     client.send(new PlayerMovementRequest(
       targetX, sandoria.posY, sandoria.posZ,
       1.0f, 0.0f, 0.0f,
@@ -127,7 +127,7 @@ public class ZoneSimulationIT extends BaseIntegrationTest {
 
       // 3. Client A moves slightly within Client B's AoI
       float moveX = sandoria.posX + 0.8f;
-      float expectedRemoteX = moveX + 2.0f * 0.05f;
+      float expectedRemoteX = moveX;
       client.send(new PlayerMovementRequest(
         moveX, sandoria.posY, sandoria.posZ,
         2.0f, 0.0f, 0.0f,

@@ -5,7 +5,7 @@ import catalyst.protocol.handler.PacketHandler;
 import catalyst.protocol.ServiceType;
 import catalyst.server.gateway.backend.BackendConnectionManager;
 import catalyst.server.gateway.backend.BackendStreamFactory;
-import catalyst.server.gateway.session.ClientSession;
+import catalyst.server.gateway.session.GatewayClientSession;
 import catalyst.server.gateway.session.EndpointKey;
 import catalyst.server.protocol.EndpointTarget;
 import catalyst.server.protocol.SetSessionZoneControlMessage;
@@ -45,7 +45,7 @@ public class SetSessionZoneHandler implements PacketHandler<SetSessionZoneContro
 
   @Override
   public void handle(ChannelHandlerContext ctx, SetSessionZoneControlMessage msg) {
-    ClientSession session = resolveSession(ctx);
+    GatewayClientSession session = resolveSession(ctx);
     if (session == null) {
       return;
     }
@@ -77,7 +77,7 @@ public class SetSessionZoneHandler implements PacketHandler<SetSessionZoneContro
     handleAuthoritativeTransfer(ctx, session, oldEndpoint, newEndpoint, msg);
   }
 
-  private void handleAuthoritativeTransfer(ChannelHandlerContext ctx, ClientSession session,
+  private void handleAuthoritativeTransfer(ChannelHandlerContext ctx, GatewayClientSession session,
                                            EndpointTarget oldEndpoint, EndpointTarget newEndpoint,
                                            SetSessionZoneControlMessage msg) {
     if (connectionManager == null || ctx == null || ctx.channel() == null || ctx.channel().eventLoop() == null) {
@@ -90,7 +90,7 @@ public class SetSessionZoneHandler implements PacketHandler<SetSessionZoneContro
         handlePreConnectResult(ctx, session, oldEndpoint, newEndpoint, msg, connFuture));
   }
 
-  private void handlePreConnectResult(ChannelHandlerContext ctx, ClientSession session,
+  private void handlePreConnectResult(ChannelHandlerContext ctx, GatewayClientSession session,
                                       EndpointTarget oldEndpoint, EndpointTarget newEndpoint,
                                       SetSessionZoneControlMessage msg, Future<QuicChannel> connFuture) {
     if (!connFuture.isSuccess()) {
@@ -102,7 +102,7 @@ public class SetSessionZoneHandler implements PacketHandler<SetSessionZoneContro
       return;
     }
 
-    ClientSession.ZoneRoutingState prevState = session.swapZone(msg.zoneId(), newEndpoint);
+    GatewayClientSession.ZoneRoutingState prevState = session.swapZone(msg.zoneId(), newEndpoint);
     if (prevState.endpoint() != null && !prevState.endpoint().equals(newEndpoint)) {
       messenger.closeOldZoneStream(session, prevState.endpoint());
     }
@@ -114,7 +114,7 @@ public class SetSessionZoneHandler implements PacketHandler<SetSessionZoneContro
    * If the cached WORLD stream has gone inactive, lazily opens a fresh stream via BackendConnectionManager.
    */
   public void handleTransferRequest(ChannelHandlerContext ctx, ZoneTransferRequestControlMessage msg) {
-    ClientSession session = resolveSession(ctx);
+    GatewayClientSession session = resolveSession(ctx);
     if (session == null) {
       return;
     }
@@ -138,7 +138,7 @@ public class SetSessionZoneHandler implements PacketHandler<SetSessionZoneContro
   }
 
   private boolean relayToActiveWorldStream(
-      ClientSession session,
+      GatewayClientSession session,
       EndpointKey worldKey,
       ZoneTransferRequestControlMessage msg) {
     Channel worldStream = (worldKey != null) ? session.getBackendStreams().get(worldKey) : null;
@@ -166,7 +166,7 @@ public class SetSessionZoneHandler implements PacketHandler<SetSessionZoneContro
 
   private void reconnectWorldAndRelay(
       ChannelHandlerContext ctx,
-      ClientSession session,
+      GatewayClientSession session,
       EndpointTarget worldEndpoint,
       EndpointKey worldKey,
       Channel clientStream,
@@ -210,7 +210,7 @@ public class SetSessionZoneHandler implements PacketHandler<SetSessionZoneContro
   }
 
   private void installWorldStreamAndRelay(
-      ClientSession session,
+      GatewayClientSession session,
       EndpointTarget worldEndpoint,
       EndpointKey worldKey,
       Channel clientStream,
@@ -235,7 +235,7 @@ public class SetSessionZoneHandler implements PacketHandler<SetSessionZoneContro
    * Relays ZoneTransferAbortedControlMessage from WORLD to the session's active Old Zone stream.
    */
   public void handleTransferAborted(ChannelHandlerContext ctx, ZoneTransferAbortedControlMessage msg) {
-    ClientSession session = resolveSession(ctx);
+    GatewayClientSession session = resolveSession(ctx);
     if (session == null) {
       return;
     }
@@ -253,9 +253,9 @@ public class SetSessionZoneHandler implements PacketHandler<SetSessionZoneContro
     }
   }
 
-  private static ClientSession resolveSession(ChannelHandlerContext ctx) {
+  private static GatewayClientSession resolveSession(ChannelHandlerContext ctx) {
     return (ctx != null && ctx.channel() != null)
-      ? ctx.channel().attr(ClientSession.KEY).get()
+      ? ctx.channel().attr(GatewayClientSession.KEY).get()
       : null;
   }
 }

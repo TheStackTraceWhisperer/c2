@@ -14,6 +14,7 @@ import catalyst.protocol.NettyFraming;
 import catalyst.protocol.PacketMessage;
 import catalyst.protocol.ProtocolConstants;
 import catalyst.protocol.login.ReconnectRequest;
+import catalyst.protocol.login.TokenRefreshResponse;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.*;
@@ -27,8 +28,10 @@ import io.netty.util.concurrent.Promise;
 import jakarta.annotation.PreDestroy;
 import jakarta.inject.Singleton;
 import lombok.Getter;
+import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 
+import java.io.File;
 import java.net.InetSocketAddress;
 import java.util.concurrent.TimeUnit;
 
@@ -57,6 +60,7 @@ public class QuicClient implements AutoCloseable {
   private volatile Channel datagramChannel;
   private volatile QuicChannel quicChannel;
   private volatile QuicStreamChannel streamChannel;
+  @Setter private volatile Runnable disconnectListener;
 
   public QuicClient(
     ClientConfiguration properties,
@@ -101,6 +105,11 @@ public class QuicClient implements AutoCloseable {
     this.router.register(MessageType.GATEWAY_ERROR_RESPONSE, defaultGatewayErrorHandler);
     this.router.register(MessageType.SELECT_CHARACTER_RESPONSE, defaultSelectCharacterHandler);
     this.router.register(MessageType.RECONNECT_RESPONSE, defaultReconnectHandler);
+    this.router.register(MessageType.TOKEN_REFRESH_RESPONSE, (ctx, packet) -> {
+      if (packet instanceof TokenRefreshResponse resp && resp.success()) {
+        state.setAuthToken(resp.token());
+      }
+    });
     this.router.register(MessageType.JOIN_WORLD_RESPONSE, defaultJoinWorldHandler);
     this.router.register(MessageType.ZONE_TRANSFER_NOTIFICATION, defaultZoneTransferHandler);
     this.router.register(MessageType.ZONE_TRANSFER_REJECTED, defaultZoneTransferRejectedHandler);
@@ -146,10 +155,19 @@ public class QuicClient implements AutoCloseable {
   }
 
   private Channel bindDatagramChannel(EventLoopGroup localGroup) throws Exception {
-    QuicSslContext sslContext = QuicSslContextBuilder.forClient()
-      .trustManager(InsecureTrustManagerFactory.INSTANCE)
-      .applicationProtocols(ProtocolConstants.ALPN_PROTOCOL)
-      .build();
+    String trustCertPath = properties.getGateway().getTrustCertPath();
+    QuicSslContextBuilder sslBuilder = QuicSslContextBuilder.forClient()
+      .applicationProtocols(ProtocolConstants.ALPN_PROTOCOL);
+    if (trustCertPath != null && !trustCertPath.isBlank()) {
+      File certFile = new File(trustCertPath);
+      if (!certFile.isFile()) {
+        throw new IllegalStateException("Configured gateway trust certificate does not exist: " + trustCertPath);
+      }
+      sslBuilder.trustManager(certFile);
+    } else {
+      sslBuilder.trustManager(InsecureTrustManagerFactory.INSTANCE);
+    }
+    QuicSslContext sslContext = sslBuilder.build();
 
     ChannelHandler codec = new QuicClientCodecBuilder()
       .sslContext(sslContext)
@@ -177,7 +195,12 @@ public class QuicClient implements AutoCloseable {
         if (stream != null && stream.isActive()) {
           stream.close();
         }
-        state.setConnectionState(ClientConnectionState.DISCONNECTED);
+        Runnable listener = disconnectListener;
+        if (listener != null) {
+          listener.run();
+        } else {
+          state.setConnectionState(ClientConnectionState.DISCONNECTED);
+        }
         ctx.fireChannelInactive();
       }
 

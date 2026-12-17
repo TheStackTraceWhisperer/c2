@@ -13,7 +13,8 @@ import catalyst.server.gateway.handler.SetSessionAuthStateHandler;
 import catalyst.server.gateway.handler.SetSessionCharacterHandler;
 import catalyst.server.gateway.handler.SetSessionWorldHandler;
 import catalyst.server.gateway.handler.SetSessionZoneHandler;
-import catalyst.server.gateway.session.ClientSession;
+import catalyst.server.gateway.session.GatewayClientSession;
+import catalyst.server.gateway.session.GatewayNodeIdResolver;
 import catalyst.server.gateway.session.SessionIdGenerator;
 import catalyst.server.codec.BackendForySerializationProvider;
 import catalyst.server.protocol.BackendEnvelope;
@@ -32,7 +33,6 @@ import io.netty.buffer.ByteBuf;
 import io.netty.channel.*;
 import io.netty.channel.nio.NioEventLoopGroup;
 import io.netty.channel.socket.nio.NioDatagramChannel;
-import io.netty.handler.ssl.util.SelfSignedCertificate;
 import io.netty.incubator.codec.quic.*;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
@@ -41,6 +41,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 import java.net.InetSocketAddress;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
 @Slf4j
@@ -58,10 +60,13 @@ public class QuicGateway {
   private final SetSessionZoneHandler zoneHandler;
 
   @Getter private final IndexedPacketRouter controlRouter = new IndexedPacketRouter();
+  private final Set<GatewayClientSession> activeSessions = ConcurrentHashMap.newKeySet();
 
   private EventLoopGroup group;
   private Channel inboundDatagramChannel;
   private SessionIdGenerator sessionIdGenerator;
+  private volatile int resolvedNodeId = 1;
+  private volatile boolean draining;
 
   @PostConstruct
   public void start() throws Exception {
@@ -73,29 +78,44 @@ public class QuicGateway {
     controlRouter.register(MessageType.CTRL_ZONE_TRANSFER_REQUEST, zoneHandler::handleTransferRequest);
     controlRouter.register(MessageType.CTRL_ZONE_TRANSFER_ABORTED, zoneHandler::handleTransferAborted);
 
-    sessionIdGenerator = new SessionIdGenerator(properties.getNodeId());
-    group = new NioEventLoopGroup(2);
-    group.next().submit(() -> {
-      var backendFory = BackendForySerializationProvider.get();
-      backendFory.deserialize(backendFory.serialize(new SetSessionAuthStateControlMessage(true, 0L)));
-      backendFory.deserialize(backendFory.serialize(new SetSessionZoneControlMessage(0, "", 0)));
-      backendFory.deserialize(backendFory.serialize(new ZoneTransferRequestControlMessage(0, 0, 0f, 0f, 0f, 0f, 0f, 1000)));
-      backendFory.deserialize(backendFory.serialize(new ZoneTransferAbortedControlMessage(0, 0, "warmup")));
-      backendFory.deserialize(backendFory.serialize(new ZoneTransferFailedControlMessage(0, 0, "warmup")));
-      backendFory.deserialize(backendFory.serialize(new SessionDisconnectedEvent(0L, 0L)));
-      var clientFory = ForySerializationProvider.get();
-      clientFory.deserialize(clientFory.serialize(new GatewayErrorResponse((short) 0, (short) 0, (short) 0, "warmup")));
-      clientFory.deserialize(clientFory.serialize(new ZoneTransferNotification(0, "", 0, 0f, 0f, 0f, 0f, 0f, 1000)));
-      clientFory.deserialize(clientFory.serialize(new ZoneTransferRejectedNotification(0, ZoneTransferRejectedNotification.ZONE_UNAVAILABLE, "warmup")));
-    }).sync();
+    int nodeId = GatewayNodeIdResolver.resolve(properties.getNodeId(), properties.getPodName());
+    this.resolvedNodeId = nodeId;
+    sessionIdGenerator = new SessionIdGenerator(nodeId);
+    group = new NioEventLoopGroup(Math.max(1, properties.getEventLoopThreads()));
+    group.next().submit(QuicGateway::warmupSerializers).sync();
     connectionManager.init(group);
 
-    SelfSignedCertificate cert = new SelfSignedCertificate();
-    QuicSslContext serverSslContext = QuicSslContextBuilder.forServer(cert.key(), null, cert.cert())
-      .applicationProtocols(ProtocolConstants.ALPN_PROTOCOL)
-      .build();
+    QuicSslContext serverSslContext = GatewayTlsContextFactory.buildServerSslContext(
+        properties.getTlsCertPath(), properties.getTlsKeyPath());
+    ChannelHandler serverCodec = buildServerCodec(serverSslContext);
 
-    ChannelHandler serverCodec = new QuicServerCodecBuilder()
+    inboundDatagramChannel = new Bootstrap()
+      .group(group)
+      .channel(NioDatagramChannel.class)
+      .handler(serverCodec)
+      .bind(new InetSocketAddress(properties.getHost(), properties.getPort()))
+      .sync()
+      .channel();
+
+    log.info("[GATEWAY] Node {} listening on UDP {}:{}", nodeId, properties.getHost(), properties.getPort());
+  }
+
+  private static void warmupSerializers() {
+    var backendFory = BackendForySerializationProvider.get();
+    backendFory.deserialize(backendFory.serialize(new SetSessionAuthStateControlMessage(true, 0L)));
+    backendFory.deserialize(backendFory.serialize(new SetSessionZoneControlMessage(0, "", 0)));
+    backendFory.deserialize(backendFory.serialize(new ZoneTransferRequestControlMessage(0, 0, 0f, 0f, 0f, 0f, 0f, 1000)));
+    backendFory.deserialize(backendFory.serialize(new ZoneTransferAbortedControlMessage(0, 0, "warmup")));
+    backendFory.deserialize(backendFory.serialize(new ZoneTransferFailedControlMessage(0, 0, "warmup")));
+    backendFory.deserialize(backendFory.serialize(new SessionDisconnectedEvent(0L, 0L)));
+    var clientFory = ForySerializationProvider.get();
+    clientFory.deserialize(clientFory.serialize(new GatewayErrorResponse((short) 0, (short) 0, (short) 0, "warmup")));
+    clientFory.deserialize(clientFory.serialize(new ZoneTransferNotification(0, "", 0, 0f, 0f, 0f, 0f, 0f, 1000)));
+    clientFory.deserialize(clientFory.serialize(new ZoneTransferRejectedNotification(0, ZoneTransferRejectedNotification.ZONE_UNAVAILABLE, "warmup")));
+  }
+
+  private ChannelHandler buildServerCodec(QuicSslContext serverSslContext) {
+    return new QuicServerCodecBuilder()
       .sslContext(serverSslContext)
       .maxIdleTimeout(30, TimeUnit.SECONDS)
       .initialMaxData(10000000)
@@ -107,13 +127,15 @@ public class QuicGateway {
         @Override
         protected void initChannel(QuicChannel quicChannel) {
           long sid = sessionIdGenerator.nextSessionId();
-          ClientSession session = new ClientSession(sid, quicChannel, properties.getRateCapacity(), properties.getRateRefill());
-          quicChannel.attr(ClientSession.KEY).set(session);
-          log.info("[GATEWAY] Assigned ClientSession #{} to QuicChannel {}", sid, quicChannel);
+          GatewayClientSession session = new GatewayClientSession(sid, quicChannel, properties.getRateCapacity(), properties.getRateRefill());
+          quicChannel.attr(GatewayClientSession.KEY).set(session);
+          activeSessions.add(session);
+          log.info("[GATEWAY] Assigned GatewayClientSession #{} to QuicChannel {}", sid, quicChannel);
 
           quicChannel.pipeline().addLast(new ChannelInboundHandlerAdapter() {
             @Override
             public void channelInactive(ChannelHandlerContext ctx) {
+              activeSessions.remove(session);
               handleSessionDisconnect(session);
               ctx.fireChannelInactive();
             }
@@ -133,23 +155,25 @@ public class QuicGateway {
         }
       })
       .build();
-
-    inboundDatagramChannel = new Bootstrap()
-      .group(group)
-      .channel(NioDatagramChannel.class)
-      .handler(serverCodec)
-      .bind(new InetSocketAddress(properties.getHost(), properties.getPort()))
-      .sync()
-      .channel();
-
-    log.info("[GATEWAY] Listening on UDP {}:{}", properties.getHost(), properties.getPort());
   }
 
   public boolean isRunning() {
     return inboundDatagramChannel != null && inboundDatagramChannel.isActive();
   }
 
-  private void handleSessionDisconnect(ClientSession session) {
+  public boolean isReady() {
+    return !draining && isRunning();
+  }
+
+  public int getNodeId() {
+    return resolvedNodeId;
+  }
+
+  public int getActiveSessionCount() {
+    return activeSessions.size();
+  }
+
+  private void handleSessionDisconnect(GatewayClientSession session) {
     long sessionId = session.getSessionId();
     long characterId = session.getCharacterId();
     int streamCount = session.getBackendStreams().size();
@@ -180,7 +204,13 @@ public class QuicGateway {
 
   @PreDestroy
   public void stop() {
-    log.info("[GATEWAY] Shutting down gateway...");
+    log.info("[GATEWAY] Draining and shutting down gateway ({} active sessions)...", activeSessions.size());
+    draining = true;
+    for (GatewayClientSession session : activeSessions) {
+      if (session.getQuicChannel() != null && session.getQuicChannel().isActive()) {
+        session.getQuicChannel().close();
+      }
+    }
     if (inboundDatagramChannel != null) inboundDatagramChannel.close();
     if (group != null) group.shutdownGracefully();
   }

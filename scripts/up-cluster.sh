@@ -16,6 +16,7 @@ build_platform_images
 ensure_k3d_cluster
 deploy_kubernetes_dashboard
 ensure_jwt_secret "false"
+ensure_gateway_tls_secret "false"
 import_platform_images
 deploy_platform_manifests
 
@@ -28,6 +29,8 @@ wait_for_pod "w1-inst-3-z234"
 wait_for_pod "w1-inst-4-z235"
 wait_for_pod "w1-inst-5-z238"
 wait_for_pod "w1-inst-6-z239"
+wait_for_gateway_directory
 
 print_dashboard_banner
-echo "Cluster ready! Gateway listening on localhost:${GATEWAY_PORT} (UDP/QUIC)"
+echo "Cluster ready! Gateways listening on localhost:${GATEWAY_PORT} & localhost:$((GATEWAY_PORT + 1)) (UDP/QUIC)"
+echo "Gateway Directory available at: http://127.0.0.1:${DIRECTORY_PORT}/api/gateways"

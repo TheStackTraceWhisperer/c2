@@ -2,6 +2,7 @@ package catalyst.client.engine.character;
 
 import catalyst.client.engine.render.TextureSource;
 import catalyst.domain.character.ActorAppearance;
+import catalyst.dat.config.MissingAssetLogger;
 import catalyst.dat.model.SkeletonMeshResource;
 import catalyst.dat.parser.ModelInfoParser;
 import catalyst.dat.tables.FfxiModelIndex;
@@ -10,6 +11,7 @@ import catalyst.dat.tables.RaceGenderConfig;
 import catalyst.client.engine.character.DatResourceScanner.ParsedDat;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -92,8 +94,12 @@ final class EquipmentSlotLoader {
     }
 
     private void recordMissingSlot(ItemModelSlot slot, int modelId, boolean fallbackAllowed) {
+        String rawPath = index.getEquipmentModelPath(race, slot, modelId);
+        if (rawPath != null && !Files.isRegularFile(Path.of(rawPath))) {
+            MissingAssetLogger.logMissingPath(
+                    index.ffxiRoot(), Path.of(rawPath), "equipment " + race + "/" + slot + "/" + modelId);
+        }
         if (isWeaponSlot(slot)) {
-            String rawPath = index.getEquipmentModelPath(race, slot, modelId);
             state.slotLoadInfos.put(slot, new LoadedCharacter.SlotLoadInfo(modelId, 0, false, rawPath, 0, 0));
         } else {
             state.slotLoadInfos.put(slot, new LoadedCharacter.SlotLoadInfo(modelId, 0, modelId != 0 && fallbackAllowed, null, 0, 0));

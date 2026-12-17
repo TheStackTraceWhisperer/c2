@@ -3,6 +3,7 @@ package catalyst.client.sdk.state;
 public enum ClientConnectionState {
   DISCONNECTED,
   CONNECTING,
+  RECONNECTING,
   CONNECTED,
   AUTHENTICATED,
   IN_LOBBY,

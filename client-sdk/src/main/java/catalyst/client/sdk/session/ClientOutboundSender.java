@@ -1,11 +1,17 @@
 package catalyst.client.sdk.session;
 
 import catalyst.client.sdk.ClientConfiguration;
+import catalyst.client.sdk.net.GatewayEndpointPool;
 import catalyst.client.sdk.net.QuicClient;
 import catalyst.client.sdk.state.ClientConnectionState;
 import catalyst.client.sdk.state.ClientState;
 import catalyst.protocol.PacketMessage;
+import catalyst.protocol.login.LoginRequest;
+import catalyst.protocol.login.ReconnectRequest;
+import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
+
+import java.net.InetSocketAddress;
 
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
@@ -14,6 +20,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -26,8 +33,10 @@ final class ClientOutboundSender {
     private final QuicClient quicClient;
     private final ClientState clientState;
     private final ClientConfiguration clientConfiguration;
+    private final GatewayEndpointPool endpointPool;
     private final Supplier<Executor> callbackExecutorSupplier;
     private final AtomicLong sessionEpoch = new AtomicLong(0L);
+    @Setter private volatile Consumer<String> reconnectFailureListener;
     private volatile Thread outboundThread;
     private final ExecutorService outboundExecutor = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "client-sdk-outbound");
@@ -42,9 +51,21 @@ final class ClientOutboundSender {
             ClientConfiguration clientConfiguration,
             Supplier<Executor> callbackExecutorSupplier
     ) {
+        this(quicClient, clientState, clientConfiguration,
+                new GatewayEndpointPool(clientConfiguration), callbackExecutorSupplier);
+    }
+
+    ClientOutboundSender(
+            QuicClient quicClient,
+            ClientState clientState,
+            ClientConfiguration clientConfiguration,
+            GatewayEndpointPool endpointPool,
+            Supplier<Executor> callbackExecutorSupplier
+    ) {
         this.quicClient = quicClient;
         this.clientState = clientState;
         this.clientConfiguration = clientConfiguration;
+        this.endpointPool = endpointPool;
         this.callbackExecutorSupplier = callbackExecutorSupplier;
     }
 
@@ -139,8 +160,12 @@ final class ClientOutboundSender {
         }
         try {
             if (!quicClient.isConnected()) {
-                var gateway = clientConfiguration.getGateway();
-                connectInternal(gateway.getHostname(), gateway.getPort());
+                if (!(message instanceof LoginRequest) && !(message instanceof ReconnectRequest)) {
+                    log.debug("ClientSession -> Dropping {} while disconnected (unauthenticated auto-connect disabled)",
+                            message.getClass().getSimpleName());
+                    return;
+                }
+                connectForAuthMessage(message);
             }
             if (quicClient.send(message) == null) {
                 log.trace("ClientSession -> No ChannelFuture returned for {}",
@@ -151,9 +176,26 @@ final class ClientOutboundSender {
         }
     }
 
+    private void connectForAuthMessage(PacketMessage message) throws Exception {
+        if (message instanceof LoginRequest) {
+            InetSocketAddress initial = endpointPool.selectInitialEndpoint();
+            connectInternal(initial.getHostString(), initial.getPort());
+            return;
+        }
+        var gateway = clientConfiguration.getGateway();
+        connectInternal(gateway.getHostname(), gateway.getPort());
+    }
+
     private void handleSendFailure(PacketMessage message, long epoch, Exception e) {
         log.error("ClientSession -> Failed to send packet {}: {}",
                 message.getClass().getSimpleName(), e.getMessage(), e);
+        if (message instanceof ReconnectRequest) {
+            Consumer<String> failureListener = reconnectFailureListener;
+            if (failureListener != null && sessionEpoch.get() == epoch) {
+                failureListener.accept("Network error: " + e.getMessage());
+                return;
+            }
+        }
         Executor executor = callbackExecutorSupplier != null ? callbackExecutorSupplier.get() : null;
         Executor target = executor != null ? executor : Runnable::run;
         target.execute(() -> {

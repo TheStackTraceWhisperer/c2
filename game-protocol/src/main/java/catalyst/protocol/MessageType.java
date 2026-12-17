@@ -21,6 +21,8 @@ public final class MessageType {
   public static final short LOGIN_RESPONSE = 101;
   public static final short RECONNECT_REQUEST = 102;
   public static final short RECONNECT_RESPONSE = 103;
+  public static final short TOKEN_REFRESH_REQUEST = 104;
+  public static final short TOKEN_REFRESH_RESPONSE = 105;
 
   // Lobby Service (200 - 299)
   public static final short CHARACTER_LIST_REQUEST = 200;

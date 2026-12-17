@@ -7,9 +7,12 @@ import catalyst.protocol.login.LoginRequest;
 import catalyst.protocol.login.LoginResponse;
 import catalyst.protocol.login.ReconnectRequest;
 import catalyst.protocol.login.ReconnectResponse;
+import catalyst.protocol.login.TokenRefreshRequest;
+import catalyst.protocol.login.TokenRefreshResponse;
 import catalyst.server.login.handler.LoginRequestHandler;
 import catalyst.server.login.handler.PingPacketHandler;
 import catalyst.server.login.handler.ReconnectRequestHandler;
+import catalyst.server.login.handler.TokenRefreshRequestHandler;
 import catalyst.server.core.AbstractBackendServer;
 import catalyst.server.codec.BackendForySerializationProvider;
 import catalyst.server.handler.SessionDisconnectedHandler;
@@ -28,18 +31,21 @@ public class LoginServer extends AbstractBackendServer {
   private final PingPacketHandler pingHandler;
   private final SessionDisconnectedHandler sessionDisconnectedHandler;
   private final ReconnectRequestHandler reconnectHandler;
+  private final TokenRefreshRequestHandler tokenRefreshHandler;
 
   public LoginServer(
     LoginServerProperties properties,
     LoginRequestHandler loginHandler,
     PingPacketHandler pingHandler,
     SessionDisconnectedHandler sessionDisconnectedHandler,
-    ReconnectRequestHandler reconnectHandler) {
+    ReconnectRequestHandler reconnectHandler,
+    TokenRefreshRequestHandler tokenRefreshHandler) {
     super("LOGIN", properties.getHost(), properties.getPort());
     this.loginHandler = loginHandler;
     this.pingHandler = pingHandler;
     this.sessionDisconnectedHandler = sessionDisconnectedHandler;
     this.reconnectHandler = reconnectHandler;
+    this.tokenRefreshHandler = tokenRefreshHandler;
   }
 
   @PostConstruct
@@ -48,6 +54,7 @@ public class LoginServer extends AbstractBackendServer {
     router.register(MessageType.PING, pingHandler);
     router.register(MessageType.SESSION_DISCONNECTED, sessionDisconnectedHandler);
     router.register(MessageType.RECONNECT_REQUEST, reconnectHandler);
+    router.register(MessageType.TOKEN_REFRESH_REQUEST, tokenRefreshHandler);
     start();
   }
 
@@ -59,6 +66,8 @@ public class LoginServer extends AbstractBackendServer {
     fory.deserialize(fory.serialize(new LoginResponse(true, 0L, "warmup", "")));
     fory.deserialize(fory.serialize(new ReconnectRequest("warmup")));
     fory.deserialize(fory.serialize(new ReconnectResponse(true, 0L, 0L, "")));
+    fory.deserialize(fory.serialize(new TokenRefreshRequest("warmup")));
+    fory.deserialize(fory.serialize(new TokenRefreshResponse(true, "warmup", 0L, "")));
     var backendFory = BackendForySerializationProvider.get();
     backendFory.deserialize(backendFory.serialize(new SetSessionAuthStateControlMessage(true, 0L)));
   }

@@ -1,6 +1,7 @@
 package catalyst.server.zone.collision;
 
 import catalyst.dat.config.FfxiPathConfig;
+import catalyst.dat.config.MissingAssetLogger;
 import catalyst.dat.crypto.KeyTables;
 import catalyst.dat.io.ByteReader;
 import catalyst.dat.io.FileUtil;
@@ -57,6 +58,7 @@ public final class ZoneDatLoader {
       }
       Path resolved = Path.of(zonePath);
       if (!Files.isRegularFile(resolved)) {
+        MissingAssetLogger.logMissingPath(ffxiRoot, resolved, "serverZone " + zoneId);
         return null;
       }
       log.info("[ZONE-DAT] Loading zone #{} DAT from retail FFXI index: {}", zoneId, resolved.toAbsolutePath());

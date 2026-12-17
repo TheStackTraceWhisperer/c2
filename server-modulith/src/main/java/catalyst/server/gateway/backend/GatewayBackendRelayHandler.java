@@ -4,7 +4,7 @@ import catalyst.protocol.handler.IndexedPacketRouter;
 import catalyst.protocol.ClientEnvelope;
 import catalyst.protocol.PacketMessage;
 import catalyst.protocol.ServiceType;
-import catalyst.server.gateway.session.ClientSession;
+import catalyst.server.gateway.session.GatewayClientSession;
 import catalyst.server.codec.BackendForySerializationProvider;
 import catalyst.server.protocol.BackendEnvelope;
 import io.netty.buffer.ByteBuf;
@@ -20,7 +20,7 @@ import lombok.extern.slf4j.Slf4j;
 public class GatewayBackendRelayHandler extends SimpleChannelInboundHandler<BackendEnvelope> {
 
   private final Channel clientStreamChannel;
-  private final ClientSession session;
+  private final GatewayClientSession session;
   private final IndexedPacketRouter controlRouter;
 
   @Override
@@ -52,7 +52,7 @@ public class GatewayBackendRelayHandler extends SimpleChannelInboundHandler<Back
     if (!(controlMsg instanceof PacketMessage packetMessage)) {
       return;
     }
-    ctx.channel().attr(ClientSession.KEY).set(session);
+    ctx.channel().attr(GatewayClientSession.KEY).set(session);
     if (session != null && clientStreamChannel != null) {
       session.setClientStreamChannel(clientStreamChannel);
     }
@@ -95,7 +95,7 @@ public class GatewayBackendRelayHandler extends SimpleChannelInboundHandler<Back
     super.channelInactive(ctx);
   }
 
-  public static boolean allBackendStreamsWritable(ClientSession session) {
+  public static boolean allBackendStreamsWritable(GatewayClientSession session) {
     if (session == null) {
       return true;
     }

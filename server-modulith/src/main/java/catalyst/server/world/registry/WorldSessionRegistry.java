@@ -38,7 +38,10 @@ public class WorldSessionRegistry {
       ctx
     );
     sessions.put(sessionId, session);
-    characterToSession.put(characterId, sessionId);
+    Long previousSessionId = characterToSession.put(characterId, sessionId);
+    if (previousSessionId != null && previousSessionId != sessionId) {
+      sessions.remove(previousSessionId);
+    }
   }
 
   public WorldPlayerSession getSession(long sessionId) {

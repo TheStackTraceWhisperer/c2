@@ -2,6 +2,7 @@ package catalyst.client.sdk.session;
 
 import catalyst.client.sdk.ClientCallback;
 import catalyst.client.sdk.ClientConfiguration;
+import catalyst.client.sdk.net.GatewayEndpointPool;
 import catalyst.client.sdk.net.QuicClient;
 import catalyst.client.sdk.state.ClientConnectionState;
 import catalyst.client.sdk.state.ClientState;
@@ -10,6 +11,8 @@ import catalyst.protocol.lobby.CharacterListRequest;
 import catalyst.protocol.lobby.CreateCharacterRequest;
 import catalyst.protocol.lobby.SelectCharacterRequest;
 import catalyst.protocol.login.LoginRequest;
+import catalyst.protocol.login.ReconnectRequest;
+import catalyst.protocol.login.TokenRefreshRequest;
 import catalyst.protocol.world.JoinWorldRequest;
 import catalyst.protocol.world.WorldWarpRequest;
 import catalyst.protocol.zone.PlayerMovementRequest;
@@ -41,6 +44,8 @@ public class ClientSession implements ClientCallback {
     @Getter private final ClientZoneTransitions zoneTransitions;
     private final ClientInboundPacketRouter inboundRouter;
     private final ClientOutboundSender outboundSender;
+    private final ClientReconnectManager reconnectManager;
+    private final ClientTokenRefresher tokenRefresher;
     private final Queue<Object> inboundQueue = new ConcurrentLinkedQueue<>();
 
     @Setter private volatile Executor callbackExecutor = Runnable::run;
@@ -58,19 +63,40 @@ public class ClientSession implements ClientCallback {
         this.quicClient = quicClient;
         this.clientState = clientState;
         this.zoneTransitions = new ClientZoneTransitions(clientState);
-        this.inboundRouter = new ClientInboundPacketRouter(
-                clientState, zoneTransitions, this::sendCharacterList, () -> this.alertListener);
+        GatewayEndpointPool endpointPool = new GatewayEndpointPool(clientConfiguration);
         this.outboundSender = new ClientOutboundSender(
-                quicClient, clientState, clientConfiguration, () -> this.callbackExecutor);
+                quicClient, clientState, clientConfiguration, endpointPool, () -> this.callbackExecutor);
+        this.reconnectManager = new ClientReconnectManager(
+                clientState,
+                clientConfiguration,
+                endpointPool,
+                outboundSender::sendPacket,
+                java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+                    Thread t = new Thread(r, "client-sdk-reconnect");
+                    t.setDaemon(true);
+                    return t;
+                }));
+        this.outboundSender.setReconnectFailureListener(reconnectManager::onReconnectAttemptFailed);
+        this.tokenRefresher = new ClientTokenRefresher(
+                clientState, outboundSender::isConnected, this::sendTokenRefresh);
+        this.inboundRouter = new ClientInboundPacketRouter(
+                clientState,
+                zoneTransitions,
+                this::sendCharacterList,
+                () -> this.alertListener,
+                reconnectManager,
+                tokenRefresher);
     }
 
     @PostConstruct
     public void init() {
         inboundRouter.registerHandlers(quicClient, this::onPacketReceived);
+        quicClient.setDisconnectListener(reconnectManager::onUnexpectedDisconnect);
     }
 
     @PreDestroy
     public void shutdown() {
+        reconnectManager.shutdown();
         outboundSender.shutdown();
     }
 
@@ -108,10 +134,29 @@ public class ClientSession implements ClientCallback {
         return outboundSender.isConnected();
     }
 
+    public void setAutoReconnectEnabled(boolean enabled) {
+        reconnectManager.setAutoReconnectEnabled(enabled);
+    }
+
+    public void maybeRefreshToken(long nowMs) {
+        tokenRefresher.maybeRefresh(nowMs);
+    }
+
     public void sendLogin(String username, String password) {
+        reconnectManager.cancel();
         clientState.setConnectionState(ClientConnectionState.CONNECTING);
         clientState.setLastErrorMessage("");
         outboundSender.sendPacket(new LoginRequest(username, password));
+    }
+
+    public void sendReconnect(String authToken) {
+        clientState.setConnectionState(ClientConnectionState.RECONNECTING);
+        clientState.setLastErrorMessage("");
+        outboundSender.sendPacket(new ReconnectRequest(authToken));
+    }
+
+    public void sendTokenRefresh(String authToken) {
+        outboundSender.sendPacket(new TokenRefreshRequest(authToken));
     }
 
     public void sendCharacterList(long accountId, String authToken) {
@@ -152,6 +197,8 @@ public class ClientSession implements ClientCallback {
     }
 
     public void sendLogout() {
+        reconnectManager.cancel();
+        tokenRefresher.reset();
         inboundQueue.clear();
         zoneTransitions.reset();
         outboundSender.logoutClose();

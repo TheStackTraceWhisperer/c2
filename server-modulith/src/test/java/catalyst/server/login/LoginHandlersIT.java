@@ -6,19 +6,26 @@ import catalyst.protocol.login.LoginRequest;
 import catalyst.protocol.login.LoginResponse;
 import catalyst.protocol.login.ReconnectRequest;
 import catalyst.protocol.login.ReconnectResponse;
+import catalyst.protocol.login.TokenRefreshRequest;
+import catalyst.protocol.login.TokenRefreshResponse;
+import catalyst.server.core.SessionIdCodec;
 import catalyst.server.login.handler.LoginRequestHandler;
 import catalyst.server.login.handler.PingPacketHandler;
 import catalyst.server.login.handler.ReconnectRequestHandler;
+import catalyst.server.login.handler.TokenRefreshRequestHandler;
 import catalyst.server.core.SessionContext;
 import catalyst.server.login.auth.JwtTokenIssuer;
 import catalyst.server.auth.JwtTokenVerifier;
-import catalyst.server.auth.RsaKeyProvider;
 import catalyst.server.concurrent.VirtualThreadTaskDispatcher;
 import catalyst.server.entity.AccountRecord;
+import catalyst.server.entity.CharacterRecord;
+import catalyst.data.world.WorldJdbcRepository;
 import catalyst.server.protocol.SetSessionAuthStateControlMessage;
 import catalyst.server.protocol.SetSessionCharacterControlMessage;
+import catalyst.server.protocol.SetSessionWorldControlMessage;
 import catalyst.server.repository.AccountRepository;
 import catalyst.server.repository.ActiveSessionJdbcRepository;
+import catalyst.server.repository.CharacterRepository;
 import catalyst.server.security.Argon2PasswordEncoder;
 import catalyst.server.support.PostgresTestSupport;
 import io.netty.channel.ChannelHandlerContext;
@@ -210,6 +217,69 @@ class LoginHandlersIT {
       ch.close().syncUninterruptibly();
       handler.handle(ctx, new PingMessage(43L, "ping"));
       assertThat((Object) ch.readOutbound()).isNull();
+    } finally {
+      ch.finishAndReleaseAll();
+    }
+  }
+
+  @Test
+  @DisplayName("Login/Reconnect atomic lease claims decode gatewayNode, allow stale takeover, emit world control, and refresh JWT")
+  void testAtomicLeaseTakeoverWorldControlAndTokenRefresh() {
+    AccountRepository accounts = PostgresTestSupport.bean(AccountRepository.class);
+    ActiveSessionJdbcRepository sessionRepo = PostgresTestSupport.bean(ActiveSessionJdbcRepository.class);
+    CharacterRepository charRepo = PostgresTestSupport.bean(CharacterRepository.class);
+    WorldJdbcRepository worldRepo = PostgresTestSupport.bean(WorldJdbcRepository.class);
+    Argon2PasswordEncoder encoder = PostgresTestSupport.bean(Argon2PasswordEncoder.class);
+    JwtTokenIssuer issuer = PostgresTestSupport.bean(JwtTokenIssuer.class);
+    JwtTokenVerifier verifier = PostgresTestSupport.bean(JwtTokenVerifier.class);
+
+    AccountRecord account = accounts.save(new AccountRecord(
+        null, "leasehero", "leasehero@x", encoder.encode("pw123"), "ACTIVE", Instant.now(), Instant.now()));
+    CharacterRecord character = charRepo.save(new CharacterRecord(
+        account.id(), 0L, 1, "LeaseHero", (short) 1, (short) 0, (short) 1, (short) 1, (short) 1,
+        (short) 0, (short) 1, (short) 1, (short) 0, (short) 0,
+        230, 0f, 0f, 0f, 0f, 0f, 230, 0f, 0f, 0f, Instant.now()));
+    worldRepo.updateEndpoint(1, "10.0.0.50", 9996, "ONLINE");
+
+    long oldSid = SessionIdCodec.pack(1000L, 3L, 1L);
+    long newSid = SessionIdCodec.pack(2000L, 7L, 2L);
+    Instant staleTime = Instant.now().minusSeconds(300);
+    sessionRepo.upsert(account.id(), oldSid, 3, character.characterId(), staleTime, staleTime);
+
+    ReconnectRequestHandler reconnect = new ReconnectRequestHandler(
+        verifier, sessionRepo, dispatcher, charRepo, worldRepo, 120L);
+    String token = issuer.issueToken(account.id(), "leasehero", 15);
+    EmbeddedChannel ch = new EmbeddedChannel(new ChannelInboundHandlerAdapter());
+    ch.attr(SessionContext.SESSION_ID).set(newSid);
+    try {
+      reconnect.handle(ch.pipeline().firstContext(), new ReconnectRequest(token));
+      await().atMost(5, TimeUnit.SECONDS).untilAsserted(() -> {
+        ch.runPendingTasks();
+        assertThat(ch.outboundMessages()).hasSize(4);
+      });
+      assertThat(ch.<Object>readOutbound()).isInstanceOf(SetSessionAuthStateControlMessage.class);
+      assertThat(ch.<Object>readOutbound()).isInstanceOf(SetSessionCharacterControlMessage.class);
+      SetSessionWorldControlMessage worldCtrl = ch.readOutbound();
+      assertThat(worldCtrl.worldId()).isEqualTo(1);
+      assertThat(worldCtrl.host()).isEqualTo("10.0.0.50");
+      ReconnectResponse resp = ch.readOutbound();
+      assertThat(resp.success()).isTrue();
+      assertThat(sessionRepo.findByAccountId(account.id())).get()
+          .satisfies(rec -> {
+            assertThat(rec.sessionId()).isEqualTo(newSid);
+            assertThat(rec.gatewayNode()).isEqualTo(7);
+          });
+
+      PingPacketHandler pingHandler = new PingPacketHandler(sessionRepo, dispatcher);
+      pingHandler.handle(ch.pipeline().firstContext(), new PingMessage(99L, "lease"));
+      assertThat(ch.<Object>readOutbound()).isInstanceOf(PongMessage.class);
+
+      TokenRefreshRequestHandler refreshHandler = new TokenRefreshRequestHandler(
+          verifier, issuer, sessionRepo, dispatcher);
+      refreshHandler.handle(ch.pipeline().firstContext(), new TokenRefreshRequest(token));
+      TokenRefreshResponse refreshed = awaitOutbound(ch, TokenRefreshResponse.class);
+      assertThat(refreshed.success()).isTrue();
+      assertThat(verifier.verify(refreshed.token())).isPresent();
     } finally {
       ch.finishAndReleaseAll();
     }

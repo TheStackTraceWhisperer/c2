@@ -11,6 +11,7 @@ import catalyst.protocol.lobby.CreateCharacterResponse;
 import catalyst.protocol.lobby.SelectCharacterResponse;
 import catalyst.protocol.login.LoginResponse;
 import catalyst.protocol.login.ReconnectResponse;
+import catalyst.protocol.login.TokenRefreshResponse;
 import catalyst.protocol.world.JoinWorldResponse;
 import catalyst.protocol.world.ZoneTransferNotification;
 import catalyst.protocol.world.ZoneTransferRejectedNotification;
@@ -33,23 +34,30 @@ final class ClientInboundPacketRouter {
     private final ClientZoneTransitions zoneTransitions;
     private final BiConsumer<Long, String> refreshCharactersAction;
     private final Supplier<BiConsumer<String, Boolean>> alertListenerSupplier;
+    private final ClientReconnectManager reconnectManager;
+    private final ClientTokenRefresher tokenRefresher;
 
     ClientInboundPacketRouter(
             ClientState clientState,
             ClientZoneTransitions zoneTransitions,
             BiConsumer<Long, String> refreshCharactersAction,
-            Supplier<BiConsumer<String, Boolean>> alertListenerSupplier
+            Supplier<BiConsumer<String, Boolean>> alertListenerSupplier,
+            ClientReconnectManager reconnectManager,
+            ClientTokenRefresher tokenRefresher
     ) {
         this.clientState = clientState;
         this.zoneTransitions = zoneTransitions;
         this.refreshCharactersAction = refreshCharactersAction;
         this.alertListenerSupplier = alertListenerSupplier;
+        this.reconnectManager = reconnectManager;
+        this.tokenRefresher = tokenRefresher;
     }
 
     void registerHandlers(QuicClient quicClient, Consumer<Object> dispatcher) {
         short[] inboundTypes = {
                 MessageType.LOGIN_RESPONSE,
                 MessageType.RECONNECT_RESPONSE,
+                MessageType.TOKEN_REFRESH_RESPONSE,
                 MessageType.CHARACTER_LIST_RESPONSE,
                 MessageType.CREATE_CHARACTER_RESPONSE,
                 MessageType.SELECT_CHARACTER_RESPONSE,
@@ -82,6 +90,7 @@ final class ClientInboundPacketRouter {
         switch (packet) {
             case LoginResponse resp -> onLoginResponse(resp);
             case ReconnectResponse resp -> onReconnectResponse(resp);
+            case TokenRefreshResponse resp -> tokenRefresher.onTokenRefreshResponse(resp, System.currentTimeMillis());
             case CharacterListResponse resp -> onCharacterListResponse(resp);
             case CreateCharacterResponse resp -> onCharacterCreateResponse(resp);
             case SelectCharacterResponse resp -> onCharacterSelectResponse(resp);
@@ -128,6 +137,7 @@ final class ClientInboundPacketRouter {
             clientState.setAuthToken(resp.token());
             clientState.setLastErrorMessage("");
             clientState.setConnectionState(ClientConnectionState.AUTHENTICATED);
+            tokenRefresher.recordTokenIssued(System.currentTimeMillis());
             log.info("ClientSession -> AUTHENTICATED accountId={}", resp.accountId());
         } else {
             String msg = resp.errorMessage() != null ? resp.errorMessage() : "Authentication failed";
@@ -153,6 +163,7 @@ final class ClientInboundPacketRouter {
             clientState.setConnectionState(ClientConnectionState.DISCONNECTED);
             log.warn("ClientSession -> RECONNECT rejected: {}", msg);
         }
+        reconnectManager.onReconnectResponse(resp);
     }
 
     private void onCharacterListResponse(CharacterListResponse resp) {

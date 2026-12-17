@@ -60,6 +60,13 @@ spec:
             periodSeconds: 2
             timeoutSeconds: 5
             failureThreshold: 30
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
 ---
 # 3. Login Service
 apiVersion: v1
@@ -67,6 +74,7 @@ kind: Service
 metadata:
   name: login-service
 spec:
+  clusterIP: None
   ports:
     - port: 9998
       targetPort: 9998
@@ -99,7 +107,7 @@ spec:
             - name: MICRONAUT_ENVIRONMENTS
               value: "login"
             - name: FLYWAY_DATASOURCES_DEFAULT_ENABLED
-              value: "true"
+              value: "false"
             - name: APP_LOGIN_HOST
               value: "0.0.0.0"
             - name: APP_LOGIN_PORT
@@ -116,6 +124,13 @@ spec:
             - containerPort: 9998
               protocol: UDP
               name: quic
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
           volumeMounts:
             - name: jwt-keys
               mountPath: /certs/jwt
@@ -125,12 +140,23 @@ spec:
           secret:
             secretName: jwt-keypair-secret
 ---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: login-service-pdb
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: login-service
+---
 # 4. Lobby Service
 apiVersion: v1
 kind: Service
 metadata:
   name: lobby-service
 spec:
+  clusterIP: None
   ports:
     - port: 9999
       targetPort: 9999
@@ -164,6 +190,8 @@ spec:
               value: "lobby"
             - name: FLYWAY_DATASOURCES_DEFAULT_ENABLED
               value: "false"
+            - name: APP_SESSION_EVICT_ACTIVE_SESSION_ON_DISCONNECT
+              value: "false"
             - name: APP_LOBBY_HOST
               value: "0.0.0.0"
             - name: APP_LOBBY_PORT
@@ -180,6 +208,13 @@ spec:
             - containerPort: 9999
               protocol: UDP
               name: quic
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
           volumeMounts:
             - name: jwt-keys
               mountPath: /certs/jwt
@@ -191,3 +226,13 @@ spec:
             items:
               - key: tls.crt
                 path: tls.crt
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: lobby-service-pdb
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: lobby-service

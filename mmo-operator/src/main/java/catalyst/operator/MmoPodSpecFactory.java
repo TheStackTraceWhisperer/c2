@@ -41,6 +41,7 @@ public final class MmoPodSpecFactory {
     Map<String, String> env = new LinkedHashMap<>();
     env.put("MICRONAUT_ENVIRONMENTS", "world");
     env.put("FLYWAY_DATASOURCES_DEFAULT_ENABLED", "false");
+    env.put("APP_SESSION_EVICT_ACTIVE_SESSION_ON_DISCONNECT", "false");
     env.put("APP_WORLD_HOST", "0.0.0.0");
     env.put("APP_WORLD_PORT", String.valueOf(world.port()));
     env.put("APP_WORLD_REALM_ID", String.valueOf(world.id()));
@@ -86,6 +87,7 @@ public final class MmoPodSpecFactory {
     Map<String, String> env = new LinkedHashMap<>();
     env.put("MICRONAUT_ENVIRONMENTS", "zone");
     env.put("FLYWAY_DATASOURCES_DEFAULT_ENABLED", "false");
+    env.put("APP_SESSION_EVICT_ACTIVE_SESSION_ON_DISCONNECT", "false");
     env.put("APP_ZONE_HOST", "0.0.0.0");
     env.put("APP_ZONE_PORT", String.valueOf(instance.port()));
     env.put("APP_ZONE_ZONE_ID", String.valueOf(instance.zoneId()));

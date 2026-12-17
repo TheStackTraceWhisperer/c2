@@ -25,6 +25,7 @@ class WorldSessionRegistryTest {
 
     // Character reconnects on new session 200L before stale session 100L disconnect fires
     registry.registerSession(200L, 1001L, 231, ep231, null);
+    assertThat(registry.getSession(100L)).isNull();
     registry.removeSession(100L);
 
     assertThat(registry.getSession(100L)).isNull();

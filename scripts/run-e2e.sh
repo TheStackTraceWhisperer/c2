@@ -17,6 +17,7 @@ ensure_k3d_cluster
 deploy_kubernetes_dashboard
 print_dashboard_banner
 ensure_jwt_secret "true"
+ensure_gateway_tls_secret "true"
 import_platform_images
 
 POD_LOG_FILE="${ROOT_DIR}/e2e-pods.log"
@@ -26,8 +27,17 @@ dump_pod_logs() {
     echo "=== POD STATUS ==="
     kubectl get pods -A || true
     echo ""
-    echo "=== GATEWAY LOGS ==="
-    kubectl logs deployment/gateway --tail=200 || true
+    echo "=== GATEWAY-0 LOGS ==="
+    kubectl logs pod/gateway-0 --tail=200 || true
+    echo ""
+    echo "=== GATEWAY-1 LOGS ==="
+    kubectl logs pod/gateway-1 --tail=200 || true
+    echo ""
+    echo "=== GATEWAY DIRECTORY LOGS ==="
+    kubectl logs deployment/gateway-directory --tail=200 || true
+    echo ""
+    echo "=== FLYWAY JOB LOGS ==="
+    kubectl logs job/flyway-migrate --tail=100 || true
     echo ""
     echo "=== LOGIN LOGS ==="
     kubectl logs deployment/login-service --tail=200 || true
@@ -72,6 +82,7 @@ wait_for_pod "w1-inst-4-z235"
 wait_for_pod "w1-inst-5-z238"
 wait_for_pod "w1-inst-6-z239"
 wait_for_tcp_port 127.0.0.1 "${DB_PORT}"
+wait_for_gateway_directory
 
 # Run Integration Test Suite against live k3d endpoints
 echo "[test] Executing Integration Test Suite (IT) against live k3d cluster..."
@@ -83,6 +94,8 @@ echo "[test] Executing Integration Test Suite (IT) against live k3d cluster..."
   -Ddatasources.default.maximum-pool-size=3 \
   -Ddatasources.default.minimum-idle=1 \
   -Dapp.auth.private-key-path="${CERTS_DIR}/jwt.key" \
-  -Dapp.auth.public-key-path="${CERTS_DIR}/jwt.pub"
+  -Dapp.auth.public-key-path="${CERTS_DIR}/jwt.pub" \
+  -Dclient.gateway.trust-cert-path="${CERTS_DIR}/gateway-ca.crt" \
+  -Dclient.gateway.directory-url="http://127.0.0.1:${DIRECTORY_PORT}/api/gateways"
 
 echo "[e2e] All FFXI multi-schema cluster tests passed successfully!"

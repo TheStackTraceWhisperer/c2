@@ -1,6 +1,7 @@
 package catalyst.client.engine.world;
 
 
+import catalyst.dat.config.MissingAssetLogger;
 import catalyst.dat.model.ZoneCollisionData;
 import catalyst.dat.model.ZoneDefResource;
 import catalyst.sim.ZoneCollisionSystem;
@@ -45,8 +46,12 @@ public final class ZoneModelLoader {
         if (zonePath == null || zonePath.isBlank()) {
             throw new IllegalStateException("Unable to resolve zone DAT path for zoneId=" + zoneId);
         }
+        Path zoneDatPath = Path.of(zonePath);
+        if (!Files.isRegularFile(zoneDatPath)) {
+            MissingAssetLogger.logMissingPath(ffxiRoot, zoneDatPath, "zone " + zoneId);
+        }
 
-        ParsedDat zoneDat = loadDat(Path.of(zonePath));
+        ParsedDat zoneDat = loadDat(zoneDatPath);
         DirectoryResource rootDir = zoneDat.graph().rootDirectory();
         String zoneName = ZoneSelectionCatalog.resolveZoneName(ffxiRoot, zoneId);
 

@@ -12,7 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @Getter
 @Setter
 public class ZoneEntityState {
-  private final long sessionId;
+  private long sessionId;
   private final long characterId;
   private String name = "Player";
   private short mainJobId = 1;

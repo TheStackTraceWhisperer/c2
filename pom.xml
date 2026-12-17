@@ -19,6 +19,7 @@
     <module>game-domain</module>
     <module>game-protocol</module>
     <module>ffxi-dat</module>
+    <module>ffxi-patch</module>
     <module>world-simulation</module>
     <module>mmo-data</module>
     <module>client-sdk</module>
@@ -51,6 +52,7 @@
     <spotbugs-maven-plugin.version>4.10.5.0</spotbugs-maven-plugin.version>
     <spotbugs.version>4.10.5</spotbugs.version>
     <jacoco.version>0.8.16</jacoco.version>
+    <sevenzipjbinding.version>26.06-2.3</sevenzipjbinding.version>
     <argLine></argLine>
     <exec.skip>true</exec.skip>
     <exclude.requires-retail-assets>requires-retail-assets</exclude.requires-retail-assets>
@@ -79,6 +81,11 @@
       <dependency>
         <groupId>catalyst</groupId>
         <artifactId>ffxi-dat</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>catalyst</groupId>
+        <artifactId>ffxi-patch</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
@@ -176,6 +183,18 @@
         <groupId>org.joml</groupId>
         <artifactId>joml</artifactId>
         <version>1.10.9</version>
+      </dependency>
+
+      <!-- Archive Extraction -->
+      <dependency>
+        <groupId>net.sf.sevenzipjbinding</groupId>
+        <artifactId>sevenzipjbinding</artifactId>
+        <version>${sevenzipjbinding.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>net.sf.sevenzipjbinding</groupId>
+        <artifactId>sevenzipjbinding-all-platforms</artifactId>
+        <version>${sevenzipjbinding.version}</version>
       </dependency>
 
       <!-- Nullability Annotations -->

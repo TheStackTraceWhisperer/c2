@@ -8,6 +8,8 @@ import catalyst.protocol.login.LoginRequest;
 import catalyst.protocol.login.LoginResponse;
 import catalyst.protocol.login.ReconnectRequest;
 import catalyst.protocol.login.ReconnectResponse;
+import catalyst.protocol.login.TokenRefreshRequest;
+import catalyst.protocol.login.TokenRefreshResponse;
 import catalyst.protocol.world.JoinWorldRequest;
 import catalyst.protocol.world.JoinWorldResponse;
 import catalyst.protocol.world.WorldWarpRequest;
@@ -44,6 +46,8 @@ public final class ForySerializationProvider {
     register(map, 101, LoginResponse.class);
     register(map, 102, ReconnectRequest.class);
     register(map, 103, ReconnectResponse.class);
+    register(map, 104, TokenRefreshRequest.class);
+    register(map, 105, TokenRefreshResponse.class);
 
     // Lobby Service (200 - 299)
     register(map, 200, CharacterListRequest.class);

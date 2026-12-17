@@ -9,18 +9,50 @@ spec:
       targetPort: 8888
       protocol: UDP
       name: quic
+  selector:
+    app: gateway
+    statefulset.kubernetes.io/pod-name: gateway-0
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-1-service
+spec:
+  type: LoadBalancer
+  ports:
+    - port: 8889
+      targetPort: 8888
+      protocol: UDP
+      name: quic
+  selector:
+    app: gateway
+    statefulset.kubernetes.io/pod-name: gateway-1
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-headless
+spec:
+  clusterIP: None
+  ports:
+    - port: 8888
+      targetPort: 8888
+      protocol: UDP
+      name: quic
     - port: 8080
       targetPort: 8080
       protocol: TCP
-      name: http-health
+      name: http-status
   selector:
     app: gateway
 ---
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: gateway
 spec:
+  serviceName: gateway-headless
+  replicas: 2
   selector:
     matchLabels:
       app: gateway
@@ -29,6 +61,7 @@ spec:
       labels:
         app: gateway
     spec:
+      terminationGracePeriodSeconds: 30
       containers:
         - name: gateway
           image: server-modulith:latest
@@ -46,7 +79,18 @@ spec:
               port: 8080
             initialDelaySeconds: 2
             periodSeconds: 2
-            failureThreshold: 5
+            failureThreshold: 10
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
           envFrom:
             - configMapRef:
                 name: platform-common-config
@@ -61,9 +105,101 @@ spec:
               value: "0.0.0.0"
             - name: APP_GATEWAY_PORT
               value: "8888"
-            - name: APP_GATEWAY_NODE_ID
-              value: "1"
+            - name: APP_GATEWAY_POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: APP_GATEWAY_TLS_CERT_PATH
+              value: "/certs/tls/tls.crt"
+            - name: APP_GATEWAY_TLS_KEY_PATH
+              value: "/certs/tls/tls.key"
             - name: APP_GATEWAY_RATE_CAPACITY
               value: "50"
             - name: APP_GATEWAY_RATE_REFILL
               value: "20"
+          volumeMounts:
+            - name: gateway-tls
+              mountPath: /certs/tls
+              readOnly: true
+      volumes:
+        - name: gateway-tls
+          secret:
+            secretName: gateway-tls-secret
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: gateway-pdb
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: gateway
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-directory
+spec:
+  type: LoadBalancer
+  ports:
+    - port: 8081
+      targetPort: 8080
+      protocol: TCP
+      name: http
+  selector:
+    app: gateway-directory
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway-directory
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: gateway-directory
+  template:
+    metadata:
+      labels:
+        app: gateway-directory
+    spec:
+      containers:
+        - name: gateway-directory
+          image: server-modulith:latest
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 8080
+              protocol: TCP
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 2
+            periodSeconds: 2
+            failureThreshold: 15
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+          env:
+            - name: MICRONAUT_ENVIRONMENTS
+              value: "directory"
+            - name: DATASOURCES_DEFAULT_ENABLED
+              value: "false"
+            - name: FLYWAY_DATASOURCES_DEFAULT_ENABLED
+              value: "false"
+            - name: APP_DIRECTORY_HEADLESS_HOST
+              value: "gateway-headless"
+            - name: APP_DIRECTORY_STATUS_PORT
+              value: "8080"
+            - name: APP_DIRECTORY_PUBLIC_HOST
+              value: "127.0.0.1"
+            - name: APP_DIRECTORY_BASE_PORT
+              value: "8888"
+            - name: APP_DIRECTORY_POLL_INTERVAL_MS
+              value: "2000"

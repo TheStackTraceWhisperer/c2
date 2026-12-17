@@ -8,14 +8,12 @@ import catalyst.client.desktop.ui.LoginPanel;
 import catalyst.client.sdk.state.ClientConnectionState;
 import catalyst.client.sdk.state.ClientState;
 import io.micronaut.context.annotation.Prototype;
-import jakarta.inject.Named;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.lwjgl.opengl.GL11;
 
 @Slf4j
 @Prototype
-@Named("initial")
 @RequiredArgsConstructor
 public class UnauthenticatedState implements ApplicationState {
 

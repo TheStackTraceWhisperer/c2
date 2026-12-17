@@ -5,7 +5,7 @@ import catalyst.protocol.system.GatewayErrorResponse;
 import catalyst.protocol.ClientEnvelope;
 import catalyst.protocol.MessageType;
 import catalyst.protocol.ServiceType;
-import catalyst.server.gateway.session.ClientSession;
+import catalyst.server.gateway.session.GatewayClientSession;
 import catalyst.server.gateway.session.EndpointKey;
 import catalyst.server.protocol.BackendEnvelope;
 import io.netty.buffer.ByteBuf;
@@ -23,7 +23,7 @@ final class GatewayInboundFrameSupport {
   private GatewayInboundFrameSupport() {
   }
 
-  static BackendEnvelope toBackendEnvelope(ClientEnvelope msg, long sessionId, ClientSession session) {
+  static BackendEnvelope toBackendEnvelope(ClientEnvelope msg, long sessionId, GatewayClientSession session) {
     long characterId = (session != null) ? session.getCharacterId() : 0L;
     ByteBuf retainedPayload = (msg.payload() != null) ? msg.payload().retain() : null;
     return new BackendEnvelope(sessionId, characterId, msg.serviceId(), msg.messageId(), retainedPayload);

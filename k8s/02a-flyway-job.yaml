@@ -1,0 +1,31 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: flyway-migrate
+spec:
+  backoffLimit: 10
+  template:
+    metadata:
+      labels:
+        app: flyway-migrate
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: flyway-migrate
+          image: server-modulith:latest
+          imagePullPolicy: Never
+          envFrom:
+            - configMapRef:
+                name: platform-common-config
+          env:
+            - name: MICRONAUT_ENVIRONMENTS
+              value: "migrate"
+            - name: FLYWAY_DATASOURCES_DEFAULT_ENABLED
+              value: "true"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi

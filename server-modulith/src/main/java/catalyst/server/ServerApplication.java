@@ -12,6 +12,10 @@ public class ServerApplication {
         .mainClass(ServerApplication.class)
         .packages("catalyst.server", "catalyst.data")
         .start()) {
+      if (context.getEnvironment().getActiveNames().contains("migrate")) {
+        log.info("Database migrations complete; exiting migrate mode.");
+        return;
+      }
       log.info("Server started with active environments: {}. Waiting for connections...",
           context.getEnvironment().getActiveNames());
       Thread.currentThread().join();

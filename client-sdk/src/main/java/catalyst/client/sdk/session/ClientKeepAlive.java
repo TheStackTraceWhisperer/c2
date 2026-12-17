@@ -103,6 +103,7 @@ public class ClientKeepAlive {
         lastPingSentTimeMs = timestampMs;
         try {
             session.sendPing(lastPingSentTimeMs, "ping-" + sessionId);
+            session.maybeRefreshToken(timestampMs);
         } catch (Exception e) {
             status = "failed";
             log.warn("PING_ERR: {}", e.getMessage());

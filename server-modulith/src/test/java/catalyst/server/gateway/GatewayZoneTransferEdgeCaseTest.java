@@ -9,7 +9,7 @@ import catalyst.server.config.LobbyServerProperties;
 import catalyst.server.config.LoginServerProperties;
 import catalyst.server.gateway.backend.BackendConnectionManager;
 import catalyst.server.gateway.handler.SetSessionZoneHandler;
-import catalyst.server.gateway.session.ClientSession;
+import catalyst.server.gateway.session.GatewayClientSession;
 import catalyst.server.gateway.session.EndpointKey;
 import catalyst.server.core.ServerEnvelopePayloadDecoder;
 import catalyst.server.protocol.BackendEnvelopeCodec;
@@ -81,14 +81,14 @@ class GatewayZoneTransferEdgeCaseTest {
   @Test
   @DisplayName("handleTransferRequest aborts when worldEndpoint is missing or clientStream is inactive")
   void testTransferRequestAbortsWhenPreconditionsFail() {
-    ClientSession session = new ClientSession(501L, null, 100, 100);
+    GatewayClientSession session = new GatewayClientSession(501L, null, 100, 100);
     session.setCharacterId(2001L);
 
     EmbeddedChannel clientChannel = new EmbeddedChannel(new ClientEnvelopeCodec());
     session.setClientStreamChannel(clientChannel);
 
     EmbeddedChannel oldZoneChannel = new EmbeddedChannel(new BackendEnvelopeCodec(), new ChannelInboundHandlerAdapter());
-    oldZoneChannel.attr(ClientSession.KEY).set(session);
+    oldZoneChannel.attr(GatewayClientSession.KEY).set(session);
     ChannelHandlerContext oldZoneCtx = oldZoneChannel.pipeline().lastContext();
 
     AtomicBoolean connectCalled = new AtomicBoolean(false);
@@ -126,7 +126,7 @@ class GatewayZoneTransferEdgeCaseTest {
   @Test
   @DisplayName("handleTransferRequest aborts when QUIC stream creation fails on WORLD channel")
   void testTransferRequestAbortsOnStreamCreationFailure() {
-    ClientSession session = new ClientSession(502L, null, 100, 100);
+    GatewayClientSession session = new GatewayClientSession(502L, null, 100, 100);
     session.setCharacterId(2002L);
     session.setWorldEndpoint(new EndpointTarget("127.0.0.1", 9996));
 
@@ -134,7 +134,7 @@ class GatewayZoneTransferEdgeCaseTest {
     session.setClientStreamChannel(clientChannel);
 
     EmbeddedChannel oldZoneChannel = new EmbeddedChannel(new BackendEnvelopeCodec(), new ChannelInboundHandlerAdapter());
-    oldZoneChannel.attr(ClientSession.KEY).set(session);
+    oldZoneChannel.attr(GatewayClientSession.KEY).set(session);
     ChannelHandlerContext oldZoneCtx = oldZoneChannel.pipeline().lastContext();
 
     QuicChannel quicChannel = (QuicChannel) Proxy.newProxyInstance(
@@ -173,7 +173,7 @@ class GatewayZoneTransferEdgeCaseTest {
   @Test
   @DisplayName("installWorldStreamAndRelay closes duplicate stream if another active WORLD stream won the race")
   void testInstallWorldStreamClosesDuplicateOnRace() {
-    ClientSession session = new ClientSession(503L, null, 100, 100);
+    GatewayClientSession session = new GatewayClientSession(503L, null, 100, 100);
     session.setCharacterId(2003L);
     EndpointTarget worldEp = new EndpointTarget("127.0.0.1", 9996);
     session.setWorldEndpoint(worldEp);
@@ -182,7 +182,7 @@ class GatewayZoneTransferEdgeCaseTest {
     session.setClientStreamChannel(clientChannel);
 
     EmbeddedChannel oldZoneChannel = new EmbeddedChannel(new BackendEnvelopeCodec(), new ChannelInboundHandlerAdapter());
-    oldZoneChannel.attr(ClientSession.KEY).set(session);
+    oldZoneChannel.attr(GatewayClientSession.KEY).set(session);
     ChannelHandlerContext oldZoneCtx = oldZoneChannel.pipeline().lastContext();
 
     EmbeddedChannel newWorldBacking = new EmbeddedChannel(new BackendEnvelopeCodec());
@@ -243,7 +243,7 @@ class GatewayZoneTransferEdgeCaseTest {
   @Test
   @DisplayName("handleTransferAborted relays to active zone stream and ignores missing/inactive streams")
   void testHandleTransferAbortedRelaysToActiveZoneStream() {
-    ClientSession session = new ClientSession(504L, null, 100, 100);
+    GatewayClientSession session = new GatewayClientSession(504L, null, 100, 100);
     session.setCharacterId(2004L);
     session.setZoneEndpoint(new EndpointTarget("127.0.0.1", 9995));
 
@@ -254,7 +254,7 @@ class GatewayZoneTransferEdgeCaseTest {
     );
 
     EmbeddedChannel worldChannel = new EmbeddedChannel(new BackendEnvelopeCodec(), new ChannelInboundHandlerAdapter());
-    worldChannel.attr(ClientSession.KEY).set(session);
+    worldChannel.attr(GatewayClientSession.KEY).set(session);
     ChannelHandlerContext worldCtx = worldChannel.pipeline().lastContext();
 
     try {

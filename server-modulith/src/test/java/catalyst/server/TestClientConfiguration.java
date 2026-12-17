@@ -17,6 +17,8 @@ public class TestClientConfiguration extends ClientConfiguration {
     ClientConfiguration.GatewayProperties gw = new ClientConfiguration.GatewayProperties();
     gw.setHostname(gatewayProperties.getHost());
     gw.setPort(gatewayProperties.getPort());
+    gw.setDirectoryUrl(System.getProperty("client.gateway.directory-url", ""));
+    gw.setTrustCertPath(System.getProperty("client.gateway.trust-cert-path", ""));
     return gw;
   }
 }

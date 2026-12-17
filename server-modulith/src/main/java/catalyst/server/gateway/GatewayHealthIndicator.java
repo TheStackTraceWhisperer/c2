@@ -20,7 +20,7 @@ public final class GatewayHealthIndicator implements HealthIndicator {
 
   @Override
   public Publisher<HealthResult> getResult() {
-    HealthStatus status = gateway.isRunning() ? HealthStatus.UP : HealthStatus.DOWN;
+    HealthStatus status = gateway.isReady() ? HealthStatus.UP : HealthStatus.DOWN;
     return Publishers.just(HealthResult.builder("gateway", status).build());
   }
 }

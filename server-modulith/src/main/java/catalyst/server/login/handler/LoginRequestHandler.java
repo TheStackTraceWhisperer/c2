@@ -5,6 +5,7 @@ import catalyst.server.login.auth.JwtTokenIssuer;
 import catalyst.protocol.login.LoginRequest;
 import catalyst.protocol.login.LoginResponse;
 import catalyst.server.core.SessionContext;
+import catalyst.server.core.SessionIdCodec;
 import catalyst.server.concurrent.VirtualThreadTaskDispatcher;
 import catalyst.server.entity.AccountRecord;
 import catalyst.server.entity.ActiveSessionRecord;
@@ -27,6 +28,7 @@ import java.util.concurrent.Semaphore;
 public class LoginRequestHandler implements PacketHandler<LoginRequest> {
 
   private static final int MAX_CONCURRENT_ARGON2 = 4;
+  private static final long DEFAULT_SESSION_LEASE_SECONDS = 120L;
 
   private final AccountRepository accountRepository;
   private final ActiveSessionJdbcRepository activeSessionRepository;
@@ -34,7 +36,26 @@ public class LoginRequestHandler implements PacketHandler<LoginRequest> {
   private final JwtTokenIssuer tokenIssuer;
   private final VirtualThreadTaskDispatcher dispatcher;
   private final boolean autoRegister;
+  private final long sessionLeaseSeconds;
   private final Semaphore argon2Semaphore = new Semaphore(MAX_CONCURRENT_ARGON2);
+
+  public LoginRequestHandler(
+    AccountRepository accountRepository,
+    ActiveSessionJdbcRepository activeSessionRepository,
+    Argon2PasswordEncoder passwordEncoder,
+    JwtTokenIssuer tokenIssuer,
+    VirtualThreadTaskDispatcher dispatcher,
+    boolean autoRegister) {
+    this(
+      accountRepository,
+      activeSessionRepository,
+      passwordEncoder,
+      tokenIssuer,
+      dispatcher,
+      autoRegister,
+      DEFAULT_SESSION_LEASE_SECONDS
+    );
+  }
 
   @Inject
   public LoginRequestHandler(
@@ -43,13 +64,15 @@ public class LoginRequestHandler implements PacketHandler<LoginRequest> {
     Argon2PasswordEncoder passwordEncoder,
     JwtTokenIssuer tokenIssuer,
     VirtualThreadTaskDispatcher dispatcher,
-    @Value("${app.login.auto-register:true}") boolean autoRegister) {
+    @Value("${app.login.auto-register:true}") boolean autoRegister,
+    @Value("${app.login.session-lease-seconds:120}") long sessionLeaseSeconds) {
     this.accountRepository = accountRepository;
     this.activeSessionRepository = activeSessionRepository;
     this.passwordEncoder = passwordEncoder;
     this.tokenIssuer = tokenIssuer;
     this.dispatcher = dispatcher;
     this.autoRegister = autoRegister;
+    this.sessionLeaseSeconds = Math.max(1L, sessionLeaseSeconds);
   }
 
   @Override
@@ -86,15 +109,18 @@ public class LoginRequestHandler implements PacketHandler<LoginRequest> {
     }
 
     long accountId = account.id();
-    Optional<ActiveSessionRecord> existingSession = activeSessionRepository.findByAccountId(accountId);
-    if (existingSession.isPresent() && existingSession.get().sessionId() != sessionId) {
-      log.warn("[LOGIN-SERVER] Duplicate login rejected: Account #{} is already active on Session #{}",
-        accountId, existingSession.get().sessionId());
+    Instant now = Instant.now();
+    Instant staleCutoff = now.minusSeconds(sessionLeaseSeconds);
+    int gatewayNode = SessionIdCodec.extractGatewayNodeId(sessionId);
+    long claimed = activeSessionRepository.updateClaimSession(
+      accountId, sessionId, gatewayNode, null, now, now, staleCutoff
+    );
+    if (claimed == 0L) {
+      log.warn("[LOGIN-SERVER] Duplicate login rejected: Account #{} already holds an active session", accountId);
       ctx.writeAndFlush(new LoginResponse(false, 0L, "", "Account is already logged in"));
       return;
     }
 
-    activeSessionRepository.upsert(accountId, sessionId, 1, null, Instant.now(), Instant.now());
     String token = tokenIssuer.issueToken(accountId, account.username(), 15);
     log.info("[LOGIN-SERVER] Auth success for user='{}' (Account #{}, Session #{})", username, accountId, sessionId);
     ctx.write(new SetSessionAuthStateControlMessage(true, accountId));

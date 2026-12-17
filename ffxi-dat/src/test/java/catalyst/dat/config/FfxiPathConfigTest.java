@@ -10,21 +10,48 @@ import java.nio.file.Path;
 import java.util.Map;
 import java.util.Optional;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FfxiPathConfigTest {
 
     @Test
-    @DisplayName("FfxiPathConfig resolves default Linux Lutris/Wine path deterministically")
-    void testDefaultLinuxInstallPath() {
-        Map<String, String> sysProps = Map.of("user.home", "/home/tester");
+    @DisplayName("FfxiPathConfig defaults to ~/.local/share/catalyst/ffxi on Unix when XDG_DATA_HOME is unset")
+    void testDefaultUnixInstallPath() {
+        Map<String, String> sysProps = Map.of("user.home", "/home/tester", "os.name", "Linux");
         Map<String, String> env = Map.of("HOME", "/home/ignored", "FFXI_HOME", "", "FFXI_DIR", "");
 
         Path installDir = FfxiPathConfig.resolveFfxiInstallDirectory(sysProps::get, env::get);
         assertNotNull(installDir);
+        assertEquals(
+                Path.of("/home/tester", FfxiPathConfig.DEFAULT_XDG_DATA_RELATIVE_PATH).toAbsolutePath(),
+                installDir.toAbsolutePath()
+        );
+    }
 
-        Path expected = Path.of("/home/tester", FfxiPathConfig.DEFAULT_LINUX_INSTALL_RELATIVE_PATH);
-        assertEquals(expected.toAbsolutePath(), installDir.toAbsolutePath());
+    @Test
+    @DisplayName("FfxiPathConfig honors XDG_DATA_HOME on Unix and LOCALAPPDATA on Windows")
+    void testPlatformDataDirectories() {
+        Map<String, String> linuxProps = Map.of("user.home", "/home/tester", "os.name", "Linux");
+        Map<String, String> xdgEnv = Map.of("XDG_DATA_HOME", "/var/xdg");
+        assertEquals(
+                Path.of("/var/xdg", "catalyst", "ffxi"),
+                FfxiPathConfig.resolveFfxiInstallDirectory(linuxProps::get, xdgEnv::get)
+        );
+
+        Map<String, String> winProps = Map.of("user.home", "C:/Users/tester", "os.name", "Windows 11");
+        Map<String, String> winEnv = Map.of("LOCALAPPDATA", "D:/LocalData");
+        assertEquals(
+                Path.of("D:/LocalData", "Catalyst", "ffxi"),
+                FfxiPathConfig.resolveFfxiInstallDirectory(winProps::get, winEnv::get)
+        );
+
+        Map<String, String> emptyEnv = Map.of();
+        assertEquals(
+                Path.of("C:/Users/tester", "AppData", "Local", "Catalyst", "ffxi"),
+                FfxiPathConfig.resolveFfxiInstallDirectory(winProps::get, emptyEnv::get)
+        );
     }
 
     @Test
@@ -61,39 +88,25 @@ class FfxiPathConfigTest {
     }
 
     @Test
-    @DisplayName("FfxiPathConfig respects system property override ffxi.home")
-    void testSystemPropertyOverride(@TempDir Path tempDir) {
-        String prev = System.getProperty("ffxi.home");
-        try {
-            System.setProperty("ffxi.home", tempDir.toAbsolutePath().toString());
-            Path resolved = FfxiPathConfig.resolveFfxiInstallDirectory();
-            assertEquals(tempDir.toAbsolutePath(), resolved.toAbsolutePath());
-        } finally {
-            if (prev != null) {
-                System.setProperty("ffxi.home", prev);
-            } else {
-                System.clearProperty("ffxi.home");
-            }
-        }
-    }
-
-    @Test
-    @DisplayName("FfxiPathConfig resolves files case-insensitively")
+    @DisplayName("FfxiPathConfig resolves files case-insensitively and logs missing paths safely")
     void testCaseInsensitiveResolution(@TempDir Path tempDir) throws IOException {
+        MissingAssetLogger.clearForTests();
         String prev = System.getProperty("ffxi.home");
         try {
             System.setProperty("ffxi.home", tempDir.toAbsolutePath().toString());
 
-            // Create nested structure: rom/27/82.dat (lowercase)
             Path romDir = tempDir.resolve("rom").resolve("27");
             Files.createDirectories(romDir);
             Path datFile = romDir.resolve("82.dat");
             Files.writeString(datFile, "TEST_DATA");
 
-            // Look up as ROM/27/82.DAT (uppercase)
             Optional<Path> found = FfxiPathConfig.resolveRomFile("ROM/27/82.DAT");
             assertTrue(found.isPresent(), "Should locate lowercase rom/27/82.dat when querying ROM/27/82.DAT");
             assertEquals(datFile.toAbsolutePath(), found.get().toAbsolutePath());
+
+            Optional<Path> missing = FfxiPathConfig.resolveRomFile("ROM/99/999.DAT");
+            assertTrue(missing.isEmpty());
+            MissingAssetLogger.logMissingPath(tempDir, tempDir.resolve("ROM/99/999.DAT"), "unitTest");
         } finally {
             if (prev != null) {
                 System.setProperty("ffxi.home", prev);

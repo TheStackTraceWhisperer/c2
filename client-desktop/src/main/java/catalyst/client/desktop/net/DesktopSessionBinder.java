@@ -23,6 +23,7 @@ public class DesktopSessionBinder {
 
     @PostConstruct
     public void bind() {
+        clientSession.setAutoReconnectEnabled(true);
         clientSession.setCallbackExecutor(taskScheduler::runOnMainThread);
         clientSession.setPacketListener(stateService::handlePacket);
         clientSession.setStepTickHook(clientKeepAlive::step);

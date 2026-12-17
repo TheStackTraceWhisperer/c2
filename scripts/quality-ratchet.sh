@@ -9,6 +9,7 @@ MODULES=(
   game-domain
   game-protocol
   ffxi-dat
+  ffxi-patch
   world-simulation
   mmo-data
   client-sdk

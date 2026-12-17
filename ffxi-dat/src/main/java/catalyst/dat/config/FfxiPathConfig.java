@@ -7,26 +7,28 @@ import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Function;
 
 /**
- * Authoritative path configuration for retail Final Fantasy XI installations.
- * Defaults to standard Wine / Lutris prefix location on Linux:
- * {@code $HOME/Games/final-fantasy-xi-online/drive_c/Program Files (x86)/PlayOnline/SquareEnix/FINAL FANTASY XI}
- * Configurable via {@code -Dffxi.home}, {@code -Dc2.ffxi.dir}, or {@code FFXI_HOME} / {@code FFXI_DIR} environment variables.
+ * Authoritative path configuration for Final Fantasy XI asset directories.
+ * Configurable via {@code -Dffxi.home}, {@code -Dc2.ffxi.dir}, or {@code FFXI_HOME} / {@code FFXI_DIR}
+ * environment variables; otherwise defaults to {@code $XDG_DATA_HOME/catalyst/ffxi}
+ * ({@code ~/.local/share/catalyst/ffxi}) on Unix and {@code %LOCALAPPDATA%\Catalyst\ffxi} on Windows.
  */
 @Slf4j
 public final class FfxiPathConfig {
 
-    public static final String DEFAULT_LINUX_INSTALL_RELATIVE_PATH =
-            "Games/final-fantasy-xi-online/drive_c/Program Files (x86)/PlayOnline/SquareEnix/FINAL FANTASY XI";
+    public static final String DEFAULT_XDG_DATA_RELATIVE_PATH = ".local/share/catalyst/ffxi";
+    public static final String CATALYST_SUBDIR_UNIX = "catalyst/ffxi";
+    public static final String CATALYST_SUBDIR_WINDOWS = "Catalyst/ffxi";
 
     private FfxiPathConfig() {
     }
 
     /**
-     * Resolves the configured or default retail FFXI root directory.
+     * Resolves the configured or platform-default Catalyst FFXI asset directory.
      */
     public static Path resolveFfxiInstallDirectory() {
         return resolveFfxiInstallDirectory(System::getProperty, System::getenv);
@@ -36,33 +38,53 @@ public final class FfxiPathConfig {
             Function<String, String> sysPropLookup,
             Function<String, String> envLookup
     ) {
-        // 1. System property override
-        String sysProp = sysPropLookup.apply("ffxi.home");
-        if (sysProp == null || sysProp.isBlank()) {
-            sysProp = sysPropLookup.apply("c2.ffxi.dir");
-        }
-        if (sysProp != null && !sysProp.isBlank()) {
+        String sysProp = firstNonBlank(sysPropLookup.apply("ffxi.home"), sysPropLookup.apply("c2.ffxi.dir"));
+        if (sysProp != null) {
             return Path.of(expandTilde(sysProp, sysPropLookup, envLookup));
         }
 
-        // 2. Environment variable override
-        String env = envLookup.apply("FFXI_HOME");
-        if (env == null || env.isBlank()) {
-            env = envLookup.apply("FFXI_DIR");
-        }
-        if (env != null && !env.isBlank()) {
+        String env = firstNonBlank(envLookup.apply("FFXI_HOME"), envLookup.apply("FFXI_DIR"));
+        if (env != null) {
             return Path.of(expandTilde(env, sysPropLookup, envLookup));
         }
 
-        // 3. Default Linux Lutris / Wine install path
-        String userHome = sysPropLookup.apply("user.home");
-        if (userHome == null || userHome.isBlank()) {
-            userHome = envLookup.apply("HOME");
+        return resolvePlatformDefaultDirectory(sysPropLookup, envLookup);
+    }
+
+    private static Path resolvePlatformDefaultDirectory(
+            Function<String, String> sysPropLookup,
+            Function<String, String> envLookup
+    ) {
+        String osName = sysPropLookup.apply("os.name");
+        if (osName != null && osName.toLowerCase(Locale.ROOT).startsWith("win")) {
+            String localAppData = firstNonBlank(envLookup.apply("LOCALAPPDATA"));
+            if (localAppData != null) {
+                return Path.of(localAppData, "Catalyst", "ffxi");
+            }
+            return Path.of(resolveUserHome(sysPropLookup, envLookup), "AppData", "Local", "Catalyst", "ffxi");
         }
-        if (userHome == null || userHome.isBlank()) {
-            userHome = ".";
+        String xdgDataHome = firstNonBlank(envLookup.apply("XDG_DATA_HOME"));
+        if (xdgDataHome != null) {
+            return Path.of(xdgDataHome, "catalyst", "ffxi");
         }
-        return Path.of(userHome, DEFAULT_LINUX_INSTALL_RELATIVE_PATH);
+        return Path.of(resolveUserHome(sysPropLookup, envLookup), DEFAULT_XDG_DATA_RELATIVE_PATH);
+    }
+
+    private static String resolveUserHome(
+            Function<String, String> sysPropLookup,
+            Function<String, String> envLookup
+    ) {
+        String home = firstNonBlank(sysPropLookup.apply("user.home"), envLookup.apply("HOME"));
+        return home != null ? home : ".";
+    }
+
+    private static String firstNonBlank(String... candidates) {
+        for (String candidate : candidates) {
+            if (candidate != null && !candidate.isBlank()) {
+                return candidate;
+            }
+        }
+        return null;
     }
 
     /**
@@ -71,31 +93,22 @@ public final class FfxiPathConfig {
      */
     public static Optional<Path> resolveRomFile(String relativeRomPath) {
         Path installDir = resolveFfxiInstallDirectory();
+        String clean = relativeRomPath.startsWith("/") ? relativeRomPath.substring(1) : relativeRomPath;
         if (!Files.isDirectory(installDir)) {
+            MissingAssetLogger.logMissing(clean, "resolveRomFile");
             return Optional.empty();
         }
 
-        String clean = relativeRomPath.startsWith("/") ? relativeRomPath.substring(1) : relativeRomPath;
         Path direct = installDir.resolve(clean);
         if (Files.isRegularFile(direct)) {
             return Optional.of(direct);
         }
 
-        // Case-insensitive segment-by-segment resolution for Wine filesystems
-        Path current = installDir;
-        String[] segments = clean.replace('\\', '/').split("/");
-
-        for (String segment : segments) {
-            Path next = findChildCaseInsensitive(current, segment);
-            if (next == null) {
-                return Optional.empty();
-            }
-            current = next;
-        }
-
-        if (Files.isRegularFile(current)) {
+        Path current = resolveCaseInsensitivePath(installDir, clean);
+        if (current != null && Files.isRegularFile(current)) {
             return Optional.of(current);
         }
+        MissingAssetLogger.logMissing(clean, "resolveRomFile");
         return Optional.empty();
     }
 
@@ -108,8 +121,12 @@ public final class FfxiPathConfig {
         if (Files.exists(direct)) {
             return direct;
         }
+        return resolveCaseInsensitivePath(rootDir, clean);
+    }
+
+    private static Path resolveCaseInsensitivePath(Path rootDir, String clean) {
         Path current = rootDir;
-        String[] segments = clean.replace('\\', '/').split("/");
+        String[] segments = clean.replace('\\', '/').split("/", -1);
         for (String segment : segments) {
             Path next = findChildCaseInsensitive(current, segment);
             if (next == null) {
@@ -130,11 +147,13 @@ public final class FfxiPathConfig {
         }
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(parent)) {
             for (Path entry : stream) {
-                if (entry.getFileName().toString().equalsIgnoreCase(name)) {
+                Path fileName = entry.getFileName();
+                if (fileName != null && fileName.toString().equalsIgnoreCase(name)) {
                     return entry;
                 }
             }
-        } catch (IOException ignored) {}
+        } catch (IOException ignored) {
+        }
         return null;
     }
 
@@ -143,12 +162,8 @@ public final class FfxiPathConfig {
             Function<String, String> sysPropLookup,
             Function<String, String> envLookup
     ) {
-        if (path.startsWith("~" + File.separator)) {
-            String userHome = sysPropLookup.apply("user.home");
-            if (userHome == null || userHome.isBlank()) {
-                userHome = envLookup.apply("HOME");
-            }
-            return userHome + path.substring(1);
+        if (path.startsWith("~" + File.separator) || path.startsWith("~/")) {
+            return resolveUserHome(sysPropLookup, envLookup) + path.substring(1);
         }
         return path;
     }

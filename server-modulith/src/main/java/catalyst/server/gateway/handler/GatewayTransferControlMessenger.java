@@ -4,7 +4,7 @@ import catalyst.protocol.codec.ForySerializationProvider;
 import catalyst.protocol.ClientEnvelope;
 import catalyst.protocol.PacketMessage;
 import catalyst.protocol.ServiceType;
-import catalyst.server.gateway.session.ClientSession;
+import catalyst.server.gateway.session.GatewayClientSession;
 import catalyst.server.gateway.session.EndpointKey;
 import catalyst.server.codec.BackendForySerializationProvider;
 import catalyst.server.protocol.BackendEnvelope;
@@ -31,7 +31,7 @@ public class GatewayTransferControlMessenger {
 
   public void handlePreConnectFailure(
       ChannelHandlerContext worldCtx,
-      ClientSession session,
+      GatewayClientSession session,
       EndpointTarget oldEndpoint,
       SetSessionZoneControlMessage msg,
       String reason) {
@@ -73,7 +73,7 @@ public class GatewayTransferControlMessenger {
 
   public void abortTransferWorldUnavailable(
       ChannelHandlerContext oldZoneCtx,
-      ClientSession session,
+      GatewayClientSession session,
       ZoneTransferRequestControlMessage msg) {
     log.warn("[GATEWAY-CTRL] WORLD stream unavailable for Session #{}; aborting zone transfer #{} -> #{}",
       session.getSessionId(), msg.sourceZoneId(), msg.targetZoneId());
@@ -95,7 +95,7 @@ public class GatewayTransferControlMessenger {
     );
   }
 
-  public void closeOldZoneStream(ClientSession session, EndpointTarget oldEndpoint) {
+  public void closeOldZoneStream(GatewayClientSession session, EndpointTarget oldEndpoint) {
     if (session == null || oldEndpoint == null) {
       return;
     }
@@ -108,7 +108,7 @@ public class GatewayTransferControlMessenger {
     }
   }
 
-  public void sendZoneTransferNotification(ClientSession session, SetSessionZoneControlMessage msg) {
+  public void sendZoneTransferNotification(GatewayClientSession session, SetSessionZoneControlMessage msg) {
     sendToClient(
       session.getClientStreamChannel(),
       new ZoneTransferNotification(
@@ -127,7 +127,7 @@ public class GatewayTransferControlMessenger {
 
   public void sendBackendControl(
       Channel stream,
-      ClientSession session,
+      GatewayClientSession session,
       PacketMessage msg,
       boolean closeAfterWrite) {
     sendBackendControl(stream, session, msg.serviceId(), msg, closeAfterWrite);
@@ -135,7 +135,7 @@ public class GatewayTransferControlMessenger {
 
   public void sendBackendControl(
       Channel stream,
-      ClientSession session,
+      GatewayClientSession session,
       short serviceId,
       PacketMessage msg,
       boolean closeAfterWrite) {

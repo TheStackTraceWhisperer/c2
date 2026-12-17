@@ -2,7 +2,7 @@ package catalyst.server.gateway.handler;
 
 import catalyst.protocol.handler.PacketHandler;
 import catalyst.protocol.ServiceType;
-import catalyst.server.gateway.session.ClientSession;
+import catalyst.server.gateway.session.GatewayClientSession;
 import catalyst.server.gateway.session.EndpointKey;
 import catalyst.server.protocol.EndpointTarget;
 import catalyst.server.protocol.SetSessionWorldControlMessage;
@@ -17,8 +17,8 @@ public class SetSessionWorldHandler implements PacketHandler<SetSessionWorldCont
 
   @Override
   public void handle(ChannelHandlerContext ctx, SetSessionWorldControlMessage msg) {
-    ClientSession session = (ctx != null && ctx.channel() != null)
-      ? ctx.channel().attr(ClientSession.KEY).get()
+    GatewayClientSession session = (ctx != null && ctx.channel() != null)
+      ? ctx.channel().attr(GatewayClientSession.KEY).get()
       : null;
 
     if (session != null) {
